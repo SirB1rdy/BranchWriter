@@ -1,1 +1,115 @@
 # TreeChartToTableBuilder
+
+A dialogue flowchart editor for Godot 4, saved as CSV.
+
+## Run it
+1. Open Godot 4 (4.3 or newer), click **Import**, and select `project.godot` in this folder.
+2. Press **F5** (Run).
+3. Click **Open...** and pick `examples/chapter1.csv` to see a sample dialogue.
+
+## Controls
+| Action | How |
+|--------|-----|
+| Context menu | Right-click empty canvas (right-click inside a text box gives copy/paste) |
+| New node at the mouse | **Space** or **N** (click empty canvas first if you were typing) |
+| Tidy layout | **Ctrl+T** |
+| Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (or Ctrl+Y), or the toolbar buttons |
+| Select | Click a node's title bar or any of its fields. **Ctrl+click** adds to the selection |
+| Box select | Left-drag on empty canvas |
+| Move | Drag a selected node's title bar; all selected nodes move together |
+| Select all / delete | **Ctrl+A** / **Delete** |
+| Delete one node | **Ctrl+right-click** it |
+| Connect | Drag from an output dot (right) to an input dot (left) |
+| Quick connected node | Drag a wire and drop it on empty canvas |
+| Disconnect | Drag a wire off its input dot |
+| Pan / zoom | Middle-mouse drag (or scroll) / Ctrl+scroll |
+
+Undo covers everything except typing inside a text box, where Ctrl+Z first undoes the text itself.
+Typing is stored as one undo step once you pause for a moment.
+
+**Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique; Save refuses duplicates.
+
+**Options:** every node starts with one exit. Leave its text empty for a plain "next".
+Click **+ Add option** for a choice; each option gets its own output dot.
+
+**Conditions:** the second box on an option row ("if...") makes the option appear only when it is true,
+e.g. `has_key`, `gold >= 10`, `met_birdy and not angry`. Conditional options get a yellow tint.
+Options *without* text but *with* conditions act as automatic branches: the game takes the first one
+whose condition is true. Use `and` / `or` (not `&&` / `||`).
+
+## The CSV format
+One row per node. Columns: `id`, the fields from the schema, then `options`, `conditions`, `next`, `x`, `y`.
+
+| id | speaker | text | prompt | options | conditions | next | x | y |
+|----|---------|------|--------|---------|------------|------|---|---|
+| start | Narrator | You wake up in a forest. | | | | n2 | 0 | 0 |
+| n2 | Narrator | The trees creak around you. | What do you do? | Look around\|Open the old door\|Go back to sleep | \|has_key\| | n3\|n5\|end | 380 | 0 |
+| end | Narrator | You drift off. The end. | | | | | 1140 | 80 |
+
+- `options`, `conditions` and `next` are lists in the same order, separated by `|`.
+  The 2nd option ("Open the old door") only shows when `has_key` is true, and goes to `n5`.
+- An empty `next` means the dialogue ends there.
+- `x` and `y` are only for the editor's layout and are always the last two columns.
+- Option texts and conditions can't contain `|` (replaced when saving; `||` becomes `or`).
+
+## Changing the fields
+Edit `schema/node_types.json` and restart. Field types: `string`, `multiline`, `combo` (text with a pick-list),
+`enum` (with `"options"`), `bool`, `number`.
+- New field: its column is added (before `options`) on the next save. Older files simply have it empty.
+- Removed field: its column is ignored when opening and dropped on the next save.
+
+## Pick-lists (combo fields)
+Any text field can get a pick-list by setting its type to `combo` in `node_types.json`:
+```json
+{ "name": "speaker", "type": "combo", "options": ["Narrator", "Birdy"] }
+```
+- Type normally; matching names appear under the box. Click one, or use Up/Down and Enter/Tab.
+- The arrow button opens the full list.
+- The **+** button adds what you typed to the list for good (stored in `lists.json` next to
+  `node_types.json`, or next to the .exe in the exported app).
+- A new name typed without pressing + still works; it's suggested in the rest of that dialogue.
+
+`enum` is still available for a fixed dropdown where typing new values isn't allowed.
+
+## Colours
+Nodes are coloured by the `color_rules` in `schema/node_types.json`, checked top to bottom (first match wins):
+
+| Rule | Colour |
+|------|--------|
+| id contains "start" | green |
+| id contains "end" | red |
+| has options (several exits, or one exit with option text) | purple |
+| no options | blue |
+
+A rule can use `id_contains` (a text or a list of texts, not case sensitive), `has_options` (true/false),
+or both. Nodes recolour live while you type. Note that "end" also matches ids like "friend_talk";
+use something like "end_" in the rule if that gets in the way.
+
+## Make it a portable app (folder + .exe)
+1. Godot: **Project > Export > Add... > Windows Desktop** (download the export templates when asked).
+2. Export into an empty folder, e.g. `DialogueEditor/`.
+3. Optional: copy `schema/node_types.json` next to the .exe. The app then uses that copy,
+   so you can change fields without exporting again.
+
+## Using the dialogue in your game
+Copy `for_your_game/dialogue_data.gd` into the game project. `DialogueData.load_csv(path)` returns a
+Dictionary (hashmap) of id -> node, and `DialogueData.visible_options(node, vars)` filters the options
+by their conditions using your game's variables. See the comment at the top of that file. Set the CSV's import mode
+to **Keep File** in the game project (Godot otherwise treats CSVs as translations).
+
+## Debug messages
+The editor prints what it's doing to the **Output** panel in Godot, one line per event:
+```
+[DE 3.512s] [keys] Ctrl+T pressed (typing in a text box: false)
+[DE 3.513s] [layout] Tidy layout requested (5 nodes, 5 wires)
+```
+Areas: `start`, `schema`, `lists`, `keys`, `mouse`, `menu`, `node`, `wire`, `option`, `colour`,
+`field`, `combo`, `layout`, `grid`, `undo`, `file`. Problems are marked `WARNING` and also appear in the
+Debugger panel's Errors tab. Turn them all off with `ENABLED = false` in `scripts/debug_log.gd`.
+
+For the exported .exe: tick **Export With Debug** when exporting, then run the `.console.exe`
+that Godot creates next to it to see the messages in a console window.
+
+## Excel tip
+If Excel shows everything in one column, change `DELIMITER` to `";"` in `scripts/csv_io.gd`
+and in `dialogue_data.gd`.
