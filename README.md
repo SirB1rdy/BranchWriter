@@ -29,7 +29,7 @@ drag a wire from an exit onto empty canvas, and type "Me" in a speaker box.
 |--------|-----|
 | Context menu | Right-click empty canvas (right-click inside a text box gives copy/paste) |
 | New node at the mouse | **Space** or **N** (click empty canvas first if you were typing) |
-| Tidy layout | **Ctrl+T** |
+| Tidy layout | **Ctrl+T** or the **Tidy** button (Godot's own arrange button is hidden: it uses a different, vertical layout) |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (or Ctrl+Y), or the toolbar buttons |
 | Select | Click a node's title bar or any of its fields. **Ctrl+click** adds to the selection |
 | Box select | Left-drag on empty canvas |

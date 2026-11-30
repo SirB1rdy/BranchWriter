@@ -87,6 +87,9 @@ func _build_ui() -> void:
 	_add_toolbar_button(bar, "Save", _on_save)
 	_add_toolbar_button(bar, "Save as...", func(): _show_file_dialog("save"))
 	bar.add_child(VSeparator.new())
+	var tidy := _add_toolbar_button(bar, "Tidy", _auto_layout)
+	tidy.tooltip_text = "Ctrl+T"
+	bar.add_child(VSeparator.new())
 	undo_button = _add_toolbar_button(bar, "Undo", _undo)
 	undo_button.tooltip_text = "Ctrl+Z"
 	redo_button = _add_toolbar_button(bar, "Redo", _redo_step)
@@ -103,6 +106,9 @@ func _build_ui() -> void:
 	graph = GraphEdit.new()
 	graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	graph.right_disconnects = true      # drag a wire off an input to remove it
+	# Godot's built-in "Arrange nodes" button uses a different (vertical) layout and
+	# isn't undoable, so hide it; the toolbar's Tidy button and Ctrl+T use ours.
+	graph.show_arrange_button = false
 	graph.connection_request.connect(_on_connection_request)
 	graph.disconnection_request.connect(_on_disconnection_request)
 	graph.delete_nodes_request.connect(_on_delete_nodes_request)

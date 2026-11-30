@@ -309,10 +309,10 @@ func set_type(type_name: String) -> void:
 		Log.warn("type", "Unknown node type '%s' on %s, using Auto" % [type_name, get_id()])
 		type_name = ""
 	_node_type = type_name
-	var hidden: Array = _types.get(type_name, {}).get("hide", [])
+	var hidden_fields: Array = _types.get(type_name, {}).get("hide", [])
 	for field_name in _field_boxes:
-		_field_boxes[field_name].visible = not hidden.has(field_name)
-	var hide_options := hidden.has("options")
+		_field_boxes[field_name].visible = not hidden_fields.has(field_name)
+	var hide_options := hidden_fields.has("options")
 	for row in _output_rows:
 		row.visible = not hide_options
 	_add_button.visible = not hide_options
@@ -320,7 +320,7 @@ func set_type(type_name: String) -> void:
 	_current_color = ""  # force a recolour
 	_update_color()
 	size = Vector2(size.x, 0)  # shrink to fit
-	Log.d("type", "%s is now type '%s' (hidden: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden])
+	Log.d("type", "%s is now type '%s' (hidden_fields: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden_fields])
 
 
 ## True when this node's type hides the options (e.g. End): it has no exits.
