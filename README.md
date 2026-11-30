@@ -14,7 +14,7 @@ Open `examples/showcase.csv` for a small market scene that uses every feature:
 
 | Feature | Where to look |
 |---------|---------------|
-| Node types (Start, Line, Choice, End) | colours and hidden fields: `market_start`, `gate_open`, `guard_talk`, `end_buy` |
+| Node types (Start, Line, Choice, End) | colours, hidden fields, no entry dot on Start, no exits on End: `market_start`, `gate_open`, `guard_talk`, `end_buy` |
 | Auto type + colour rules | `gate_check` has no type, so the colour rules make it purple (it has options) |
 | Automatic branch | `gate_check`: options without text, only conditions. The game takes the first one that's true (`has_key`), else the next |
 | Conditional options | `guard_talk`: `gold >= 5`, `reputation >= 3 and not angry`; `merchant_hello`: `met_merchant`; `shop`: `gold >= 10` |
@@ -32,7 +32,7 @@ drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl
 | Canvas menu | Right-click empty canvas: add node here, paste here, tidy, select all, delete selected |
 | Node menu | Right-click a node's title bar or an empty part of it: type, duplicate, copy, cut, delete. (Right-click inside a text box gives the normal copy/paste menu) |
 | New node at the mouse | **Space** or **N** (click empty canvas first if you were typing) |
-| Tidy layout | **Ctrl+T** or the **Tidy** button (Godot's own arrange button is hidden: it uses a different, vertical layout) |
+| Tidy layout | **Ctrl+T** or the **Tidy** button. Lays the chart out left to right; the camera doesn't move, the chart keeps its top-left corner and snaps to the grid. (Godot's own arrange button is hidden: it uses a different, vertical layout) |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (or Ctrl+Y), or the toolbar buttons |
 | Select | Click a node's title bar or any of its fields. **Ctrl+click** adds to the selection |
 | Box select | Left-drag on empty canvas |
@@ -43,7 +43,7 @@ drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl
 | Delete selected nodes | **Delete** |
 | Copy / cut / paste / duplicate | **Ctrl+C** / **Ctrl+X** / **Ctrl+V** (pastes at the mouse) / **Ctrl+D**, or right-click a node. Wires between the copied nodes come along; ids get a free name (`n12`, `shop_2`). Copied nodes can be pasted into another running editor too |
 | Delete one node | **Ctrl+right-click** it |
-| Connect | Drag from an output dot (right) to an input dot (left) |
+| Connect | Drag from an output dot (right) to an input dot (left). Start nodes have no input dot, End nodes no output dots |
 | Quick connected node | Drag a wire and drop it on empty canvas |
 | Disconnect | Drag a wire off its input dot |
 | Pan / zoom | Middle-mouse drag (or scroll) / Ctrl+scroll |
@@ -57,8 +57,9 @@ drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl
 **Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
 Save refuses them otherwise.
 
-**Options:** every node starts with one exit. Leave its text empty for a plain "next".
-Click **+ Add option** for a choice; each option gets its own output dot.
+**Options:** every node starts with one exit (except End, which has none). Leave its text empty for a
+plain "next". Click **+ Add option** for a choice; each option gets its own output dot. Option texts
+and conditions may contain `|` (saved as `\|`, see the CSV format).
 
 **Conditions:** the second box on an option row ("if...") makes the option appear only when it is true,
 e.g. `has_key`, `gold >= 10`, `met_birdy and not angry`. Conditional options get a yellow tint.
@@ -116,7 +117,8 @@ Right-click a node (on its title bar or an empty part of it) to choose its type:
 | End | red | prompt and options (no exits; its wires are removed) |
 
 Types are defined in `node_types` in `schema/node_types.json`: a `color` and a `hide` list of field
-names, plus `"options"` to remove the exits and/or `"input"` to remove the entry dot. Hidden fields keep their text, so switching back restores it.
+names, plus `"options"` to remove the exits and/or `"input"` to remove the entry dot. Hidden fields
+keep their text, so switching back restores it (wires removed by a type change come back with Ctrl+Z).
 The type is saved in a `type` column right after `id`. Right-clicking inside a text box still gives the
 normal copy/paste menu.
 
