@@ -6,6 +6,7 @@ extends RefCounted
 
 const BUILT_IN_PATH := "res://schema/node_types.json"
 const FILE_NAME := "node_types.json"
+const Log = preload("res://scripts/debug_log.gd")
 
 ## Columns the editor always writes itself. Schema fields with these names are ignored.
 const RESERVED := ["id", "options", "next", "x", "y"]
@@ -18,6 +19,7 @@ static func load_schema() -> Dictionary:
 	candidates.append(BUILT_IN_PATH)
 
 	for path in candidates:
+		Log.d("schema", "Looking for schema at %s (exists: %s)" % [path, FileAccess.file_exists(path)])
 		if not FileAccess.file_exists(path):
 			continue
 		var data = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -30,9 +32,9 @@ static func load_schema() -> Dictionary:
 			for r in data.get("color_rules", []):
 				if r is Dictionary and r.has("color"):
 					rules.append(r)
-			return {"fields": fields, "node_color": str(data.get("node_color", "")), "color_rules": rules}
-		push_error("Schema file %s is not valid (check commas and brackets)." % path)
-	return {"fields": [], "node_color": "", "color_rules": []}
+			return {"fields": fields, "node_color": str(data.get("node_color", "")), "color_rules": rules, "path": path}
+		Log.warn("schema", "Schema file %s is not valid (check commas and brackets, and that it has a \"fields\" list)." % path)
+	return {"fields": [], "node_color": "", "color_rules": [], "path": ""}
 
 
 static func field_names(fields: Array) -> Array[String]:

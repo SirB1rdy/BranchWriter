@@ -7,14 +7,20 @@ extends GraphNode
 ##   0            : id row        -> input port on the left
 ##   1 .. n       : one row per field
 ##   after fields : one row per option -> output port on the right
+##                  (option text, condition, remove button)
 ##   last         : "+ Add option" button
 ##
 ## The "name" of this Godot node is an internal key that never changes, so
 ## you can rename the id without breaking any wires.
 
+## The user edited something (used for undo).
+signal changed
 signal output_removed(port: int)
 
+const ComboField = preload("res://scripts/combo_field.gd")
+const Log = preload("res://scripts/debug_log.gd")
 const PORT_COLOR := Color(0.85, 0.85, 0.85)
+const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  met_birdy and not angry\nLeave empty to always show it."
 
 var _id_edit: LineEdit
 var _editors := {}               # field name -> the Control that edits it
@@ -23,14 +29,16 @@ var _add_button: Button
 var _color_rules: Array = []
 var _fallback_color := ""
 var _current_color := ""
+var _lists  # value_lists.gd: pick-lists for combo fields
 
 
-func setup(internal_name: String, id: String, fields: Array, color_hex: String, color_rules: Array = []) -> void:
+func setup(internal_name: String, id: String, fields: Array, color_hex: String, color_rules: Array = [], lists = null) -> void:
+	_lists = lists
 	name = internal_name
 	title = id
 	resizable = true
 	resize_request.connect(func(new_size: Vector2): size = new_size)
-	custom_minimum_size = Vector2(300, 0)
+	custom_minimum_size = Vector2(380, 0)
 	_fallback_color = color_hex
 	_color_rules = color_rules
 
@@ -41,6 +49,7 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	_id_edit.text = id
 	_id_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_id_edit.text_changed.connect(_on_id_changed)
+	_watch(_id_edit)
 	id_row.add_child(id_label)
 	id_row.add_child(_id_edit)
 	add_child(id_row)
@@ -50,7 +59,10 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 
 	_add_button = Button.new()
 	_add_button.text = "+ Add option"
-	_add_button.pressed.connect(func(): add_output(""))
+	_add_button.focus_mode = Control.FOCUS_NONE
+	_add_button.pressed.connect(func():
+		add_output("")
+		changed.emit())
 	add_child(_add_button)
 
 	add_output("")  # every node starts with one exit: a plain "next"
@@ -70,6 +82,32 @@ func set_id(id: String) -> void:
 	_id_edit.text = id
 	title = id
 	_update_color()
+
+
+## Clicking into any text box of this node also selects the node,
+## and every edit is reported for undo.
+func _watch(control: Control) -> void:
+	if control is ComboField:  # (checked by type: SpinBox also has value_changed/get_value)
+		control.edit.focus_entered.connect(_select_me)
+		control.value_changed.connect(func(_t: String): changed.emit())
+		return
+	control.focus_entered.connect(_select_me)
+	if control is LineEdit:
+		control.text_changed.connect(func(_t: String): changed.emit())
+	elif control is TextEdit:
+		control.text_changed.connect(func(): changed.emit())
+	elif control is OptionButton:
+		control.item_selected.connect(func(_i): changed.emit())
+	elif control is CheckBox:
+		control.toggled.connect(func(_b): changed.emit())
+	elif control is SpinBox:
+		control.value_changed.connect(func(_v): changed.emit())
+
+
+func _select_me() -> void:
+	var graph := get_parent() as GraphEdit
+	if graph and not selected:
+		graph.set_selected(self)
 
 
 # ---------------------------------------------------------------- fields
@@ -94,6 +132,11 @@ func _add_field(field: Dictionary) -> void:
 			for option in field.get("options", []):
 				ob.add_item(str(option))
 			editor = ob
+		"combo":
+			var cf := ComboField.new()
+			cf.setup(field_name, _lists)
+			editor = cf
+			Log.d("field", "Combo field '%s' created (lists loaded: %s)" % [field_name, _lists != null])
 		"bool":
 			editor = CheckBox.new()
 		"number":
@@ -103,6 +146,8 @@ func _add_field(field: Dictionary) -> void:
 			sb.step = float(field.get("step", 1))
 			editor = sb
 		_:
+			if str(field.get("type", "string")) != "string":
+				Log.warn("field", "Unknown field type '%s' for '%s', using a text box" % [field.get("type"), field_name])
 			editor = LineEdit.new()
 
 	editor.tooltip_text = str(field.get("hint", ""))
@@ -111,6 +156,7 @@ func _add_field(field: Dictionary) -> void:
 	_editors[field_name] = editor
 	if field.has("default"):
 		set_field(field_name, str(field["default"]))
+	_watch(editor)
 
 
 func has_field(field_name: String) -> bool:
@@ -120,6 +166,8 @@ func has_field(field_name: String) -> bool:
 ## Every value is read and written as text, which is what ends up in the CSV.
 func get_field(field_name: String) -> String:
 	var ed = _editors.get(field_name)
+	if ed is ComboField:
+		return ed.get_value()
 	if ed is TextEdit or ed is LineEdit:
 		return ed.text
 	if ed is OptionButton:
@@ -133,33 +181,54 @@ func get_field(field_name: String) -> String:
 
 func set_field(field_name: String, value: String) -> void:
 	var ed = _editors.get(field_name)
-	if ed is TextEdit or ed is LineEdit:
+	if ed is ComboField:
+		ed.set_value(value)
+	elif ed is TextEdit or ed is LineEdit:
 		ed.text = value
 	elif ed is OptionButton:
 		for i in ed.item_count:
 			if ed.get_item_text(i) == value:
 				ed.select(i)
 	elif ed is CheckBox:
-		ed.button_pressed = value.strip_edges().to_lower() in ["true", "1", "yes"]
+		ed.set_pressed_no_signal(value.strip_edges().to_lower() in ["true", "1", "yes"])
 	elif ed is SpinBox and value.is_valid_float():
-		ed.value = value.to_float()
+		ed.set_value_no_signal(value.to_float())
 
 
 # --------------------------------------------------------------- options
+# Each option row: [option text] [condition] [x]
 
-func add_output(option_text: String) -> void:
+func add_output(option_text: String, condition: String = "") -> void:
 	var row := HBoxContainer.new()
-	var le := LineEdit.new()
-	le.placeholder_text = "option text (empty = just next)"
-	le.text = option_text
-	le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	le.text_changed.connect(func(_t: String): _update_color())
+
+	var text_edit := LineEdit.new()
+	text_edit.placeholder_text = "option (empty = just next)"
+	text_edit.text = option_text
+	text_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text_edit.size_flags_stretch_ratio = 1.4
+	text_edit.text_changed.connect(func(_t: String): _update_color())
+
+	var cond_edit := LineEdit.new()
+	cond_edit.placeholder_text = "if... (optional)"
+	cond_edit.tooltip_text = CONDITION_TOOLTIP
+	cond_edit.text = condition
+	cond_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cond_edit.text_changed.connect(func(_t: String):
+		_tint_condition(cond_edit)
+		_update_color())
+	_tint_condition(cond_edit)
+
 	var remove := Button.new()
 	remove.text = "x"
 	remove.tooltip_text = "Remove this option"
+	remove.focus_mode = Control.FOCUS_NONE
 	remove.pressed.connect(func(): remove_output(row))
-	row.add_child(le)
+
+	row.add_child(text_edit)
+	row.add_child(cond_edit)
 	row.add_child(remove)
+	_watch(text_edit)
+	_watch(cond_edit)
 
 	add_child(row)
 	move_child(row, _add_button.get_index())  # keep the button last
@@ -171,6 +240,7 @@ func add_output(option_text: String) -> void:
 func remove_output(row: Control) -> void:
 	var port := _output_rows.find(row)
 	if port == -1 or _output_rows.size() <= 1:
+		Log.d("option", "Not removing the last exit of %s" % get_id())
 		return  # always keep at least one exit
 	_output_rows.remove_at(port)
 	remove_child(row)
@@ -178,7 +248,7 @@ func remove_output(row: Control) -> void:
 	_refresh_slots()
 	_update_color()
 	reset_size()
-	output_removed.emit(port)  # main.gd fixes the wires
+	output_removed.emit(port)  # main.gd fixes the wires and records the undo step
 
 
 func output_count() -> int:
@@ -194,9 +264,15 @@ func set_output_label(port: int, text: String) -> void:
 	_update_color()
 
 
-## A node "has options" when the player has to pick: several exits, or one exit with text.
-func has_options() -> bool:
-	return _output_rows.size() > 1 or (_output_rows.size() == 1 and get_output_label(0).strip_edges() != "")
+func get_output_condition(port: int) -> String:
+	return (_output_rows[port].get_child(1) as LineEdit).text.strip_edges()
+
+
+func set_output_condition(port: int, text: String) -> void:
+	var le := _output_rows[port].get_child(1) as LineEdit
+	le.text = text
+	_tint_condition(le)
+	_update_color()
 
 
 ## Make sure the node has at least `count` exits (used when loading).
@@ -205,7 +281,20 @@ func ensure_outputs(count: int) -> void:
 		add_output("")
 
 
+## A node "has options" when it isn't a plain next: several exits,
+## or one exit with option text or a condition.
+func has_options() -> bool:
+	if _output_rows.size() > 1:
+		return true
+	return _output_rows.size() == 1 and (get_output_label(0).strip_edges() != "" or get_output_condition(0) != "")
+
+
 # ---------------------------------------------------------------- visuals
+
+## A filled-in condition gets a yellow tint so conditional options stand out.
+func _tint_condition(le: LineEdit) -> void:
+	le.modulate = Color(1.0, 0.9, 0.55) if le.text.strip_edges() != "" else Color.WHITE
+
 
 ## Colour from the first rule in node_types.json that matches this node.
 func _update_color() -> void:
@@ -217,6 +306,7 @@ func _update_color() -> void:
 	if hex != _current_color:
 		_current_color = hex
 		_apply_color(hex)
+		Log.d("colour", "%s -> %s (has options: %s)" % [get_id(), hex, has_options()])
 
 
 func _rule_matches(rule: Dictionary) -> bool:
@@ -242,7 +332,7 @@ func _refresh_slots() -> void:
 	for row in _output_rows:
 		set_slot(row.get_index(), false, 0, PORT_COLOR, true, 0, PORT_COLOR)
 		# the remove button is greyed out when this is the only exit
-		(row.get_child(1) as Button).disabled = _output_rows.size() <= 1
+		(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
 
 
 func _apply_color(hex: String) -> void:

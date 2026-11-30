@@ -5,27 +5,66 @@ extends Control
 const Schema = preload("res://scripts/schema.gd")
 const CsvIO = preload("res://scripts/csv_io.gd")
 const DialogueNode = preload("res://scripts/dialogue_node.gd")
+const AutoLayout = preload("res://scripts/auto_layout.gd")
+const ValueLists = preload("res://scripts/value_lists.gd")
+const Log = preload("res://scripts/debug_log.gd")
+
+## The small grid fades out when its lines get closer together than this (in pixels).
+const GRID_FADE_START := 6.0     # fully hidden below this spacing
+const GRID_FADE_END := 14.0      # fully visible above this spacing
+
+enum MenuItem { ADD_NODE, AUTO_LAYOUT, SELECT_ALL, DELETE_SELECTED }
+
+const MAX_UNDO_STEPS := 200
+const TYPING_PAUSE := 0.6        # seconds of no typing before text edits become one undo step
 
 var fields: Array = []           # field definitions from the schema
 var node_color := ""
 var color_rules: Array = []
+var lists  # pick-lists for combo fields (e.g. speakers)
 var graph: GraphEdit
 var file_dialog: FileDialog
 var status: Label
+var menu: PopupMenu
+var undo_button: Button
+var redo_button: Button
 
 var _next_id := 1                # for default ids: n1, n2, ...
 var _next_internal := 1          # for internal Godot node names: _g1, _g2, ...
 var _dialog_mode := ""           # "open" or "save"
 var _current_file := ""
+var _menu_canvas_pos := Vector2.ZERO
+var _swallow_right_release := false  # the release after a Ctrl+right-click delete
+var _grid_minor_base := Color.WHITE
+var _last_zoom := -1.0
+
+# Undo/redo: a list of snapshots of the whole chart. The last one is what's on screen.
+var _history: Array = []
+var _redo: Array = []
+var _edit_timer: Timer
 
 
 func _ready() -> void:
+	Log.d("start", "Editor starting (Godot %s)" % Engine.get_version_info()["string"])
 	var schema := Schema.load_schema()
 	fields = schema["fields"]
 	node_color = schema["node_color"]
 	color_rules = schema["color_rules"]
+	lists = ValueLists.new(fields)
 	_build_ui()
-	_set_status("Fields: %s. Right-click the canvas to add a node." % ", ".join(PackedStringArray(Schema.field_names(fields))))
+	_grid_minor_base = graph.get_theme_color("grid_minor")
+	_reset_history()
+	# Show which schema file is used, so an old copy (e.g. next to the .exe) is easy to spot.
+	var combos := []
+	for f in fields:
+		if str(f.get("type", "")) == "combo":
+			combos.append(str(f.get("name", "")))
+	var info := "Schema: %s" % schema["path"]
+	info += (" | pick-lists: %s" % ", ".join(PackedStringArray(combos))) if combos.size() > 0 else " | no pick-list fields"
+	_set_status(info + " | Right-click = menu, Space/N = new node, Ctrl+T = tidy")
+	Log.d("start", info)
+	Log.d("start", "Fields: %s" % ", ".join(PackedStringArray(Schema.field_names(fields))))
+	Log.d("start", "Colour rules: %d" % color_rules.size())
 
 
 # ------------------------------------------------------------------- UI
@@ -37,11 +76,17 @@ func _build_ui() -> void:
 
 	var bar := HBoxContainer.new()
 	root.add_child(bar)
-	_add_toolbar_button(bar, "+ Add node", func(): _add_node_at(_canvas_centre()))
+	_add_toolbar_button(bar, "+ Add node", func(): _user_add_node(_canvas_centre()))
 	_add_toolbar_button(bar, "New", _on_new)
 	_add_toolbar_button(bar, "Open...", func(): _show_file_dialog("open"))
 	_add_toolbar_button(bar, "Save", _on_save)
 	_add_toolbar_button(bar, "Save as...", func(): _show_file_dialog("save"))
+	bar.add_child(VSeparator.new())
+	undo_button = _add_toolbar_button(bar, "Undo", _undo)
+	undo_button.tooltip_text = "Ctrl+Z"
+	redo_button = _add_toolbar_button(bar, "Redo", _redo_step)
+	redo_button.tooltip_text = "Ctrl+Shift+Z"
+	bar.add_child(VSeparator.new())
 
 	_add_legend(bar)
 
@@ -56,8 +101,27 @@ func _build_ui() -> void:
 	graph.connection_request.connect(_on_connection_request)
 	graph.disconnection_request.connect(_on_disconnection_request)
 	graph.delete_nodes_request.connect(_on_delete_nodes_request)
-	graph.popup_request.connect(func(at: Vector2): _add_node_at((graph.scroll_offset + at) / graph.zoom))
+	graph.connection_to_empty.connect(_on_connection_to_empty)
+	graph.connection_from_empty.connect(_on_connection_from_empty)
+	graph.gui_input.connect(_on_graph_gui_input)
+	graph.end_node_move.connect(_commit)   # dragging nodes around is an undo step
 	root.add_child(graph)
+
+	menu = PopupMenu.new()
+	# The shortcut keys are shown as text only; _input() does the real work.
+	menu.add_item("Add node here        Space / N", MenuItem.ADD_NODE)
+	menu.add_separator()
+	menu.add_item("Tidy layout            Ctrl+T", MenuItem.AUTO_LAYOUT)
+	menu.add_item("Select all               Ctrl+A", MenuItem.SELECT_ALL)
+	menu.add_item("Delete selected       Delete", MenuItem.DELETE_SELECTED)
+	menu.id_pressed.connect(_on_menu_item)
+	add_child(menu)
+
+	_edit_timer = Timer.new()
+	_edit_timer.one_shot = true
+	_edit_timer.wait_time = TYPING_PAUSE
+	_edit_timer.timeout.connect(_commit)
+	add_child(_edit_timer)
 
 	file_dialog = FileDialog.new()
 	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
@@ -67,11 +131,13 @@ func _build_ui() -> void:
 	add_child(file_dialog)
 
 
-func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> void:
+func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.focus_mode = Control.FOCUS_NONE  # so Space doesn't "click" the last used button
 	b.pressed.connect(callback)
 	bar.add_child(b)
+	return b
 
 
 ## Small coloured squares in the toolbar for every colour rule that has a label.
@@ -97,24 +163,224 @@ func _canvas_centre() -> Vector2:
 	return (graph.scroll_offset + graph.size / 2.0) / graph.zoom
 
 
+func _mouse_canvas_pos() -> Vector2:
+	return (graph.scroll_offset + graph.get_local_mouse_position()) / graph.zoom
+
+
+# ------------------------------------------------- keys, menu, grid
+
+## Shortcuts are handled here, before any button or text box can take the key.
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		_handle_shortcut(event)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
+		_handle_right_click(event)
+
+
+func _handle_shortcut(k: InputEventKey) -> void:
+	if not k.pressed or k.echo or not k.is_command_or_control_pressed():
+		return
+	var key := k.keycode
+	var typing := _is_typing()
+	Log.d("keys", "Ctrl+%s%s pressed (typing in a text box: %s)" % ["Shift+" if k.shift_pressed else "", OS.get_keycode_string(key), typing])
+	if key == KEY_Z and not typing:          # in a text box, Ctrl+Z undoes the text instead
+		if k.shift_pressed:
+			_redo_step()
+		else:
+			_undo()
+	elif key == KEY_Y and not typing:
+		_redo_step()
+	elif key == KEY_T:
+		_auto_layout()
+	elif key == KEY_A and not typing:
+		_select_all(true)
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+## Space and N make a node at the mouse. These run only if no text box used the key,
+## so you can still type spaces and n's.
+func _unhandled_key_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo or k.is_command_or_control_pressed():
+		return
+	if k.keycode == KEY_SPACE or k.keycode == KEY_N:
+		Log.d("keys", "%s pressed -> new node (mouse over canvas: %s)" % [OS.get_keycode_string(k.keycode), _mouse_over_graph()])
+		if _mouse_over_graph():
+			_user_add_node(_mouse_canvas_pos())
+		else:
+			_user_add_node(_canvas_centre())
+		get_viewport().set_input_as_handled()
+
+
+func _is_typing() -> bool:
+	var f := get_viewport().gui_get_focus_owner()
+	return f is LineEdit or f is TextEdit
+
+
+## Right-click on empty canvas opens the menu; Ctrl+right-click on a node deletes it.
+## Right-click on a node without Ctrl is left alone (text boxes have their own copy/paste menu).
+func _handle_right_click(mb: InputEventMouseButton) -> void:
+	if not mb.pressed and _swallow_right_release:
+		# the node under the mouse was just deleted; don't open the menu on release
+		_swallow_right_release = false
+		get_viewport().set_input_as_handled()
+		return
+	if not _mouse_over_graph():
+		return
+	var node = _node_under_mouse()
+	# The click itself doesn't always carry Ctrl (e.g. when the game runs embedded in the
+	# Godot editor), so also ask the keyboard directly.
+	var ctrl := mb.ctrl_pressed or Input.is_key_pressed(KEY_CTRL)
+	Log.d("mouse", "Right %s (ctrl: %s) over %s" % ["press" if mb.pressed else "release", ctrl, node.name if node else "empty canvas"])
+	if ctrl and node != null:
+		get_viewport().set_input_as_handled()
+		if mb.pressed:
+			_swallow_right_release = true
+			_remove_node(node)
+			_commit()
+			_set_status("Deleted %s" % node.get_id())
+		return
+	if node != null:
+		return
+	get_viewport().set_input_as_handled()
+	if not mb.pressed:  # open on release, so the same click can't pick a menu item
+		_open_menu()
+
+
+func _mouse_over_graph() -> bool:
+	return graph.get_global_rect().has_point(get_global_mouse_position())
+
+
+func _node_under_mouse():
+	var mouse := get_global_mouse_position()
+	var nodes := _dialogue_nodes()
+	nodes.reverse()  # the last child is drawn on top
+	for node in nodes:
+		if node.get_global_rect().has_point(mouse):
+			return node
+	return null
+
+
+## Clicking empty canvas takes the keyboard focus away from text fields,
+## so Space/N make a node again instead of typing.
+func _on_graph_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused:
+			focused.release_focus()
+
+
+func _open_menu() -> void:
+	Log.d("menu", "Opening right-click menu at canvas %s" % _mouse_canvas_pos())
+	_menu_canvas_pos = _mouse_canvas_pos()
+	menu.set_item_disabled(menu.get_item_index(MenuItem.DELETE_SELECTED), _selected_nodes().is_empty())
+	var pos: Vector2
+	if get_viewport().gui_embed_subwindows:
+		pos = get_viewport().get_mouse_position()
+	else:
+		pos = Vector2(DisplayServer.mouse_get_position())
+	menu.popup(Rect2i(Vector2i(pos) + Vector2i(2, 2), Vector2i.ZERO))
+
+
+func _on_menu_item(id: int) -> void:
+	Log.d("menu", "Menu item picked: %s" % MenuItem.keys()[id])
+	match id:
+		MenuItem.ADD_NODE:
+			_user_add_node(_menu_canvas_pos)
+		MenuItem.AUTO_LAYOUT:
+			_auto_layout()
+		MenuItem.SELECT_ALL:
+			_select_all(true)
+		MenuItem.DELETE_SELECTED:
+			for node in _selected_nodes():
+				_remove_node(node)
+			_commit()
+
+
+func _selected_nodes() -> Array:
+	return _dialogue_nodes().filter(func(n): return n.selected)
+
+
+func _select_all(value: bool) -> void:
+	Log.d("select", "Select all = %s (%d nodes)" % [value, _dialogue_nodes().size()])
+	for node in _dialogue_nodes():
+		node.selected = value
+
+
+func _auto_layout() -> void:
+	Log.d("layout", "Tidy layout requested (%d nodes, %d wires)" % [_dialogue_nodes().size(), graph.get_connection_list().size()])
+	var nodes := _dialogue_nodes()
+	if nodes.is_empty():
+		return
+	var edges := []
+	for c in graph.get_connection_list():
+		edges.append([c["from_node"], c["to_node"]])
+	var old_positions := {}
+	for n in nodes:
+		old_positions[n] = n.position_offset
+	AutoLayout.arrange(nodes, edges)
+
+	# Slide the nodes to their new spots so you can see what moved.
+	var top_left := Vector2(INF, INF)
+	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for n in nodes:
+		var target: Vector2 = n.position_offset
+		top_left = Vector2(minf(top_left.x, target.x), minf(top_left.y, target.y))
+		n.position_offset = old_positions[n]
+		tween.tween_property(n, "position_offset", target, 0.3)
+	# leave room for the zoom toolbar in the top-left corner
+	tween.tween_property(graph, "scroll_offset", top_left * graph.zoom - Vector2(60, 70), 0.3)
+	await tween.finished
+	_set_status("Tidied %d nodes" % nodes.size())
+	Log.d("layout", "Tidy finished")
+	_commit()
+
+
+## Fade the small grid lines out when zoomed far out, so it doesn't look like noise.
+func _process(_delta: float) -> void:
+	if is_equal_approx(graph.zoom, _last_zoom):
+		return
+	_last_zoom = graph.zoom
+	var spacing := graph.snapping_distance * graph.zoom
+	var t := clampf((spacing - GRID_FADE_START) / (GRID_FADE_END - GRID_FADE_START), 0.0, 1.0)
+	var c := _grid_minor_base
+	c.a *= t
+	graph.add_theme_color_override("grid_minor", c)
+	Log.d("grid", "Zoom %.2f -> small grid opacity %.0f%%" % [graph.zoom, t * 100])
+
+
 # ------------------------------------------------------------ nodes
 
-func _add_node_at(pos: Vector2) -> void:
+## Adding a node yourself (button, Space, menu) is one undo step.
+func _user_add_node(pos: Vector2) -> void:
+	_add_node_at(pos)
+	_commit()
+
+
+func _add_node_at(pos: Vector2):
 	var node = _create_node("n%d" % _next_id)
 	_next_id += 1
 	node.position_offset = pos
+	return node
 
 
-func _create_node(id: String):
+func _create_node(id: String, internal_name: String = ""):
+	if internal_name == "":
+		internal_name = "_g%d" % _next_internal
+		_next_internal += 1
 	var node := DialogueNode.new()
-	node.setup("_g%d" % _next_internal, id, fields, node_color, color_rules)
-	_next_internal += 1
+	node.setup(internal_name, id, fields, node_color, color_rules, lists)
 	graph.add_child(node)
+	Log.d("node", "Created node %s (id '%s')" % [internal_name, id])
 	node.output_removed.connect(_on_output_removed.bind(node))
+	node.changed.connect(_on_node_edited)
 	return node
 
 
 func _remove_node(node: Node) -> void:
+	Log.d("node", "Removing node %s (%s)" % [node.name, node.get_id() if node.has_method("get_id") else "?"])
 	for c in graph.get_connection_list():
 		if c["from_node"] == node.name or c["to_node"] == node.name:
 			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
@@ -136,26 +402,61 @@ func _dialogue_nodes() -> Array:
 # ------------------------------------------------------------ wires
 
 func _on_connection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
+	Log.d("wire", "Connect request: %s:%d -> %s:%d" % [from_node, from_port, to_node, to_port])
+	_connect_exit(from_node, from_port, to_node, to_port)
+	_commit()
+
+
+func _connect_exit(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
 	# Each exit leads to exactly one next node, so replace any existing wire.
 	for c in graph.get_connection_list():
 		if c["from_node"] == from_node and c["from_port"] == from_port:
 			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	graph.connect_node(from_node, from_port, to_node, to_port)
+	var err := graph.connect_node(from_node, from_port, to_node, to_port)
+	if err != OK:
+		Log.warn("wire", "connect_node failed (%s): %s:%d -> %s:%d" % [error_string(err), from_node, from_port, to_node, to_port])
 
 
 func _on_disconnection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
+	Log.d("wire", "Disconnect request: %s:%d -> %s:%d" % [from_node, from_port, to_node, to_port])
 	graph.disconnect_node(from_node, from_port, to_node, to_port)
+	# (Godot itself doesn't send connection_to_empty after a wire is pulled off,
+	# so dropping a pulled-off wire on empty canvas only disconnects.)
+	_commit()
+
+
+## Wire dragged from an output and dropped on empty canvas: make a new node there and connect it.
+func _on_connection_to_empty(from_node: StringName, from_port: int, release_position: Vector2) -> void:
+	Log.d("wire", "Wire from %s:%d dropped on empty canvas at %s -> creating node" % [from_node, from_port, release_position])
+	var pos := (graph.scroll_offset + release_position) / graph.zoom - Vector2(0, 40)
+	var node = _add_node_at(pos)
+	_connect_exit(from_node, from_port, node.name, 0)
+	_commit()
+
+
+## Wire dragged from an input and dropped on empty canvas: make a new node that leads into it.
+func _on_connection_from_empty(to_node: StringName, to_port: int, release_position: Vector2) -> void:
+	Log.d("wire", "Wire into %s:%d dropped on empty canvas at %s -> creating node" % [to_node, to_port, release_position])
+	var node = _add_node_at(Vector2.ZERO)
+	node.reset_size()
+	var pos := (graph.scroll_offset + release_position) / graph.zoom
+	node.position_offset = pos - Vector2(node.size.x, 40)  # place it left of the drop point
+	_connect_exit(node.name, 0, to_node, to_port)
+	_commit()
 
 
 func _on_delete_nodes_request(names: Array) -> void:
+	Log.d("node", "Delete request (Delete key) for %s" % [names])
 	for n in names:
 		var node := graph.get_node_or_null(NodePath(str(n)))
 		if node:
 			_remove_node(node)
+	_commit()
 
 
 ## An option was removed: drop its wire and shift the wires below it up.
 func _on_output_removed(port: int, node: GraphNode) -> void:
+	Log.d("option", "Option %d removed from %s, shifting wires" % [port, node.name])
 	var shifted := []
 	for c in graph.get_connection_list():
 		if c["from_node"] == node.name and c["from_port"] >= port:
@@ -164,6 +465,7 @@ func _on_output_removed(port: int, node: GraphNode) -> void:
 				shifted.append(c)
 	for c in shifted:
 		graph.connect_node(node.name, c["from_port"] - 1, c["to_node"], c["to_port"])
+	_commit()
 
 
 func _target_of(node_name: StringName, port: int) -> StringName:
@@ -176,8 +478,11 @@ func _target_of(node_name: StringName, port: int) -> StringName:
 # ---------------------------------------------------------- toolbar
 
 func _on_new() -> void:
+	Log.d("file", "New dialogue")
 	_clear_graph()
 	_current_file = ""
+	lists.clear_learned()
+	_reset_history()
 	_set_status("New dialogue")
 
 
@@ -200,6 +505,7 @@ func _show_file_dialog(mode: String) -> void:
 
 
 func _on_file_selected(path: String) -> void:
+	Log.d("file", "File picked (%s): %s" % [_dialog_mode, path])
 	if _dialog_mode == "open":
 		_load_from(path)
 	else:
@@ -211,6 +517,7 @@ func _on_file_selected(path: String) -> void:
 # ------------------------------------------------------ save / load
 
 func _save_to(path: String) -> void:
+	Log.d("file", "Saving to %s" % path)
 	var names := Schema.field_names(fields)
 	var nodes := _dialogue_nodes()
 
@@ -220,6 +527,7 @@ func _save_to(path: String) -> void:
 	for node in nodes:
 		var id: String = node.get_id()
 		if id == "" or seen.has(id) or id.contains(CsvIO.LIST_SEPARATOR):
+			Log.warn("file", "Save blocked by id '%s'" % id)
 			_set_status("Not saved: id '%s' is empty, used twice, or contains '%s'" % [id, CsvIO.LIST_SEPARATOR])
 			node.selected = true
 			return
@@ -228,7 +536,7 @@ func _save_to(path: String) -> void:
 
 	var header := PackedStringArray(["id"])
 	header.append_array(PackedStringArray(names))
-	header.append_array(PackedStringArray(["options", "next", "x", "y"]))
+	header.append_array(PackedStringArray(["options", "conditions", "next", "x", "y"]))
 
 	var rows := []
 	for node in nodes:
@@ -236,11 +544,15 @@ func _save_to(path: String) -> void:
 		for f in names:
 			row.append(node.get_field(f))
 		var options := PackedStringArray()
+		var conditions := PackedStringArray()
 		var nexts := PackedStringArray()
 		for port in node.output_count():
 			options.append(node.get_output_label(port).replace(CsvIO.LIST_SEPARATOR, "/"))
+			# "||" would clash with the list separator, so write it as "or"
+			conditions.append(node.get_output_condition(port).replace("||", " or ").replace(CsvIO.LIST_SEPARATOR, "/"))
 			nexts.append(id_of.get(str(_target_of(node.name, port)), ""))
 		row.append(CsvIO.LIST_SEPARATOR.join(options))
+		row.append(CsvIO.LIST_SEPARATOR.join(conditions))
 		row.append(CsvIO.LIST_SEPARATOR.join(nexts))
 		row.append(str(roundi(node.position_offset.x)))
 		row.append(str(roundi(node.position_offset.y)))
@@ -252,15 +564,18 @@ func _save_to(path: String) -> void:
 		return
 	_current_file = path
 	_set_status("Saved %d nodes to %s" % [rows.size(), path.get_file()])
+	Log.d("file", "Saved %d rows, columns: %s" % [rows.size(), ", ".join(header)])
 
 
 func _load_from(path: String) -> void:
+	Log.d("file", "Opening %s" % path)
 	var rows := CsvIO.read_rows(path)
 	if rows.is_empty():
 		_set_status("Nothing to open in %s" % path.get_file())
 		return
 
 	_clear_graph()
+	lists.clear_learned()
 	var node_by_id := {}
 	var highest := 0
 
@@ -272,11 +587,15 @@ func _load_from(path: String) -> void:
 		for key in row:
 			if node.has_field(key):
 				node.set_field(key, row[key])  # columns that aren't in the schema are ignored
+				lists.learn(key, row[key])     # so combo fields suggest names used in this file
 		var options: PackedStringArray = str(row.get("options", "")).split(CsvIO.LIST_SEPARATOR)
+		var conditions: PackedStringArray = str(row.get("conditions", "")).split(CsvIO.LIST_SEPARATOR)
 		var nexts: PackedStringArray = str(row.get("next", "")).split(CsvIO.LIST_SEPARATOR)
-		node.ensure_outputs(maxi(options.size(), nexts.size()))
+		node.ensure_outputs(maxi(options.size(), maxi(conditions.size(), nexts.size())))
 		for port in options.size():
 			node.set_output_label(port, options[port])
+		for port in conditions.size():
+			node.set_output_condition(port, conditions[port])
 		node_by_id[id] = node
 		if id.begins_with("n") and id.substr(1).is_valid_int():
 			highest = maxi(highest, id.substr(1).to_int())
@@ -295,9 +614,115 @@ func _load_from(path: String) -> void:
 				graph.connect_node(from_node.name, port, node_by_id[target].name, 0)
 			else:
 				missing += 1
+				Log.warn("file", "Node '%s' points to unknown id '%s'" % [row.get("id", ""), target])
 
 	_current_file = path
+	_reset_history()
 	var msg := "Opened %s (%d nodes)" % [path.get_file(), rows.size()]
 	if missing > 0:
 		msg += ", %d links point to ids that don't exist" % missing
 	_set_status(msg)
+	Log.d("file", msg)
+	if not rows.is_empty():
+		Log.d("file", "Columns in file: %s" % ", ".join(PackedStringArray(rows[0].keys())))
+
+
+# ------------------------------------------------------- undo / redo
+# After every change, a snapshot of the whole chart is stored. Undo goes back one
+# snapshot and rebuilds the chart from it. Simple and reliable, and fast enough for
+# dialogues with hundreds of nodes.
+
+func _snapshot() -> Dictionary:
+	var names := Schema.field_names(fields)
+	var nodes := []
+	for node in _dialogue_nodes():
+		var values := {}
+		for f in names:
+			values[f] = node.get_field(f)
+		var options := []
+		var conditions := []
+		for port in node.output_count():
+			options.append(node.get_output_label(port))
+			conditions.append(node.get_output_condition(port))
+		nodes.append({
+			"name": str(node.name), "id": node.get_id(), "fields": values,
+			"options": options, "conditions": conditions, "pos": node.position_offset,
+		})
+	var wires := []
+	for c in graph.get_connection_list():
+		wires.append([str(c["from_node"]), c["from_port"], str(c["to_node"]), c["to_port"]])
+	return {"nodes": nodes, "wires": wires, "next_id": _next_id, "next_internal": _next_internal}
+
+
+func _restore(snap: Dictionary) -> void:
+	Log.d("undo", "Restoring snapshot: %d nodes, %d wires" % [snap["nodes"].size(), snap["wires"].size()])
+	_clear_graph()
+	for n in snap["nodes"]:
+		var node = _create_node(n["id"], n["name"])
+		node.position_offset = n["pos"]
+		for f in n["fields"]:
+			node.set_field(f, n["fields"][f])
+		node.ensure_outputs(n["options"].size())
+		for port in n["options"].size():
+			node.set_output_label(port, n["options"][port])
+			node.set_output_condition(port, n["conditions"][port])
+	for w in snap["wires"]:
+		graph.connect_node(w[0], w[1], w[2], w[3])
+	_next_id = snap["next_id"]
+	_next_internal = snap["next_internal"]
+
+
+## Record the current state as an undo step (if anything changed).
+func _commit() -> void:
+	_edit_timer.stop()
+	var snap := _snapshot()
+	if not _history.is_empty() and snap == _history[-1]:
+		return
+	_history.append(snap)
+	Log.d("undo", "Step stored (%d undo steps)" % (_history.size() - 1))
+	if _history.size() > MAX_UNDO_STEPS:
+		_history.pop_front()
+	_redo.clear()
+	_update_undo_buttons()
+
+
+func _reset_history() -> void:
+	_edit_timer.stop()
+	_history = [_snapshot()]
+	_redo.clear()
+	_update_undo_buttons()
+
+
+## Typing: wait for a short pause, then store it as one step (not one step per letter).
+func _on_node_edited() -> void:
+	_edit_timer.start()
+
+
+func _undo() -> void:
+	if not _edit_timer.is_stopped():
+		_commit()  # store unfinished typing first, so undo removes exactly that
+	if _history.size() <= 1:
+		_set_status("Nothing to undo")
+		return
+	Log.d("undo", "Undo (%d steps left)" % (_history.size() - 2))
+	_redo.append(_history.pop_back())
+	_restore(_history[-1])
+	_update_undo_buttons()
+	_set_status("Undo")
+
+
+func _redo_step() -> void:
+	if _redo.is_empty():
+		_set_status("Nothing to redo")
+		return
+	Log.d("undo", "Redo")
+	var snap = _redo.pop_back()
+	_history.append(snap)
+	_restore(snap)
+	_update_undo_buttons()
+	_set_status("Redo")
+
+
+func _update_undo_buttons() -> void:
+	undo_button.disabled = _history.size() <= 1
+	redo_button.disabled = _redo.is_empty()

@@ -1,7 +1,7 @@
 {
-	"_help": "fields: what every node has, in column order. Field types: string, multiline, enum (needs \"options\"), bool, number. id, options, next, x and y are always added by the editor, so don't list them here. Restart the editor after editing.",
+	"_help": "fields: what every node has, in column order. Field types: string, multiline, combo (text with a pick-list; \"options\" is the starting list), enum (fixed dropdown, needs \"options\"), bool, number. id, options, next, x and y are always added by the editor, so don't list them here. Restart the editor after editing.",
 	"fields": [
-		{ "name": "speaker", "type": "string" },
+		{ "name": "speaker", "type": "combo", "options": ["Narrator"] },
 		{ "name": "text", "type": "multiline" },
 		{ "name": "prompt", "type": "multiline", "hint": "Text shown above the options (leave empty for a normal line)" }
 	],
