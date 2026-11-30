@@ -87,7 +87,7 @@ func _ready() -> void:
 			combos.append(str(f.get("name", "")))
 	var info := "Schema: %s" % schema["path"]
 	info += (" | pick-lists: %s" % ", ".join(PackedStringArray(combos))) if combos.size() > 0 else " | no pick-list fields"
-	_set_status(info + " | Right-click = menu, Space/N = new node, Ctrl+T = tidy")
+	_set_status("Ready. Right-click the canvas for the menu.")
 	Log.d("start", info)
 	Log.d("start", "Fields: %s" % ", ".join(PackedStringArray(Schema.field_names(fields))))
 	Log.d("start", "Colour rules: %d" % color_rules.size())
@@ -124,6 +124,10 @@ func _build_ui() -> void:
 	status = Label.new()
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# Long messages get "..." instead of making the toolbar (and the whole window) wider.
+	status.clip_text = true
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status.custom_minimum_size = Vector2(80, 0)
 	bar.add_child(status)
 
 	graph = GraphEdit.new()
@@ -142,6 +146,7 @@ func _build_ui() -> void:
 	graph.gui_input.connect(_on_graph_gui_input)
 	graph.end_node_move.connect(_commit)   # dragging nodes around is an undo step
 	root.add_child(graph)
+	_hide_horizontal_scrollbar()
 
 	menu = PopupMenu.new()
 	# The shortcut keys are shown as text only; _input() does the real work.
@@ -1156,8 +1161,9 @@ func _build_menu_bar(bar: Control) -> void:
 	help_menu.add_item("About", HelpItem.ABOUT)
 	help_menu.id_pressed.connect(_on_help_menu)
 
-	help_dialog = AcceptDialog.new()
+	help_dialog = AcceptDialog.new()  # About
 	add_child(help_dialog)
+	_build_controls_dialog()
 
 
 func _add_menu(menubar: MenuBar, title: String) -> PopupMenu:
@@ -1231,18 +1237,85 @@ func _on_type_menu(id: int) -> void:
 
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
-		help_dialog.title = "Controls"
-		help_dialog.dialog_text = """Right-click empty canvas: canvas menu    Right-click a node: type, duplicate, copy, cut, delete
-Space / N: new node at the mouse    Drag a wire onto empty canvas: new connected node
-Ctrl+right-click a node: delete it    Drag a wire off its input dot: disconnect
-Ctrl+Z / Ctrl+Shift+Z: undo / redo (in a text box: undo that text)
-Ctrl+C / X / V / D: copy / cut / paste / duplicate nodes    Ctrl+A: select all    Delete: delete selected
-Ctrl+T: tidy    Ctrl+S / Ctrl+Shift+S: save / save as    Ctrl+N / Ctrl+O: new / open
-Middle-mouse drag or scroll: pan    Ctrl+scroll or Ctrl+= / Ctrl+- / Ctrl+0: zoom"""
+		controls_dialog.popup_centered()
 	else:
 		help_dialog.title = "About"
 		help_dialog.dialog_text = "TreeChartToTableBuilder\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % Schema.load_schema()["path"]
-	help_dialog.popup_centered()
+		help_dialog.popup_centered()
+
+
+## Help > Controls: a two-column table (what you want to do | how).
+const CONTROLS := [
+	["Canvas", ""],
+	["Canvas menu", "Right-click empty canvas"],
+	["New node at the mouse", "Space or N"],
+	["New connected node", "Drag a wire onto empty canvas"],
+	["Pan", "Middle-mouse drag, or scroll"],
+	["Zoom", "Ctrl+scroll, Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
+	["Tidy layout", "Ctrl+T or the Tidy button"],
+	["Nodes", ""],
+	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node's title bar"],
+	["Select", "Click a node; Ctrl+click to add"],
+	["Box select", "Left-drag on empty canvas"],
+	["Select all", "Ctrl+A"],
+	["Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"],
+	["Duplicate", "Ctrl+D"],
+	["Delete selected", "Delete"],
+	["Delete one node", "Ctrl+right-click it"],
+	["Wires", ""],
+	["Connect", "Drag from an output dot to an input dot"],
+	["Disconnect", "Drag a wire off its input dot"],
+	["Files and undo", ""],
+	["New / Open", "Ctrl+N / Ctrl+O"],
+	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
+	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z (in a text box: that text only)"],
+	["Quit", "Ctrl+Q"],
+]
+
+var controls_dialog: AcceptDialog
+
+
+func _build_controls_dialog() -> void:
+	controls_dialog = AcceptDialog.new()
+	controls_dialog.title = "Controls"
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(620, 460)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	grid.add_theme_constant_override("h_separation", 32)
+	grid.add_theme_constant_override("v_separation", 6)
+	scroll.add_child(grid)
+	controls_dialog.add_child(scroll)
+	for row in CONTROLS:
+		var what := Label.new()
+		var how := Label.new()
+		what.text = row[0]
+		how.text = row[1]
+		how.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		how.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if row[1] == "":  # section header
+			what.add_theme_color_override("font_color", Color(0.65, 0.75, 1.0))
+		else:
+			what.modulate = Color(1, 1, 1, 0.75)
+		grid.add_child(what)
+		grid.add_child(how)
+	add_child(controls_dialog)
+
+
+## The canvas only scrolls by panning; hide its horizontal scrollbar.
+## (It's an internal child of GraphEdit, so it's made invisible rather than removed.)
+func _hide_horizontal_scrollbar(parent: Node = null) -> void:
+	if parent == null:
+		parent = graph
+	for child in parent.get_children(true):  # true: include Godot's internal children
+		if child is HScrollBar:
+			child.self_modulate = Color.TRANSPARENT
+			child.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			Log.d("start", "Horizontal scrollbar hidden")
+		else:
+			_hide_horizontal_scrollbar(child)
 
 
 func _delete_selected() -> void:
