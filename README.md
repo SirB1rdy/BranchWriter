@@ -39,7 +39,8 @@ drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl
 | Move | Drag a selected node's title bar; all selected nodes move together |
 | Save / Save as | **Ctrl+S** / **Ctrl+Shift+S** |
 | Unsaved changes | The Save button shows **Save \*** and the window title a **\***. New, Open and closing the window ask: Save, Don't save, or Cancel |
-| Select all / delete | **Ctrl+A** / **Delete** |
+| Select all | **Ctrl+A** |
+| Delete selected nodes | **Delete** |
 | Copy / cut / paste / duplicate | **Ctrl+C** / **Ctrl+X** / **Ctrl+V** (pastes at the mouse) / **Ctrl+D**, or right-click a node. Wires between the copied nodes come along; ids get a free name (`n12`, `shop_2`). Copied nodes can be pasted into another running editor too |
 | Delete one node | **Ctrl+right-click** it |
 | Connect | Drag from an output dot (right) to an input dot (left) |
