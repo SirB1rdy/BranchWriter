@@ -48,8 +48,11 @@ drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl
 | Disconnect | Drag a wire off its input dot |
 | Pan / zoom | Middle-mouse drag (or scroll) / Ctrl+scroll |
 
-Undo covers everything except typing inside a text box, where Ctrl+Z first undoes the text itself.
-Typing is stored as one undo step once you pause for a moment.
+**Undo:** Ctrl+Z is separate for the active text box and the rest of the program.
+- While the cursor is in a text box, Ctrl+Z undoes the typing in that box only.
+- Anywhere else (or the Undo button), Ctrl+Z undoes the last change to the chart: nodes, wires,
+  moves, Tidy, types, pastes, and typing. Typing counts as one change once you pause for about
+  half a second.
 
 **Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
 Save refuses them otherwise.
