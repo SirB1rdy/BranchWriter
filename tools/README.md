@@ -93,7 +93,9 @@ for option in DialogueData.visible_options(node, vars):              # only opti
     print(option["text"], " -> ", option["next"])
 ```
 Each node has its columns (`id`, `type`, `speaker`, `text`, `prompt`, ...) and `options`: a list of
-`{text, condition, next}`. `x`/`y` are left out. `DialogueData.is_choice(node)` tells you whether
+`{text, condition, next}`. `x`/`y` are left out. Escaped separators (`\|` for a `|` inside an option
+text or condition, `\\` for a backslash) are already undone; `DialogueData.split_list()` does that if
+you read cells yourself. `DialogueData.is_choice(node)` tells you whether
 the player has to pick, or the dialogue just continues. An empty `next` means the dialogue ends.
 
 When the CSV format changes (a new column, say), this file is updated in the same commit: copy it

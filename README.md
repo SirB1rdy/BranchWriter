@@ -52,7 +52,7 @@ Click **+ Add option** for a choice; each option gets its own output dot.
 **Conditions:** the second box on an option row ("if...") makes the option appear only when it is true,
 e.g. `has_key`, `gold >= 10`, `met_birdy and not angry`. Conditional options get a yellow tint.
 Options *without* text but *with* conditions act as automatic branches: the game takes the first one
-whose condition is true. Use `and` / `or` (not `&&` / `||`).
+whose condition is true. `and`/`or`/`not` and `&&`/`||`/`!` both work.
 
 ## The CSV format
 One row per node. Columns: `id`, `type`, the fields from the schema, then `options`, `conditions`, `next`, `x`, `y`.
@@ -67,7 +67,8 @@ One row per node. Columns: `id`, `type`, the fields from the schema, then `optio
   The 2nd option ("Open the old door") only shows when `has_key` is true, and goes to `n5`.
 - An empty `next` means the dialogue ends there.
 - `x` and `y` are only for the editor's layout and are always the last two columns.
-- Option texts and conditions can't contain `|` (replaced when saving; `||` becomes `or`).
+- Inside `options`, `conditions` and `next`, a `|` that's part of the text is written as `\|` and a
+  backslash as `\\` (e.g. `Left \| or right?`). The editor does this for you when saving; other backslashes are left as they are.
 
 ## Changing the fields
 Edit `schema/node_types.json` and restart. Field types: `string`, `multiline`, `combo` (text with a pick-list),

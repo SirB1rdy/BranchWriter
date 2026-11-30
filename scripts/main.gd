@@ -637,13 +637,12 @@ func _save_to(path: String) -> void:
 		var conditions := PackedStringArray()
 		var nexts := PackedStringArray()
 		for port in (0 if node.outputs_hidden() else node.output_count()):  # no exits for e.g. End
-			options.append(node.get_output_label(port).replace(CsvIO.LIST_SEPARATOR, "/"))
-			# "||" would clash with the list separator, so write it as "or"
-			conditions.append(node.get_output_condition(port).replace("||", " or ").replace(CsvIO.LIST_SEPARATOR, "/"))
+			options.append(node.get_output_label(port))
+			conditions.append(node.get_output_condition(port))
 			nexts.append(id_of.get(str(_target_of(node.name, port)), ""))
-		row.append(CsvIO.LIST_SEPARATOR.join(options))
-		row.append(CsvIO.LIST_SEPARATOR.join(conditions))
-		row.append(CsvIO.LIST_SEPARATOR.join(nexts))
+		row.append(CsvIO.join_list(options))      # a | inside a text is written as \|
+		row.append(CsvIO.join_list(conditions))
+		row.append(CsvIO.join_list(nexts))
 		row.append(str(roundi(node.position_offset.x)))
 		row.append(str(roundi(node.position_offset.y)))
 		rows.append(row)
@@ -680,9 +679,9 @@ func _load_from(path: String) -> void:
 			if node.has_field(key):
 				node.set_field(key, row[key])  # columns that aren't in the schema are ignored
 				lists.learn(key, row[key])     # so combo fields suggest names used in this file
-		var options: PackedStringArray = str(row.get("options", "")).split(CsvIO.LIST_SEPARATOR)
-		var conditions: PackedStringArray = str(row.get("conditions", "")).split(CsvIO.LIST_SEPARATOR)
-		var nexts: PackedStringArray = str(row.get("next", "")).split(CsvIO.LIST_SEPARATOR)
+		var options: PackedStringArray = CsvIO.split_list(str(row.get("options", "")))
+		var conditions: PackedStringArray = CsvIO.split_list(str(row.get("conditions", "")))
+		var nexts: PackedStringArray = CsvIO.split_list(str(row.get("next", "")))
 		node.ensure_outputs(maxi(options.size(), maxi(conditions.size(), nexts.size())))
 		for port in options.size():
 			node.set_output_label(port, options[port])
@@ -698,7 +697,7 @@ func _load_from(path: String) -> void:
 	var missing := 0
 	for row in rows:
 		var from_node = node_by_id[row.get("id", "")]
-		var nexts: PackedStringArray = str(row.get("next", "")).split(CsvIO.LIST_SEPARATOR)
+		var nexts: PackedStringArray = CsvIO.split_list(str(row.get("next", "")))
 		for port in nexts.size():
 			var target := nexts[port].strip_edges()
 			if target == "":

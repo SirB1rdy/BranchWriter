@@ -27,7 +27,7 @@ extends RefCounted
 ##           id = options[0]["next"] if options.size() > 0 else ""   # "" = dialogue ends
 
 const DELIMITER := ","        # keep the same as in the editor's csv_io.gd
-const LIST_SEPARATOR := "|"
+const LIST_SEPARATOR := "|"   # a | inside an option text or condition is written as \|
 const SKIP_COLUMNS := ["options", "conditions", "next", "x", "y"]
 
 
@@ -38,9 +38,9 @@ static func load_csv(path: String) -> Dictionary:
 		for key in row:
 			if not key in SKIP_COLUMNS:
 				node[key] = row[key]
-		var texts: PackedStringArray = row.get("options", "").split(LIST_SEPARATOR)
-		var conds: PackedStringArray = row.get("conditions", "").split(LIST_SEPARATOR)
-		var nexts: PackedStringArray = row.get("next", "").split(LIST_SEPARATOR)
+		var texts := split_list(row.get("options", ""))
+		var conds := split_list(row.get("conditions", ""))
+		var nexts := split_list(row.get("next", ""))
 		var options := []
 		for i in maxi(texts.size(), maxi(conds.size(), nexts.size())):
 			options.append({
@@ -83,6 +83,27 @@ static func check_condition(condition: String, vars: Dictionary) -> bool:
 		push_warning("DialogueData: condition '%s' failed (missing variable?)" % condition)
 		return false
 	return bool(value)
+
+
+## Split an options/conditions/next cell: "a\|b|c" -> ["a|b", "c"] (\| is a literal |, \\ a backslash).
+static func split_list(text: String) -> PackedStringArray:
+	var parts := PackedStringArray()
+	var current := ""
+	var i := 0
+	while i < text.length():
+		var ch := text[i]
+		if ch == "\\" and i + 1 < text.length() and (text[i + 1] == LIST_SEPARATOR or text[i + 1] == "\\"):
+			current += text[i + 1]
+			i += 2
+			continue
+		if ch == LIST_SEPARATOR:
+			parts.append(current)
+			current = ""
+		else:
+			current += ch
+		i += 1
+	parts.append(current)
+	return parts
 
 
 static func _read(path: String) -> Array[Dictionary]:

@@ -45,6 +45,26 @@ green = lambda t: c(t, "32")
 
 
 # ------------------------------------------------------------------ loading
+def split_list(text):
+    r"""Split an options/conditions/next cell: 'a\|b|c' -> ['a|b', 'c'].
+    \| is a literal |, \\ a literal backslash; any other backslash is kept as is."""
+    parts, current, i = [], [], 0
+    while i < len(text):
+        ch = text[i]
+        if ch == "\\" and i + 1 < len(text) and text[i + 1] in (LIST_SEP, "\\"):
+            current.append(text[i + 1])
+            i += 2
+            continue
+        if ch == LIST_SEP:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+        i += 1
+    parts.append("".join(current))
+    return parts
+
+
 def load(path):
     """Read the CSV into {id: node}. Each node has its columns plus "options": [{text, condition, next}]."""
     with open(path, newline="", encoding="utf-8-sig") as f:
@@ -55,9 +75,9 @@ def load(path):
     nodes, order, duplicates, records = {}, [], [], []
     for row in rows:
         node_id = (row.get("id") or "").strip()
-        texts = (row.get("options") or "").split(LIST_SEP)
-        conds = (row.get("conditions") or "").split(LIST_SEP)
-        nexts = (row.get("next") or "").split(LIST_SEP)
+        texts = split_list(row.get("options") or "")
+        conds = split_list(row.get("conditions") or "")
+        nexts = split_list(row.get("next") or "")
         count = max(len(texts), len(conds), len(nexts))
         node = {k: (v or "") for k, v in row.items() if k not in SKIP}
         node["type"] = (row.get("type") or "").strip()
