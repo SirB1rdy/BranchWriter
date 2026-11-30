@@ -4,7 +4,8 @@ A flowchart editor for branching game dialogue. You build the conversation as co
 it's saved as a CSV file that a program (a interpreter scrip for Godot has been included) (and Excel or Google Sheets) can read.
 
 ## Getting started
-1. Run `DialogueEditor.exe`.
+1. Download `DialogueEditor-<version>-windows.zip` from the repository's **Releases** page, unzip it
+   anywhere, and run `DialogueEditor.exe`. (No install needed; the folder is the whole app.)
 2. Choose **File > Open...** and pick `examples/showcase.csv` to see every feature, or start drawing:
    right-click the canvas and choose **Add node here**, or press **N**.
 3. Save with **Ctrl+S**. Open and Save start in the `saves/` folder next to the .exe.

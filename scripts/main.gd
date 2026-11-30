@@ -1240,7 +1240,8 @@ func _on_help_menu(id: int) -> void:
 		controls_dialog.popup_centered()
 	else:
 		help_dialog.title = "About"
-		help_dialog.dialog_text = "TreeChartToTableBuilder\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % Schema.load_schema()["path"]
+		help_dialog.dialog_text = "TreeChartToTableBuilder %s\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % [
+				ProjectSettings.get_setting("application/config/version", ""), Schema.load_schema()["path"]]
 		help_dialog.popup_centered()
 
 
