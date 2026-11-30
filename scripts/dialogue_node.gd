@@ -371,20 +371,24 @@ func type_from_rules() -> String:
 
 
 func _rule_matches(rule: Dictionary) -> bool:
-	if rule.has("id_contains"):
-		var needles = rule["id_contains"]
-		if not needles is Array:
-			needles = [needles]
-		var id := get_id().to_lower()
-		var found := false
-		for n in needles:
-			if id.contains(str(n).to_lower()):
-				found = true
-		if not found:
-			return false
+	var id := get_id().to_lower()
+	if rule.has("id_starts_with") and not _any_match(rule["id_starts_with"], func(n): return id.begins_with(n)):
+		return false
+	if rule.has("id_contains") and not _any_match(rule["id_contains"], func(n): return id.contains(n)):
+		return false
 	if rule.has("has_options") and bool(rule["has_options"]) != has_options():
 		return false
 	return true
+
+
+## True if `test` passes for the text (or any text in the list), compared in lower case.
+func _any_match(needles, test: Callable) -> bool:
+	if not needles is Array:
+		needles = [needles]
+	for n in needles:
+		if test.call(str(n).to_lower()):
+			return true
+	return false
 
 
 func _refresh_slots() -> void:

@@ -53,13 +53,13 @@ in `node_types.json`, checked top to bottom (first match wins). Nodes recolour l
 
 | Rule | Colour |
 |------|--------|
-| id contains "start_" (e.g. `start_intro`) | green, and the node becomes a **Start** node |
-| id contains "end_" (e.g. `end_good`) | red, and the node becomes an **End** node |
+| id starts with "start_" (e.g. `start_intro`) | green, and the node becomes a **Start** node |
+| id starts with "end_" (e.g. `end_good`) | red, and the node becomes an **End** node |
 | has options (several exits, or one exit with option text) | purple |
 | no options | blue |
 
 The Start/End change happens when you finish typing the id (press Enter or click elsewhere), so you see
-it coming; Ctrl+Z undoes it. The underscore keeps ids like `friend_talk` or `restart` from matching.
+it coming; Ctrl+Z undoes it. Only the start of the id counts, so ids like `friend_hi` or `restart_town` don't match.
 
 ## Speakers (pick-lists)
 The speaker box is a pick-list: type a name or pick one from the list. (Any text field can work like
@@ -106,10 +106,10 @@ with any text editor and restart the editor. If it's missing, the built-in defau
   when opening and dropped on the next save.
 - **Node types:** the `node_types` list. Each type has a `color` and a `hide` list of field names, plus
   `"options"` to remove its exits and/or `"input"` to remove its entry dot.
-- **Colours of Auto nodes:** the `color_rules` list (see Node types). A rule can use `id_contains` (a text
-  or a list of texts, not case sensitive), `has_options` (true/false), or both. A rule with a `"type"`
-  turns a matching Auto node into that type (fields and dots included) when you finish typing its id or
-  open a file.
+- **Colours of Auto nodes:** the `color_rules` list (see Node types). A rule can use `id_starts_with` or
+  `id_contains` (a text or a list of texts, not case sensitive), `has_options` (true/false), or several
+  (then all must match). A rule with a `"type"` turns a matching Auto node into that type (fields and dots
+  included) when you finish typing its id or open a file.
 
 ## The CSV format
 One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then `options`, `conditions`,

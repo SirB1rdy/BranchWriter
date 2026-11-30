@@ -6,10 +6,10 @@
 		{ "name": "prompt", "type": "multiline", "hint": "Text shown above the options (leave empty for a normal line)" }
 	],
 
-	"_help_colors": "color_rules are checked top to bottom; the first rule that matches colours the node. A rule can use id_contains (text, or a list of texts; not case sensitive), has_options (true/false), or both (then both must match). label is shown in the toolbar legend. type (optional): an Auto node that matches this rule gets that node type when you finish typing its id (and when a file is opened), so its fields and dots change too. node_color is used when no rule matches.",
+	"_help_colors": "color_rules are checked top to bottom; the first rule that matches colours the node. A rule can use id_starts_with or id_contains (text, or a list of texts; not case sensitive), has_options (true/false), or several (then all must match). label is shown in the toolbar legend. type (optional): an Auto node that matches this rule gets that node type when you finish typing its id (and when a file is opened), so its fields and dots change too. node_color is used when no rule matches.",
 	"color_rules": [
-		{ "label": "Start", "id_contains": "start_", "color": "#3f8f5a", "type": "Start" },
-		{ "label": "End", "id_contains": "end_", "color": "#9e3f3f", "type": "End" },
+		{ "label": "Start", "id_starts_with": "start_", "color": "#3f8f5a", "type": "Start" },
+		{ "label": "End", "id_starts_with": "end_", "color": "#9e3f3f", "type": "End" },
 		{ "label": "Choice", "has_options": true, "color": "#7a4fb8" },
 		{ "label": "Line", "has_options": false, "color": "#2f7d9e" }
 	],
