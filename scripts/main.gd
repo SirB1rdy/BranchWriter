@@ -146,7 +146,7 @@ func _build_ui() -> void:
 	graph.gui_input.connect(_on_graph_gui_input)
 	graph.end_node_move.connect(_commit)   # dragging nodes around is an undo step
 	root.add_child(graph)
-	_hide_horizontal_scrollbar()
+	_hide_scrollbars()
 
 	menu = PopupMenu.new()
 	# The shortcut keys are shown as text only; _input() does the real work.
@@ -1304,18 +1304,18 @@ func _build_controls_dialog() -> void:
 	add_child(controls_dialog)
 
 
-## The canvas only scrolls by panning; hide its horizontal scrollbar.
-## (It's an internal child of GraphEdit, so it's made invisible rather than removed.)
-func _hide_horizontal_scrollbar(parent: Node = null) -> void:
+## The canvas only scrolls by panning; hide both of its scrollbars.
+## (They're internal children of GraphEdit, so they're made invisible rather than removed.)
+func _hide_scrollbars(parent: Node = null) -> void:
 	if parent == null:
 		parent = graph
 	for child in parent.get_children(true):  # true: include Godot's internal children
-		if child is HScrollBar:
+		if child is ScrollBar:  # both HScrollBar and VScrollBar
 			child.self_modulate = Color.TRANSPARENT
 			child.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			Log.d("start", "Horizontal scrollbar hidden")
+			Log.d("start", "%s hidden" % child.get_class())
 		else:
-			_hide_horizontal_scrollbar(child)
+			_hide_scrollbars(child)
 
 
 func _delete_selected() -> void:
