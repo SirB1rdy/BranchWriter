@@ -17,6 +17,14 @@ enum MenuItem { ADD_NODE, AUTO_LAYOUT, SELECT_ALL, DELETE_SELECTED, PASTE }
 
 const CLIPBOARD_TAG := "dialogue-editor-nodes"  # marks our nodes on the system clipboard
 
+# Menu bar (File / Edit / View / Node / Help) item ids
+enum FileItem { NEW, OPEN, SAVE, SAVE_AS, QUIT }
+enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE }
+enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
+enum NodeItem { ADD, DELETE }
+enum HelpItem { CONTROLS, ABOUT }
+const CTRL := KEY_MASK_CMD_OR_CTRL
+
 const MAX_UNDO_STEPS := 200
 const TYPING_PAUSE := 0.6        # seconds of no typing before text edits become one undo step
 
@@ -32,6 +40,10 @@ var menu: PopupMenu
 var node_menu: PopupMenu  # right-click on a node
 var _menu_node = null     # the node node_menu was opened for
 var undo_button: Button
+var edit_menu: PopupMenu
+var view_menu: PopupMenu
+var type_menu: PopupMenu  # Node > Set type of selected
+var help_dialog: AcceptDialog
 var save_button: Button
 var unsaved_dialog: ConfirmationDialog
 var _dirty := false                  # unsaved changes since the last save/open/new
@@ -89,12 +101,12 @@ func _build_ui() -> void:
 
 	var bar := HBoxContainer.new()
 	root.add_child(bar)
-	_add_toolbar_button(bar, "+ Add node", func(): _user_add_node(_canvas_centre()))
-	_add_toolbar_button(bar, "New", func(): _confirm_unsaved(_on_new))
-	_add_toolbar_button(bar, "Open...", func(): _confirm_unsaved(func(): _show_file_dialog("open")))
+	_build_menu_bar(bar)
+	bar.add_child(VSeparator.new())
+	# the main buttons stay in the toolbar; everything else is in the menus
+	_add_toolbar_button(bar, "+ Add node", func(): _user_add_node(_canvas_centre())).tooltip_text = "Space / N"
 	save_button = _add_toolbar_button(bar, "Save", _on_save)
 	save_button.tooltip_text = "Ctrl+S"
-	_add_toolbar_button(bar, "Save as...", func(): _show_file_dialog("save")).tooltip_text = "Ctrl+Shift+S"
 	bar.add_child(VSeparator.new())
 	var tidy := _add_toolbar_button(bar, "Tidy", _auto_layout)
 	tidy.tooltip_text = "Ctrl+T"
@@ -118,6 +130,8 @@ func _build_ui() -> void:
 	# Godot's built-in "Arrange nodes" button uses a different (vertical) layout and
 	# isn't undoable, so hide it; the toolbar's Tidy button and Ctrl+T use ours.
 	graph.show_arrange_button = false
+	# Godot's own zoom/grid/minimap toolbar on the canvas: those options are in the View menu now
+	graph.show_menu = false
 	graph.connection_request.connect(_on_connection_request)
 	graph.disconnection_request.connect(_on_disconnection_request)
 	graph.delete_nodes_request.connect(_on_delete_nodes_request)
@@ -237,6 +251,18 @@ func _handle_shortcut(k: InputEventKey) -> void:
 		_redo_step()
 	elif key == KEY_T:
 		_auto_layout()
+	elif key == KEY_N:
+		_confirm_unsaved(_on_new)
+	elif key == KEY_O:
+		_confirm_unsaved(func(): _show_file_dialog("open"))
+	elif key == KEY_Q:
+		_confirm_unsaved(func(): get_tree().quit())
+	elif (key == KEY_EQUAL or key == KEY_PLUS or key == KEY_KP_ADD) and not typing:
+		_zoom(graph.zoom_step)
+	elif (key == KEY_MINUS or key == KEY_KP_SUBTRACT) and not typing:
+		_zoom(1.0 / graph.zoom_step)
+	elif (key == KEY_0 or key == KEY_KP_0) and not typing:
+		_zoom(0.0)
 	elif key == KEY_S:                        # works while typing too
 		if k.shift_pressed:
 			_show_file_dialog("save")
@@ -265,6 +291,10 @@ func _handle_shortcut(k: InputEventKey) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo or k.is_command_or_control_pressed():
+		return
+	if k.keycode == KEY_DELETE:
+		_delete_selected()
+		get_viewport().set_input_as_handled()
 		return
 	if k.keycode == KEY_SPACE or k.keycode == KEY_N:
 		Log.d("keys", "%s pressed -> new node (mouse over canvas: %s)" % [OS.get_keycode_string(k.keycode), _mouse_over_graph()])
@@ -401,13 +431,18 @@ func _on_node_menu_item(id: int) -> void:
 			_copy_nodes(targets, id == NODE_MENU_CUT)
 		return
 	var type_name: String = "" if id == NODE_MENU_AUTO else node_types.keys()[id - 1]
+	_apply_type(node, type_name)
+	_commit()
+	_set_status("%s is now %s" % [node.get_id(), type_name if type_name != "" else "Auto"])
+
+
+## Set a node's type and remove wires it can no longer have.
+func _apply_type(node, type_name: String) -> void:
 	node.set_type(type_name)
 	for c in graph.get_connection_list():
 		# no exits (e.g. End): remove outgoing wires. No input (e.g. Start): remove incoming wires.
 		if (node.outputs_hidden() and c["from_node"] == node.name) or (node.input_hidden() and c["to_node"] == node.name):
 			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	_commit()
-	_set_status("%s is now %s" % [node.get_id(), type_name if type_name != "" else "Auto"])
 
 
 func _open_menu() -> void:
@@ -432,9 +467,7 @@ func _on_menu_item(id: int) -> void:
 		MenuItem.SELECT_ALL:
 			_select_all(true)
 		MenuItem.DELETE_SELECTED:
-			for node in _selected_nodes():
-				_remove_node(node)
-			_commit()
+			_delete_selected()
 		MenuItem.PASTE:
 			_paste(_menu_canvas_pos)
 
@@ -868,6 +901,9 @@ func _redo_step() -> void:
 func _update_undo_buttons() -> void:
 	undo_button.disabled = _history.size() <= 1
 	redo_button.disabled = _redo.is_empty()
+	if edit_menu:
+		edit_menu.set_item_disabled(edit_menu.get_item_index(EditItem.UNDO), undo_button.disabled)
+		edit_menu.set_item_disabled(edit_menu.get_item_index(EditItem.REDO), redo_button.disabled)
 
 
 # ------------------------------------------------- unsaved changes
@@ -1050,3 +1086,171 @@ func _unique_id(id: String, taken: Dictionary) -> String:
 	while taken.has("%s_%d" % [id, i]):
 		i += 1
 	return "%s_%d" % [id, i]
+
+
+# ------------------------------------------------------------- menu bar
+
+func _build_menu_bar(bar: Control) -> void:
+	var menubar := MenuBar.new()
+	menubar.flat = true
+	bar.add_child(menubar)
+	# The menus only *show* the shortcuts. The keys themselves are handled in _input() /
+	# _unhandled_key_input(), which skip text boxes (so e.g. Ctrl+D while typing doesn't duplicate nodes).
+	menubar.set_process_shortcut_input.call_deferred(false)
+	# Each PopupMenu child becomes a menu; its name is the title.
+
+	var file_menu := _add_menu(menubar, "File")
+	file_menu.add_item("New", FileItem.NEW, CTRL | KEY_N)
+	file_menu.add_item("Open...", FileItem.OPEN, CTRL | KEY_O)
+	file_menu.add_separator()
+	file_menu.add_item("Save", FileItem.SAVE, CTRL | KEY_S)
+	file_menu.add_item("Save as...", FileItem.SAVE_AS, CTRL | KEY_MASK_SHIFT | KEY_S)
+	file_menu.add_separator()
+	file_menu.add_item("Quit", FileItem.QUIT, CTRL | KEY_Q)
+	file_menu.id_pressed.connect(_on_file_menu)
+
+	edit_menu = _add_menu(menubar, "Edit")
+	edit_menu.add_item("Undo", EditItem.UNDO, CTRL | KEY_Z)
+	edit_menu.add_item("Redo", EditItem.REDO, CTRL | KEY_MASK_SHIFT | KEY_Z)
+	edit_menu.add_separator()
+	edit_menu.add_item("Cut", EditItem.CUT, CTRL | KEY_X)
+	edit_menu.add_item("Copy", EditItem.COPY, CTRL | KEY_C)
+	edit_menu.add_item("Paste", EditItem.PASTE, CTRL | KEY_V)
+	edit_menu.add_item("Duplicate", EditItem.DUPLICATE, CTRL | KEY_D)
+	edit_menu.add_separator()
+	edit_menu.add_item("Select all", EditItem.SELECT_ALL, CTRL | KEY_A)
+	edit_menu.add_item("Delete selected", EditItem.DELETE, KEY_DELETE)
+	edit_menu.id_pressed.connect(_on_edit_menu)
+
+	view_menu = _add_menu(menubar, "View")
+	view_menu.add_item("Tidy layout", ViewItem.TIDY, CTRL | KEY_T)
+	view_menu.add_separator()
+	view_menu.add_item("Zoom in", ViewItem.ZOOM_IN, CTRL | KEY_EQUAL)
+	view_menu.add_item("Zoom out", ViewItem.ZOOM_OUT, CTRL | KEY_MINUS)
+	view_menu.add_item("Reset zoom", ViewItem.ZOOM_RESET, CTRL | KEY_0)
+	view_menu.add_separator()
+	view_menu.add_check_item("Show grid", ViewItem.GRID)
+	view_menu.add_check_item("Snap to grid", ViewItem.SNAP)
+	view_menu.add_check_item("Show minimap", ViewItem.MINIMAP)
+	view_menu.id_pressed.connect(_on_view_menu)
+	view_menu.about_to_popup.connect(_sync_view_checks)
+
+	var node_bar_menu := _add_menu(menubar, "Node")
+	node_bar_menu.add_item("Add node", NodeItem.ADD, KEY_SPACE)
+	type_menu = PopupMenu.new()
+	type_menu.add_item("Auto (colour by id / options)", 0)
+	var i := 1
+	for t in node_types:
+		type_menu.add_item(t, i)
+		i += 1
+	type_menu.id_pressed.connect(_on_type_menu)
+	node_bar_menu.add_submenu_node_item("Set type of selected", type_menu)
+	node_bar_menu.add_separator()
+	node_bar_menu.add_item("Delete selected", NodeItem.DELETE, KEY_DELETE)
+	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
+
+	var help_menu := _add_menu(menubar, "Help")
+	help_menu.add_item("Controls...", HelpItem.CONTROLS)
+	help_menu.add_item("About", HelpItem.ABOUT)
+	help_menu.id_pressed.connect(_on_help_menu)
+
+	help_dialog = AcceptDialog.new()
+	add_child(help_dialog)
+
+
+func _add_menu(menubar: MenuBar, title: String) -> PopupMenu:
+	var m := PopupMenu.new()
+	m.name = title
+	menubar.add_child(m)
+	return m
+
+
+func _on_file_menu(id: int) -> void:
+	Log.d("menu", "File > %s" % FileItem.keys()[id])
+	match id:
+		FileItem.NEW: _confirm_unsaved(_on_new)
+		FileItem.OPEN: _confirm_unsaved(func(): _show_file_dialog("open"))
+		FileItem.SAVE: _on_save()
+		FileItem.SAVE_AS: _show_file_dialog("save")
+		FileItem.QUIT: _confirm_unsaved(func(): get_tree().quit())
+
+
+func _on_edit_menu(id: int) -> void:
+	Log.d("menu", "Edit > %s" % EditItem.keys()[id])
+	match id:
+		EditItem.UNDO: _undo()
+		EditItem.REDO: _redo_step()
+		EditItem.CUT: _copy_nodes(_selected_nodes(), true)
+		EditItem.COPY: _copy_nodes(_selected_nodes())
+		EditItem.PASTE: _paste()
+		EditItem.DUPLICATE: _duplicate(_selected_nodes())
+		EditItem.SELECT_ALL: _select_all(true)
+		EditItem.DELETE: _delete_selected()
+
+
+func _on_view_menu(id: int) -> void:
+	Log.d("menu", "View > %s" % ViewItem.keys()[id])
+	match id:
+		ViewItem.TIDY: _auto_layout()
+		ViewItem.ZOOM_IN: _zoom(graph.zoom_step)
+		ViewItem.ZOOM_OUT: _zoom(1.0 / graph.zoom_step)
+		ViewItem.ZOOM_RESET: _zoom(0.0)
+		ViewItem.GRID: graph.show_grid = not graph.show_grid
+		ViewItem.SNAP: graph.snapping_enabled = not graph.snapping_enabled
+		ViewItem.MINIMAP: graph.minimap_enabled = not graph.minimap_enabled
+	_sync_view_checks()
+
+
+## Tick the View menu's check items to match the canvas.
+func _sync_view_checks() -> void:
+	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.GRID), graph.show_grid)
+	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.SNAP), graph.snapping_enabled)
+	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), graph.minimap_enabled)
+
+
+func _on_node_bar_menu(id: int) -> void:
+	Log.d("menu", "Node > %s" % NodeItem.keys()[id])
+	match id:
+		NodeItem.ADD: _user_add_node(_mouse_canvas_pos() if _mouse_over_graph() else _canvas_centre())
+		NodeItem.DELETE: _delete_selected()
+
+
+func _on_type_menu(id: int) -> void:
+	var nodes := _selected_nodes()
+	if nodes.is_empty():
+		_set_status("Select nodes first")
+		return
+	var type_name: String = "" if id == 0 else node_types.keys()[id - 1]
+	for node in nodes:
+		_apply_type(node, type_name)
+	_commit()
+	_set_status("%d node(s) are now %s" % [nodes.size(), type_name if type_name != "" else "Auto"])
+
+
+func _on_help_menu(id: int) -> void:
+	if id == HelpItem.CONTROLS:
+		help_dialog.title = "Controls"
+		help_dialog.dialog_text = """Right-click empty canvas: canvas menu    Right-click a node: type, duplicate, copy, cut, delete
+Space / N: new node at the mouse    Drag a wire onto empty canvas: new connected node
+Ctrl+right-click a node: delete it    Drag a wire off its input dot: disconnect
+Ctrl+Z / Ctrl+Shift+Z: undo / redo (in a text box: undo that text)
+Ctrl+C / X / V / D: copy / cut / paste / duplicate nodes    Ctrl+A: select all    Delete: delete selected
+Ctrl+T: tidy    Ctrl+S / Ctrl+Shift+S: save / save as    Ctrl+N / Ctrl+O: new / open
+Middle-mouse drag or scroll: pan    Ctrl+scroll or Ctrl+= / Ctrl+- / Ctrl+0: zoom"""
+	else:
+		help_dialog.title = "About"
+		help_dialog.dialog_text = "TreeChartToTableBuilder\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % Schema.load_schema()["path"]
+	help_dialog.popup_centered()
+
+
+func _delete_selected() -> void:
+	var nodes := _selected_nodes()
+	for node in nodes:
+		_remove_node(node)
+	if not nodes.is_empty():
+		_commit()
+
+
+## factor > 0: multiply the zoom; 0: back to 100%.
+func _zoom(factor: float) -> void:
+	graph.zoom = 1.0 if factor == 0.0 else graph.zoom * factor

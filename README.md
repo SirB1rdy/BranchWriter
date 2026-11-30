@@ -27,6 +27,11 @@ Things to try: right-click `end_leave` and make it a Line (its exit comes back),
 drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl+D a few nodes.
 
 ## Controls
+The menu bar at the top left has everything: **File** (new, open, save, save as, quit), **Edit** (undo,
+redo, cut, copy, paste, duplicate, select all, delete), **View** (tidy, zoom, show grid, snap to grid,
+show minimap), **Node** (add node, set the type of all selected nodes, delete) and **Help** (controls,
+about). The toolbar keeps the main buttons: + Add node, Save, Tidy, Undo and Redo.
+
 | Action | How |
 |--------|-----|
 | Canvas menu | Right-click empty canvas: add node here, paste here, tidy, select all, delete selected |
@@ -38,6 +43,7 @@ drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl
 | Box select | Left-drag on empty canvas |
 | Move | Drag a selected node's title bar; all selected nodes move together |
 | Save / Save as | **Ctrl+S** / **Ctrl+Shift+S** |
+| New / Open / Quit | **Ctrl+N** / **Ctrl+O** / **Ctrl+Q** (all ask about unsaved changes first) |
 | Unsaved changes | The Save button shows **Save \*** and the window title a **\***. New, Open and closing the window ask: Save, Don't save, or Cancel |
 | Select all | **Ctrl+A** |
 | Delete selected nodes | **Delete** |
@@ -46,7 +52,7 @@ drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl
 | Connect | Drag from an output dot (right) to an input dot (left). Start nodes have no input dot, End nodes no output dots |
 | Quick connected node | Drag a wire and drop it on empty canvas |
 | Disconnect | Drag a wire off its input dot |
-| Pan / zoom | Middle-mouse drag (or scroll) / Ctrl+scroll |
+| Pan / zoom | Middle-mouse drag (or scroll) / Ctrl+scroll, or **Ctrl+=** / **Ctrl+-** / **Ctrl+0** (reset) |
 
 **Undo:** Ctrl+Z is separate for the active text box and the rest of the program.
 - While the cursor is in a text box, Ctrl+Z undoes the typing in that box only.
