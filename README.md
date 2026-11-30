@@ -131,7 +131,7 @@ and aren't pushed. The finished dialogue CSVs go into the game's repo instead.
    so you can change fields without exporting again.
 
 ## Using the dialogue in your game
-Copy `for_your_game/dialogue_data.gd` into the game project. `DialogueData.load_csv(path)` returns a
+Copy `tools/dialogue_data.gd` into the game project. `DialogueData.load_csv(path)` returns a
 Dictionary (hashmap) of id -> node, and `DialogueData.visible_options(node, vars)` filters the options
 by their conditions using your game's variables. See the comment at the top of that file. Set the CSV's import mode
 to **Keep File** in the game project (Godot otherwise treats CSVs as translations).
