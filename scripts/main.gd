@@ -13,7 +13,9 @@ const Log = preload("res://scripts/debug_log.gd")
 const GRID_FADE_START := 6.0     # fully hidden below this spacing
 const GRID_FADE_END := 14.0      # fully visible above this spacing
 
-enum MenuItem { ADD_NODE, AUTO_LAYOUT, SELECT_ALL, DELETE_SELECTED }
+enum MenuItem { ADD_NODE, AUTO_LAYOUT, SELECT_ALL, DELETE_SELECTED, PASTE }
+
+const CLIPBOARD_TAG := "dialogue-editor-nodes"  # marks our nodes on the system clipboard
 
 const MAX_UNDO_STEPS := 200
 const TYPING_PAUSE := 0.6        # seconds of no typing before text edits become one undo step
@@ -128,6 +130,7 @@ func _build_ui() -> void:
 	menu = PopupMenu.new()
 	# The shortcut keys are shown as text only; _input() does the real work.
 	menu.add_item("Add node here        Space / N", MenuItem.ADD_NODE)
+	menu.add_item("Paste here               Ctrl+V", MenuItem.PASTE)
 	menu.add_separator()
 	menu.add_item("Tidy layout            Ctrl+T", MenuItem.AUTO_LAYOUT)
 	menu.add_item("Select all               Ctrl+A", MenuItem.SELECT_ALL)
@@ -241,6 +244,17 @@ func _handle_shortcut(k: InputEventKey) -> void:
 			_on_save()
 	elif key == KEY_A and not typing:
 		_select_all(true)
+	elif key == KEY_C and not typing:          # in a text box these copy/paste text instead
+		_copy_nodes(_selected_nodes())
+	elif key == KEY_X and not typing:
+		_copy_nodes(_selected_nodes(), true)
+	elif key == KEY_V and not typing:
+		if _mouse_over_graph():
+			_paste(_mouse_canvas_pos())  # at the mouse
+		else:
+			_paste()                     # next to where they were copied from
+	elif key == KEY_D and not typing:
+		_duplicate(_selected_nodes())
 	else:
 		return
 	get_viewport().set_input_as_handled()
@@ -338,6 +352,9 @@ func _mouse_over_text_box(root: Node) -> bool:
 ## Right-click menu for one node: pick its type, or delete it.
 const NODE_MENU_AUTO := 0
 const NODE_MENU_DELETE := 1000
+const NODE_MENU_DUPLICATE := 1001
+const NODE_MENU_COPY := 1002
+const NODE_MENU_CUT := 1003
 
 func _open_node_menu(node) -> void:
 	_menu_node = node
@@ -353,6 +370,9 @@ func _open_node_menu(node) -> void:
 	var current_id := NODE_MENU_AUTO if current == "" else node_types.keys().find(current) + 1
 	node_menu.set_item_checked(node_menu.get_item_index(current_id), true)
 	node_menu.add_separator()
+	node_menu.add_item("Duplicate        Ctrl+D", NODE_MENU_DUPLICATE)
+	node_menu.add_item("Copy               Ctrl+C", NODE_MENU_COPY)
+	node_menu.add_item("Cut                 Ctrl+X", NODE_MENU_CUT)
 	node_menu.add_item("Delete node", NODE_MENU_DELETE)
 	Log.d("menu", "Opening node menu for %s (type '%s')" % [node.get_id(), current])
 	var pos: Vector2
@@ -371,6 +391,14 @@ func _on_node_menu_item(id: int) -> void:
 		_remove_node(node)
 		_commit()
 		_set_status("Deleted %s" % node.get_id())
+		return
+	if id in [NODE_MENU_DUPLICATE, NODE_MENU_COPY, NODE_MENU_CUT]:
+		# act on the whole selection if this node is part of it, otherwise just this node
+		var targets: Array = _selected_nodes() if node.selected else [node]
+		if id == NODE_MENU_DUPLICATE:
+			_duplicate(targets)
+		else:
+			_copy_nodes(targets, id == NODE_MENU_CUT)
 		return
 	var type_name: String = "" if id == NODE_MENU_AUTO else node_types.keys()[id - 1]
 	node.set_type(type_name)
@@ -408,6 +436,8 @@ func _on_menu_item(id: int) -> void:
 			for node in _selected_nodes():
 				_remove_node(node)
 			_commit()
+		MenuItem.PASTE:
+			_paste(_menu_canvas_pos)
 
 
 func _selected_nodes() -> Array:
@@ -760,18 +790,7 @@ func _snapshot() -> Dictionary:
 	var names := Schema.field_names(fields)
 	var nodes := []
 	for node in _dialogue_nodes():
-		var values := {}
-		for f in names:
-			values[f] = node.get_field(f)
-		var options := []
-		var conditions := []
-		for port in node.output_count():
-			options.append(node.get_output_label(port))
-			conditions.append(node.get_output_condition(port))
-		nodes.append({
-			"name": str(node.name), "id": node.get_id(), "type": node.get_type(), "fields": values,
-			"options": options, "conditions": conditions, "pos": node.position_offset,
-		})
+		nodes.append(_node_data(node, names))
 	var wires := []
 	for c in graph.get_connection_list():
 		wires.append([str(c["from_node"]), c["from_port"], str(c["to_node"]), c["to_port"]])
@@ -782,15 +801,7 @@ func _restore(snap: Dictionary) -> void:
 	Log.d("undo", "Restoring snapshot: %d nodes, %d wires" % [snap["nodes"].size(), snap["wires"].size()])
 	_clear_graph()
 	for n in snap["nodes"]:
-		var node = _create_node(n["id"], n["name"])
-		node.position_offset = n["pos"]
-		for f in n["fields"]:
-			node.set_field(f, n["fields"][f])
-		node.ensure_outputs(n["options"].size())
-		for port in n["options"].size():
-			node.set_output_label(port, n["options"][port])
-			node.set_output_condition(port, n["conditions"][port])
-		node.set_type(n.get("type", ""))
+		_build_node(n, n["id"], n["name"])
 	for w in snap["wires"]:
 		graph.connect_node(w[0], w[1], w[2], w[3])
 	_next_id = snap["next_id"]
@@ -909,3 +920,132 @@ func _on_unsaved_custom_action(action: StringName) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		_confirm_unsaved(func(): get_tree().quit())
+
+
+# ------------------------------------------------- node data (undo, copy/paste)
+
+## Everything about one node as plain data.
+func _node_data(node, names: Array = []) -> Dictionary:
+	if names.is_empty():
+		names = Schema.field_names(fields)
+	var values := {}
+	for f in names:
+		values[f] = node.get_field(f)
+	var options := []
+	var conditions := []
+	for port in node.output_count():
+		options.append(node.get_output_label(port))
+		conditions.append(node.get_output_condition(port))
+	return {
+		"name": str(node.name), "id": node.get_id(), "type": node.get_type(), "fields": values,
+		"options": options, "conditions": conditions, "pos": node.position_offset,
+	}
+
+
+## Make a node from _node_data() output.
+func _build_node(n: Dictionary, id: String, internal_name: String = ""):
+	var node = _create_node(id, internal_name)
+	node.position_offset = n["pos"]
+	for f in n["fields"]:
+		node.set_field(f, str(n["fields"][f]))
+	node.ensure_outputs(n["options"].size())
+	for port in n["options"].size():
+		node.set_output_label(port, str(n["options"][port]))
+		node.set_output_condition(port, str(n["conditions"][port]))
+	node.set_type(str(n.get("type", "")))
+	return node
+
+
+# ------------------------------------------------- copy / cut / paste / duplicate
+
+## The nodes plus the wires between them, as data that survives JSON.
+func _nodes_payload(nodes: Array) -> Dictionary:
+	var inside := {}
+	for n in nodes:
+		inside[str(n.name)] = true
+	var items := []
+	for n in nodes:
+		var d := _node_data(n)
+		d["pos"] = [d["pos"].x, d["pos"].y]  # JSON has no Vector2
+		items.append(d)
+	var wires := []
+	for c in graph.get_connection_list():
+		if inside.has(str(c["from_node"])) and inside.has(str(c["to_node"])):
+			wires.append([str(c["from_node"]), c["from_port"], str(c["to_node"]), c["to_port"]])
+	return {"tag": CLIPBOARD_TAG, "nodes": items, "wires": wires}
+
+
+## Copy (or cut) nodes to the system clipboard, so they can be pasted here or in another editor.
+func _copy_nodes(nodes: Array, cut: bool = false) -> void:
+	if nodes.is_empty():
+		_set_status("Select nodes first")
+		return
+	DisplayServer.clipboard_set(JSON.stringify(_nodes_payload(nodes)))
+	if cut:
+		for n in nodes:
+			_remove_node(n)
+		_commit()
+	_set_status("%s %d node(s)" % ["Cut" if cut else "Copied", nodes.size()])
+	Log.d("clipboard", "%s %d node(s)" % ["Cut" if cut else "Copied", nodes.size()])
+
+
+## Paste nodes from the clipboard. `at`: canvas position for the top-left node (null = next to the originals).
+func _paste(at = null) -> void:
+	var data = JSON.parse_string(DisplayServer.clipboard_get())
+	if not (data is Dictionary and data.get("tag", "") == CLIPBOARD_TAG):
+		_set_status("The clipboard has no nodes to paste")
+		return
+	_add_payload(data, at)
+
+
+## Duplicate nodes right next to themselves, without touching the clipboard.
+func _duplicate(nodes: Array) -> void:
+	if nodes.is_empty():
+		_set_status("Select nodes first")
+		return
+	_add_payload(JSON.parse_string(JSON.stringify(_nodes_payload(nodes))), null)
+
+
+func _add_payload(data: Dictionary, at) -> void:
+	var items: Array = data.get("nodes", [])
+	if items.is_empty():
+		return
+	var top_left := Vector2(INF, INF)
+	for d in items:
+		top_left = Vector2(minf(top_left.x, float(d["pos"][0])), minf(top_left.y, float(d["pos"][1])))
+	var offset: Vector2 = (at - top_left) if at != null else Vector2(40, 40)
+
+	var taken := {}
+	for n in _dialogue_nodes():
+		taken[n.get_id()] = true
+	_select_all(false)
+	var new_names := {}
+	for d in items:
+		var id := _unique_id(str(d["id"]), taken)
+		taken[id] = true
+		d["pos"] = Vector2(float(d["pos"][0]), float(d["pos"][1])) + offset
+		var node = _build_node(d, id)
+		node.selected = true
+		new_names[str(d["name"])] = node.name
+	for w in data.get("wires", []):
+		if new_names.has(str(w[0])) and new_names.has(str(w[2])):
+			graph.connect_node(new_names[str(w[0])], int(w[1]), new_names[str(w[2])], int(w[3]))
+	_commit()
+	_set_status("Pasted %d node(s)" % items.size())
+	Log.d("clipboard", "Pasted %d node(s), %d wire(s)" % [items.size(), data.get("wires", []).size()])
+
+
+## A free id for a pasted node: n12 -> the next free nN, anything else -> name_2, name_3, ...
+func _unique_id(id: String, taken: Dictionary) -> String:
+	if not taken.has(id):
+		return id
+	if id.begins_with("n") and id.substr(1).is_valid_int():
+		while taken.has("n%d" % _next_id):
+			_next_id += 1
+		var fresh := "n%d" % _next_id
+		_next_id += 1
+		return fresh
+	var i := 2
+	while taken.has("%s_%d" % [id, i]):
+		i += 1
+	return "%s_%d" % [id, i]
