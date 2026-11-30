@@ -5,9 +5,75 @@ it's saved as a CSV file that the game (and Excel or Google Sheets) can read.
 
 ## Getting started
 1. Run `DialogueEditor.exe`.
-2. Click **Open...** and pick `examples/showcase.csv` to see every feature, or start drawing:
+2. Choose **File > Open...** and pick `examples/showcase.csv` to see every feature, or start drawing:
    right-click the canvas and choose **Add node here**, or press **N**.
 3. Save with **Ctrl+S**. Open and Save start in the `saves/` folder next to the .exe.
+
+## Building a dialogue
+Each box is a **node**: one line of dialogue (or a choice). Drag from a node's exit dot on the right to
+another node's entry dot on the left to say what comes next. Everything is in the menu bar (File, Edit,
+View, Node, Help); **Help > Controls** lists every mouse action and shortcut.
+
+**Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
+Save refuses them otherwise.
+
+**Options:** every node starts with one exit (except End, which has none). Leave its text empty for a
+plain "next". Click **+ Add option** for a choice; each option gets its own output dot. Option texts
+and conditions may contain `|` (saved as `\|`, see the CSV format).
+
+**Conditions:** the second box on an option row ("if...") makes the option appear only when it is true,
+e.g. `has_key`, `gold >= 10`, `met_birdy and not angry`. Conditional options get a yellow tint.
+Options *without* text but *with* conditions act as automatic branches: the game takes the first one
+whose condition is true. `and`/`or`/`not` and `&&`/`||`/`!` both work.
+
+**Undo:** Ctrl+Z is separate for the active text box and the rest of the program.
+- While the cursor is in a text box, Ctrl+Z undoes the typing in that box only.
+- Anywhere else (or the Undo button), Ctrl+Z undoes the last change to the chart: nodes, wires,
+  moves, Tidy, types, pastes, and typing. Typing counts as one change once you pause for about
+  half a second.
+
+## Node types
+Right-click a node (on its title bar or an empty part of it) to choose its type:
+
+| Type | Colour | Hides |
+|------|--------|-------|
+| Auto | by the colour rules below | nothing |
+| Start | green | prompt and its input (nothing can lead into it; incoming wires are removed) |
+| Line | blue | prompt |
+| Choice | purple | nothing |
+| End | red | prompt and options (no exits; its wires are removed) |
+
+Hidden fields keep their text, so switching back restores it (wires removed by a type change come back
+with Ctrl+Z). To change several nodes at once, select them and use **Node > Set type of selected**.
+
+### Colours of Auto nodes
+A node with a type gets that type's colour. **Auto** nodes (no type) are coloured by the `color_rules`
+in `node_types.json`, checked top to bottom (first match wins). Nodes recolour live while you type:
+
+| Rule | Colour |
+|------|--------|
+| id contains "start" | green |
+| id contains "end" | red |
+| has options (several exits, or one exit with option text) | purple |
+| no options | blue |
+
+## Speakers (pick-lists)
+The speaker box is a pick-list: type a name or pick one from the list. (Any text field can work like
+this by setting its type to `combo` in `node_types.json`:)
+```json
+{ "name": "speaker", "type": "combo", "options": ["Narrator", "Birdy"] }
+```
+- Type normally; matching names appear under the box. Click one, or use Up/Down and Enter/Tab.
+- The arrow button opens the full list.
+- The **+** button adds what you typed to the list for good. It's stored in `speakers.json` next to
+  the dialogue CSV you have open (or in `saves/` before you've saved). Saving into another folder
+  takes your list along.
+- A new name typed without pressing + still works; it's suggested in the rest of that dialogue.
+
+## Your saves
+Open and Save start in the `saves/` folder next to `DialogueEditor.exe`. Each folder you save
+dialogues in also gets a `speakers.json` with your speaker list (see Speakers). Copy the finished
+dialogue CSVs into the game project.
 
 ## Showcase example
 Open `examples/showcase.csv` for a small market scene that uses every feature:
@@ -26,51 +92,19 @@ Open `examples/showcase.csv` for a small market scene that uses every feature:
 Things to try: right-click `end_leave` and make it a Line (its exit comes back), Tidy, Ctrl+Z,
 drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl+D a few nodes.
 
-## Controls
-The menu bar at the top left has everything: **File** (new, open, save, save as, quit), **Edit** (undo,
-redo, cut, copy, paste, duplicate, select all, delete), **View** (tidy, zoom, show grid, snap to grid,
-show minimap), **Node** (add node, set the type of all selected nodes, delete) and **Help** (controls,
-about). The toolbar keeps the main buttons: + Add node, Save, Tidy, Undo and Redo.
+## Customising: node_types.json
+`node_types.json` next to `DialogueEditor.exe` decides the fields, the node types and the colours. Edit it
+with any text editor and restart the editor. If it's missing, the built-in defaults are used.
 
-| Action | How |
-|--------|-----|
-| Canvas menu | Right-click empty canvas: add node here, paste here, tidy, select all, delete selected |
-| Node menu | Right-click a node's title bar or an empty part of it: type, duplicate, copy, cut, delete. (Right-click inside a text box gives the normal copy/paste menu) |
-| New node at the mouse | **Space** or **N** (click empty canvas first if you were typing) |
-| Tidy layout | **Ctrl+T** or the **Tidy** button. Lays the chart out left to right; the camera doesn't move, the chart keeps its top-left corner and snaps to the grid |
-| Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (or Ctrl+Y), or the toolbar buttons |
-| Select | Click a node's title bar or any of its fields. **Ctrl+click** adds to the selection |
-| Box select | Left-drag on empty canvas |
-| Move | Drag a selected node's title bar; all selected nodes move together |
-| Save / Save as | **Ctrl+S** / **Ctrl+Shift+S** |
-| New / Open / Quit | **Ctrl+N** / **Ctrl+O** / **Ctrl+Q** (all ask about unsaved changes first) |
-| Unsaved changes | The Save button shows **Save \*** and the window title a **\***. New, Open and closing the window ask: Save, Don't save, or Cancel |
-| Select all | **Ctrl+A** |
-| Delete selected nodes | **Delete** |
-| Copy / cut / paste / duplicate | **Ctrl+C** / **Ctrl+X** / **Ctrl+V** (pastes at the mouse) / **Ctrl+D**, or right-click a node. Wires between the copied nodes come along; ids get a free name (`n12`, `shop_2`). Copied nodes can be pasted into another running editor too |
-| Delete one node | **Ctrl+right-click** it |
-| Connect | Drag from an output dot (right) to an input dot (left). Start nodes have no input dot, End nodes no output dots |
-| Quick connected node | Drag a wire and drop it on empty canvas |
-| Disconnect | Drag a wire off its input dot |
-| Pan / zoom | Middle-mouse drag (or scroll) / Ctrl+scroll, or **Ctrl+=** / **Ctrl+-** / **Ctrl+0** (reset) |
-
-**Undo:** Ctrl+Z is separate for the active text box and the rest of the program.
-- While the cursor is in a text box, Ctrl+Z undoes the typing in that box only.
-- Anywhere else (or the Undo button), Ctrl+Z undoes the last change to the chart: nodes, wires,
-  moves, Tidy, types, pastes, and typing. Typing counts as one change once you pause for about
-  half a second.
-
-**Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
-Save refuses them otherwise.
-
-**Options:** every node starts with one exit (except End, which has none). Leave its text empty for a
-plain "next". Click **+ Add option** for a choice; each option gets its own output dot. Option texts
-and conditions may contain `|` (saved as `\|`, see the CSV format).
-
-**Conditions:** the second box on an option row ("if...") makes the option appear only when it is true,
-e.g. `has_key`, `gold >= 10`, `met_birdy and not angry`. Conditional options get a yellow tint.
-Options *without* text but *with* conditions act as automatic branches: the game takes the first one
-whose condition is true. `and`/`or`/`not` and `&&`/`||`/`!` both work.
+- **Fields:** the `fields` list. Field types: `string`, `multiline`, `combo` (text with a pick-list, see
+  Speakers), `enum` (fixed dropdown, with `"options"`), `bool`, `number`. A new field gets its own column
+  (before `options`) on the next save; older files simply have it empty. A removed field's column is ignored
+  when opening and dropped on the next save.
+- **Node types:** the `node_types` list. Each type has a `color` and a `hide` list of field names, plus
+  `"options"` to remove its exits and/or `"input"` to remove its entry dot.
+- **Colours of Auto nodes:** the `color_rules` list (see Node types). A rule can use `id_contains` (a text
+  or a list of texts, not case sensitive), `has_options` (true/false), or both. Note that "end" also
+  matches ids like "friend_talk"; use something like "end_" in the rule if that gets in the way.
 
 ## The CSV format
 One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then `options`, `conditions`,
@@ -91,64 +125,6 @@ One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then
 - `x` and `y` are only for the editor's layout and are always the last two columns.
 - Inside `options`, `conditions` and `next`, a `|` that's part of the text is written as `\|` and a
   backslash as `\\` (e.g. `Left \| or right?`). The editor does this for you when saving; other backslashes are left as they are.
-
-## Changing the fields
-The fields, node types and colours come from `node_types.json` next to `DialogueEditor.exe`.
-Edit it with any text editor and restart the editor (if it's missing, the built-in defaults are used).
-Field types: `string`, `multiline`, `combo` (text with a pick-list), `enum` (with `"options"`), `bool`, `number`.
-- New field: its column is added (before `options`) on the next save. Older files simply have it empty.
-- Removed field: its column is ignored when opening and dropped on the next save.
-
-## Pick-lists (combo fields)
-Any text field can get a pick-list by setting its type to `combo` in `node_types.json`:
-```json
-{ "name": "speaker", "type": "combo", "options": ["Narrator", "Birdy"] }
-```
-- Type normally; matching names appear under the box. Click one, or use Up/Down and Enter/Tab.
-- The arrow button opens the full list.
-- The **+** button adds what you typed to the list for good. It's stored in `speakers.json` next to
-  the dialogue CSV you have open (or in `saves/` before you've saved). Saving into another folder
-  takes your list along.
-- A new name typed without pressing + still works; it's suggested in the rest of that dialogue.
-
-`enum` is still available for a fixed dropdown where typing new values isn't allowed.
-
-## Node types
-Right-click a node (on its title bar or an empty part of it) to choose its type:
-
-| Type | Colour | Hides |
-|------|--------|-------|
-| Auto | by the colour rules below | nothing |
-| Start | green | prompt and its input (nothing can lead into it; incoming wires are removed) |
-| Line | blue | prompt |
-| Choice | purple | nothing |
-| End | red | prompt and options (no exits; its wires are removed) |
-
-Types are defined in `node_types` in `node_types.json`: a `color` and a `hide` list of field
-names, plus `"options"` to remove the exits and/or `"input"` to remove the entry dot. Hidden fields
-keep their text, so switching back restores it (wires removed by a type change come back with Ctrl+Z).
-The type is saved in a `type` column right after `id`. Right-clicking inside a text box still gives the
-normal copy/paste menu.
-
-## Colours
-A node with a type gets that type's colour. **Auto** nodes (no type) are coloured by the `color_rules`
-in `node_types.json`, checked top to bottom (first match wins):
-
-| Rule | Colour |
-|------|--------|
-| id contains "start" | green |
-| id contains "end" | red |
-| has options (several exits, or one exit with option text) | purple |
-| no options | blue |
-
-A rule can use `id_contains` (a text or a list of texts, not case sensitive), `has_options` (true/false),
-or both. Nodes recolour live while you type. Note that "end" also matches ids like "friend_talk";
-use something like "end_" in the rule if that gets in the way.
-
-## Your saves
-Open and Save start in the `saves/` folder next to `DialogueEditor.exe`. Each folder you save
-dialogues in also gets a `speakers.json` with your speaker list (see Pick-lists). Copy the finished
-dialogue CSVs into the game project.
 
 ## Using the dialogue in your game
 Copy `tools/dialogue_data.gd` into the game project. `DialogueData.load_csv(path)` returns a
