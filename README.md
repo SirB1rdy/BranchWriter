@@ -129,10 +129,17 @@ Open and Save start in the `saves/` folder (in the project, or next to the .exe 
 and aren't pushed. The finished dialogue CSVs go into the game's repo instead.
 
 ## Make it a portable app (folder + .exe)
-1. Godot: **Project > Export > Add... > Windows Desktop** (download the export templates when asked).
-2. Export into an empty folder, e.g. `DialogueEditor/`.
-3. Optional: copy `schema/node_types.json` next to the .exe. The app then uses that copy,
-   so you can change fields without exporting again.
+The Windows export is already set up (`export_presets.cfg`).
+1. In Godot: **Project > Export...**. "Windows Desktop" is already there.
+2. The first time, Godot asks to download the **export templates**: click the link and let it download
+   (once per Godot version).
+3. Click **Export Project...**. It suggests `build/DialogueEditor.exe`; keep it or pick another folder.
+   Leave **Export With Debug** ticked if you want the debug console (`DialogueEditor.console.exe`).
+4. Copy the `build/` folder anywhere and run `DialogueEditor.exe`. It creates its own `saves/` folder
+   next to the .exe.
+5. Optional: put a `node_types.json` next to the .exe to change fields/types without exporting again.
+
+`build/` is in `.gitignore`, so exports aren't pushed. Share the folder (zipped) with your team instead.
 
 ## Using the dialogue in your game
 Copy `tools/dialogue_data.gd` into the game project. `DialogueData.load_csv(path)` returns a

@@ -28,3 +28,4 @@ mono_crash.*.json
 saves/
 lists.json
 __pycache__/
+build/
