@@ -53,14 +53,13 @@ in `node_types.json`, checked top to bottom (first match wins). Nodes recolour l
 
 | Rule | Colour |
 |------|--------|
-| id contains "start" | green, and the node becomes a **Start** node |
-| id contains "end" | red, and the node becomes an **End** node |
+| id contains "start_" (e.g. `start_intro`) | green, and the node becomes a **Start** node |
+| id contains "end_" (e.g. `end_good`) | red, and the node becomes an **End** node |
 | has options (several exits, or one exit with option text) | purple |
 | no options | blue |
 
 The Start/End change happens when you finish typing the id (press Enter or click elsewhere), so you see
-it coming; Ctrl+Z undoes it. Note that "end" also matches ids like "friend_talk"; change the rule in
-`node_types.json` (e.g. to "end_") if that gets in the way.
+it coming; Ctrl+Z undoes it. The underscore keeps ids like `friend_talk` or `restart` from matching.
 
 ## Speakers (pick-lists)
 The speaker box is a pick-list: type a name or pick one from the list. (Any text field can work like
@@ -110,8 +109,7 @@ with any text editor and restart the editor. If it's missing, the built-in defau
 - **Colours of Auto nodes:** the `color_rules` list (see Node types). A rule can use `id_contains` (a text
   or a list of texts, not case sensitive), `has_options` (true/false), or both. A rule with a `"type"`
   turns a matching Auto node into that type (fields and dots included) when you finish typing its id or
-  open a file. Note that "end" also
-  matches ids like "friend_talk"; use something like "end_" in the rule if that gets in the way.
+  open a file.
 
 ## The CSV format
 One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then `options`, `conditions`,
