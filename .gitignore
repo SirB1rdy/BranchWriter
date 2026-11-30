@@ -27,3 +27,4 @@ mono_crash.*.json
 # Dialogue editor: your own saves and speaker lists (not shared)
 saves/
 lists.json
+__pycache__/

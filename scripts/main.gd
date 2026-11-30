@@ -411,16 +411,21 @@ func _auto_layout() -> void:
 		old_positions[n] = n.position_offset
 	AutoLayout.arrange(nodes, edges)
 
+	# Keep the tidied chart where the nodes already were (same top-left corner),
+	# so the camera (scroll and zoom) doesn't have to move.
+	var old_min := Vector2(INF, INF)
+	var new_min := Vector2(INF, INF)
+	for n in nodes:
+		old_min = Vector2(minf(old_min.x, old_positions[n].x), minf(old_min.y, old_positions[n].y))
+		new_min = Vector2(minf(new_min.x, n.position_offset.x), minf(new_min.y, n.position_offset.y))
+	var shift := old_min - new_min
+
 	# Slide the nodes to their new spots so you can see what moved.
-	var top_left := Vector2(INF, INF)
 	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	for n in nodes:
-		var target: Vector2 = n.position_offset
-		top_left = Vector2(minf(top_left.x, target.x), minf(top_left.y, target.y))
+		var target: Vector2 = (n.position_offset + shift).snapped(Vector2(graph.snapping_distance, graph.snapping_distance))
 		n.position_offset = old_positions[n]
 		tween.tween_property(n, "position_offset", target, 0.3)
-	# leave room for the zoom toolbar in the top-left corner
-	tween.tween_property(graph, "scroll_offset", top_left * graph.zoom - Vector2(60, 70), 0.3)
 	await tween.finished
 	_set_status("Tidied %d nodes" % nodes.size())
 	Log.d("layout", "Tidy finished")
