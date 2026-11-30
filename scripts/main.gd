@@ -23,7 +23,6 @@ enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
 enum NodeItem { ADD, DELETE }
 enum HelpItem { CONTROLS, ABOUT }
-const CTRL := KEY_MASK_CMD_OR_CTRL
 
 const MAX_UNDO_STEPS := 200
 const TYPING_PAUSE := 0.6        # seconds of no typing before text edits become one undo step
@@ -1107,34 +1106,34 @@ func _build_menu_bar(bar: Control) -> void:
 	# Each PopupMenu child becomes a menu; its name is the title.
 
 	var file_menu := _add_menu(menubar, "File")
-	file_menu.add_item("New", FileItem.NEW, CTRL | KEY_N)
-	file_menu.add_item("Open...", FileItem.OPEN, CTRL | KEY_O)
+	_menu_item(file_menu, "New", FileItem.NEW, KEY_N, true, false)
+	_menu_item(file_menu, "Open...", FileItem.OPEN, KEY_O, true, false)
 	file_menu.add_separator()
-	file_menu.add_item("Save", FileItem.SAVE, CTRL | KEY_S)
-	file_menu.add_item("Save as...", FileItem.SAVE_AS, CTRL | KEY_MASK_SHIFT | KEY_S)
+	_menu_item(file_menu, "Save", FileItem.SAVE, KEY_S, true, false)
+	_menu_item(file_menu, "Save as...", FileItem.SAVE_AS, KEY_S, true, true)
 	file_menu.add_separator()
-	file_menu.add_item("Quit", FileItem.QUIT, CTRL | KEY_Q)
+	_menu_item(file_menu, "Quit", FileItem.QUIT, KEY_Q, true, false)
 	file_menu.id_pressed.connect(_on_file_menu)
 
 	edit_menu = _add_menu(menubar, "Edit")
-	edit_menu.add_item("Undo", EditItem.UNDO, CTRL | KEY_Z)
-	edit_menu.add_item("Redo", EditItem.REDO, CTRL | KEY_MASK_SHIFT | KEY_Z)
+	_menu_item(edit_menu, "Undo", EditItem.UNDO, KEY_Z, true, false)
+	_menu_item(edit_menu, "Redo", EditItem.REDO, KEY_Z, true, true)
 	edit_menu.add_separator()
-	edit_menu.add_item("Cut", EditItem.CUT, CTRL | KEY_X)
-	edit_menu.add_item("Copy", EditItem.COPY, CTRL | KEY_C)
-	edit_menu.add_item("Paste", EditItem.PASTE, CTRL | KEY_V)
-	edit_menu.add_item("Duplicate", EditItem.DUPLICATE, CTRL | KEY_D)
+	_menu_item(edit_menu, "Cut", EditItem.CUT, KEY_X, true, false)
+	_menu_item(edit_menu, "Copy", EditItem.COPY, KEY_C, true, false)
+	_menu_item(edit_menu, "Paste", EditItem.PASTE, KEY_V, true, false)
+	_menu_item(edit_menu, "Duplicate", EditItem.DUPLICATE, KEY_D, true, false)
 	edit_menu.add_separator()
-	edit_menu.add_item("Select all", EditItem.SELECT_ALL, CTRL | KEY_A)
-	edit_menu.add_item("Delete selected", EditItem.DELETE, KEY_DELETE)
+	_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, KEY_A, true, false)
+	_menu_item(edit_menu, "Delete selected", EditItem.DELETE, KEY_DELETE, false, false)
 	edit_menu.id_pressed.connect(_on_edit_menu)
 
 	view_menu = _add_menu(menubar, "View")
-	view_menu.add_item("Tidy layout", ViewItem.TIDY, CTRL | KEY_T)
+	_menu_item(view_menu, "Tidy layout", ViewItem.TIDY, KEY_T, true, false)
 	view_menu.add_separator()
-	view_menu.add_item("Zoom in", ViewItem.ZOOM_IN, CTRL | KEY_EQUAL)
-	view_menu.add_item("Zoom out", ViewItem.ZOOM_OUT, CTRL | KEY_MINUS)
-	view_menu.add_item("Reset zoom", ViewItem.ZOOM_RESET, CTRL | KEY_0)
+	_menu_item(view_menu, "Zoom in", ViewItem.ZOOM_IN, KEY_EQUAL, true, false)
+	_menu_item(view_menu, "Zoom out", ViewItem.ZOOM_OUT, KEY_MINUS, true, false)
+	_menu_item(view_menu, "Reset zoom", ViewItem.ZOOM_RESET, KEY_0, true, false)
 	view_menu.add_separator()
 	view_menu.add_check_item("Show grid", ViewItem.GRID)
 	view_menu.add_check_item("Snap to grid", ViewItem.SNAP)
@@ -1143,7 +1142,7 @@ func _build_menu_bar(bar: Control) -> void:
 	view_menu.about_to_popup.connect(_sync_view_checks)
 
 	var node_bar_menu := _add_menu(menubar, "Node")
-	node_bar_menu.add_item("Add node", NodeItem.ADD, KEY_SPACE)
+	_menu_item(node_bar_menu, "Add node", NodeItem.ADD, KEY_SPACE, false, false)
 	type_menu = PopupMenu.new()
 	type_menu.add_item("Auto (colour by id / options)", 0)
 	var i := 1
@@ -1153,7 +1152,7 @@ func _build_menu_bar(bar: Control) -> void:
 	type_menu.id_pressed.connect(_on_type_menu)
 	node_bar_menu.add_submenu_node_item("Set type of selected", type_menu)
 	node_bar_menu.add_separator()
-	node_bar_menu.add_item("Delete selected", NodeItem.DELETE, KEY_DELETE)
+	_menu_item(node_bar_menu, "Delete selected", NodeItem.DELETE, KEY_DELETE, false, false)
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
 	var help_menu := _add_menu(menubar, "Help")
@@ -1164,6 +1163,18 @@ func _build_menu_bar(bar: Control) -> void:
 	help_dialog = AcceptDialog.new()  # About
 	add_child(help_dialog)
 	_build_controls_dialog()
+
+
+## A menu item with its shortcut shown on the right (the key itself is handled in _input()).
+func _menu_item(m: PopupMenu, label: String, id: int, key: Key, ctrl: bool = false, shift: bool = false) -> void:
+	m.add_item(label, id)
+	var ev := InputEventKey.new()
+	ev.keycode = key
+	ev.ctrl_pressed = ctrl
+	ev.shift_pressed = shift
+	var sc := Shortcut.new()
+	sc.events = [ev]
+	m.set_item_shortcut(m.get_item_index(id), sc)
 
 
 func _add_menu(menubar: MenuBar, title: String) -> PopupMenu:
