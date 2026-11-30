@@ -1,7 +1,7 @@
 # TreeChartToTableBuilder
 
 A flowchart editor for branching game dialogue. You build the conversation as connected nodes, and
-it's saved as a CSV file that a program (a interpreter scrip for Godot has been included) (and Excel or Google Sheets) can read.
+it's saved as a CSV file that a program (a interpreter script for Godot has been included) (and Excel or Google Sheets) can read.
 
 ## Getting started
 1. Run `DialogueEditor.exe`.
