@@ -77,6 +77,8 @@ func _ready() -> void:
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
+	# Resizable window: the layout fills it (no scaling, just more or less canvas).
+	get_window().min_size = Vector2i(900, 500)
 	_reset_history()
 	# Show which schema file is used, so an old copy (e.g. next to the .exe) is easy to spot.
 	var combos := []
