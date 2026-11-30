@@ -138,6 +138,7 @@ to **Keep File** in the game project (Godot otherwise treats CSVs as translation
 
 ## Checking and playing a dialogue (Python)
 `tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it
+(step-by-step instructions: [tools/README.md](tools/README.md))
 in the terminal. It needs Python 3 and nothing else.
 
 ```

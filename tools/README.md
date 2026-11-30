@@ -1,0 +1,100 @@
+# Tools
+
+Two files that work with the dialogue CSVs the editor saves. Neither is used by the editor itself
+(this folder has a `.gdignore`, so Godot skips it).
+
+| File | What it's for |
+|------|---------------|
+| `dialogue_demo.py` | Check a dialogue CSV for problems and play through it in the terminal. |
+| `dialogue_data.gd` | The reader for the game: copy it into the game project so it can load the CSVs. |
+
+---
+
+## dialogue_demo.py: check and play a dialogue
+
+Needs Python 3 and nothing else. On Windows the command is `py`; on macOS/Linux use `python3`.
+
+### 1. Open a terminal in the project folder
+In File Explorer, go to the `TCTTB` folder, click the address bar, type `cmd` and press Enter.
+(Or right-click an empty spot and choose **Open in Terminal**.)
+
+Check Python with `py --version`. If `py` isn't recognised, install Python 3 from python.org,
+tick **Add python.exe to PATH** in the installer, and open a new terminal.
+
+### 2. Check a file
+```
+py tools\dialogue_demo.py examples\showcase.csv --check
+```
+Prints how many nodes of each type there are, which speakers and which variables are used, and then
+either `no problems found` or a list of problems:
+
+| Problem | Meaning |
+|---------|---------|
+| `points to 'x', which doesn't exist` | an option's `next` is an id that isn't in the file |
+| `id 'x' is used more than once` | two nodes have the same id; the game would only find the first |
+| `can't be reached from 'start'` | nothing leads to this node |
+| `dead end` | not an End node, but nothing comes after it |
+| `End node still has options` | an End node with exits |
+| `condition '...': syntax error` | a typo in a condition, e.g. `gold >=` with nothing after it |
+
+### 3. Play through it
+```
+py tools\dialogue_demo.py examples\showcase.csv
+```
+It first asks for every variable used in the conditions. Type a value and press Enter:
+`true`/`false`, a number like `7`, or just Enter for false/0.
+
+Then it shows each node: its type, id, speaker and text.
+- **Normal line:** press Enter to continue.
+- **Choice:** type the number of an option. Options hidden by their condition are greyed out with
+  the reason, e.g. `[hidden: gold >= 5]`.
+- **Automatic branch** (options without text, only conditions): it shows which condition passed and
+  goes there.
+
+### Commands while playing
+| Type | Does |
+|------|------|
+| a number | pick that option |
+| Enter | continue |
+| `v` | show all variables |
+| `s gold=12` | set a variable (then `r` to re-check the options) |
+| `r` | show the current node again; at the end: restart from the beginning |
+| `b` | go back one node |
+| `q` | quit (Ctrl+C also works) |
+
+### Options
+```
+py tools\dialogue_demo.py FILE.csv --check                 only the report
+py tools\dialogue_demo.py FILE.csv --set gold=7 has_key=true   set variables, skip the questions
+py tools\dialogue_demo.py FILE.csv --start guard_talk         start at another node
+```
+Works on any dialogue, e.g. `saves\chapter2.csv`. The demo only reads the file; it never changes it.
+
+Conditions are checked the way the game reader does: `and`, `or`, `not`, `==`, `!=`, `<`, `<=`,
+`>`, `>=`, numbers, `true`/`false` (`&&`, `||` and `!` also work). A variable that isn't set counts
+as false.
+
+---
+
+## dialogue_data.gd: reading dialogues in the game
+
+1. Copy `dialogue_data.gd` into the game project (anywhere). It registers the class `DialogueData`.
+2. Put the dialogue CSVs in the game project. Select them, open the **Import** tab, set
+   **Import As** to **Keep File (exported as is)** and click **Reimport**. Otherwise Godot treats
+   CSVs as translation files and the game can't read them.
+3. Use it:
+```gdscript
+var nodes := DialogueData.load_csv("res://dialogue/chapter1.csv")   # id -> node
+var node: Dictionary = nodes["market_start"]
+print(node["speaker"], ": ", node["text"])
+
+var vars := {"gold": 12, "has_key": true}                            # your game's variables
+for option in DialogueData.visible_options(node, vars):              # only options whose condition is true
+    print(option["text"], " -> ", option["next"])
+```
+Each node has its columns (`id`, `type`, `speaker`, `text`, `prompt`, ...) and `options`: a list of
+`{text, condition, next}`. `x`/`y` are left out. `DialogueData.is_choice(node)` tells you whether
+the player has to pick, or the dialogue just continues. An empty `next` means the dialogue ends.
+
+When the CSV format changes (a new column, say), this file is updated in the same commit: copy it
+into the game again.
