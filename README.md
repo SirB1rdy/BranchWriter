@@ -1,13 +1,13 @@
 # TreeChartToTableBuilder
 
-A dialogue flowchart editor for Godot 4, saved as CSV.
+A flowchart editor for branching game dialogue. You build the conversation as connected nodes, and
+it's saved as a CSV file that the game (and Excel or Google Sheets) can read.
 
-## Run it
-1. Open Godot 4.7 (the version this project is set up for), click **Import**, and select
-   `project.godot` in this folder.
-2. Press **F5** (Run).
-3. Click **Open...** and pick `examples/showcase.csv` (every feature) or `examples/chapter1.csv`
-   (a short one). The dialog starts in your `saves/` folder, so go up one level first.
+## Getting started
+1. Run `DialogueEditor.exe`.
+2. Click **Open...** and pick `examples/showcase.csv` to see every feature, or start drawing:
+   right-click the canvas and choose **Add node here**, or press **N**.
+3. Save with **Ctrl+S**. Open and Save start in the `saves/` folder next to the .exe.
 
 ## Showcase example
 Open `examples/showcase.csv` for a small market scene that uses every feature:
@@ -32,7 +32,7 @@ drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl
 | Canvas menu | Right-click empty canvas: add node here, paste here, tidy, select all, delete selected |
 | Node menu | Right-click a node's title bar or an empty part of it: type, duplicate, copy, cut, delete. (Right-click inside a text box gives the normal copy/paste menu) |
 | New node at the mouse | **Space** or **N** (click empty canvas first if you were typing) |
-| Tidy layout | **Ctrl+T** or the **Tidy** button. Lays the chart out left to right; the camera doesn't move, the chart keeps its top-left corner and snaps to the grid. (Godot's own arrange button is hidden: it uses a different, vertical layout) |
+| Tidy layout | **Ctrl+T** or the **Tidy** button. Lays the chart out left to right; the camera doesn't move, the chart keeps its top-left corner and snaps to the grid |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (or Ctrl+Y), or the toolbar buttons |
 | Select | Click a node's title bar or any of its fields. **Ctrl+click** adds to the selection |
 | Box select | Left-drag on empty canvas |
@@ -67,7 +67,8 @@ Options *without* text but *with* conditions act as automatic branches: the game
 whose condition is true. `and`/`or`/`not` and `&&`/`||`/`!` both work.
 
 ## The CSV format
-One row per node. Columns: `id`, `type`, the fields from the schema, then `options`, `conditions`, `next`, `x`, `y`.
+One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then `options`, `conditions`,
+`next`, `x`, `y`.
 
 (From `examples/chapter1.csv`.)
 
@@ -86,8 +87,9 @@ One row per node. Columns: `id`, `type`, the fields from the schema, then `optio
   backslash as `\\` (e.g. `Left \| or right?`). The editor does this for you when saving; other backslashes are left as they are.
 
 ## Changing the fields
-Edit `schema/node_types.json` and restart. Field types: `string`, `multiline`, `combo` (text with a pick-list),
-`enum` (with `"options"`), `bool`, `number`.
+The fields, node types and colours come from `node_types.json` next to `DialogueEditor.exe`.
+Edit it with any text editor and restart the editor (if it's missing, the built-in defaults are used).
+Field types: `string`, `multiline`, `combo` (text with a pick-list), `enum` (with `"options"`), `bool`, `number`.
 - New field: its column is added (before `options`) on the next save. Older files simply have it empty.
 - Removed field: its column is ignored when opening and dropped on the next save.
 
@@ -116,7 +118,7 @@ Right-click a node (on its title bar or an empty part of it) to choose its type:
 | Choice | purple | nothing |
 | End | red | prompt and options (no exits; its wires are removed) |
 
-Types are defined in `node_types` in `schema/node_types.json`: a `color` and a `hide` list of field
+Types are defined in `node_types` in `node_types.json`: a `color` and a `hide` list of field
 names, plus `"options"` to remove the exits and/or `"input"` to remove the entry dot. Hidden fields
 keep their text, so switching back restores it (wires removed by a type change come back with Ctrl+Z).
 The type is saved in a `type` column right after `id`. Right-clicking inside a text box still gives the
@@ -124,7 +126,7 @@ normal copy/paste menu.
 
 ## Colours
 A node with a type gets that type's colour. **Auto** nodes (no type) are coloured by the `color_rules`
-in `schema/node_types.json`, checked top to bottom (first match wins):
+in `node_types.json`, checked top to bottom (first match wins):
 
 | Rule | Colour |
 |------|--------|
@@ -138,22 +140,9 @@ or both. Nodes recolour live while you type. Note that "end" also matches ids li
 use something like "end_" in the rule if that gets in the way.
 
 ## Your saves
-Open and Save start in the `saves/` folder (in the project, or next to the .exe in the exported app).
-`saves/` and every `lists.json` are in `.gitignore`: your dialogues and speaker lists stay on your PC
-and aren't pushed. The finished dialogue CSVs go into the game's repo instead.
-
-## Make it a portable app (folder + .exe)
-The Windows export is already set up (`export_presets.cfg`).
-1. In Godot: **Project > Export...**. "Windows Desktop" is already there.
-2. The first time, Godot asks to download the **export templates**: click the link and let it download
-   (once per Godot version).
-3. Click **Export Project...**. It suggests `build/DialogueEditor.exe`; keep it or pick another folder.
-   Leave **Export With Debug** ticked if you want the debug console (`DialogueEditor.console.exe`).
-4. Copy the `build/` folder anywhere and run `DialogueEditor.exe`. It creates its own `saves/` folder
-   next to the .exe.
-5. Optional: put a `node_types.json` next to the .exe to change fields/types without exporting again.
-
-`build/` is in `.gitignore`, so exports aren't pushed. Share the folder (zipped) with your team instead.
+Open and Save start in the `saves/` folder next to `DialogueEditor.exe`. Each folder you save
+dialogues in also gets a `lists.json` with your speaker list (see Pick-lists). Copy the finished
+dialogue CSVs into the game project.
 
 ## Using the dialogue in your game
 Copy `tools/dialogue_data.gd` into the game project. `DialogueData.load_csv(path)` returns a
@@ -185,19 +174,6 @@ condition passed. Commands: a number picks an option, Enter continues, `v` shows
 Conditions are checked the way the game does: `and`, `or`, `not`, comparisons, `true`/`false`;
 an unknown variable counts as false.
 
-## Debug messages
-The editor prints what it's doing to the **Output** panel in Godot, one line per event:
-```
-[DE 3.512s] [keys] Ctrl+T pressed (typing in a text box: false)
-[DE 3.513s] [layout] Tidy layout requested (5 nodes, 5 wires)
-```
-Areas: `start`, `schema`, `lists`, `keys`, `mouse`, `menu`, `node`, `type`, `wire`, `option`, `colour`,
-`field`, `combo`, `clipboard`, `select`, `layout`, `grid`, `undo`, `file`. Problems are marked `WARNING` and also appear in the
-Debugger panel's Errors tab. Turn them all off with `ENABLED = false` in `scripts/debug_log.gd`.
-
-For the exported .exe: tick **Export With Debug** when exporting, then run the `.console.exe`
-that Godot creates next to it to see the messages in a console window.
-
-## Excel tip
-If Excel shows everything in one column, change `DELIMITER` to `";"` in `scripts/csv_io.gd` (the editor)
-and in `tools/dialogue_data.gd` (the game reader). The Python demo detects `;` by itself.
+## Opening the CSV in Excel
+The files are UTF-8 with commas. If Excel puts everything in one column, open the file with
+**Data > From Text/CSV** and choose comma as the delimiter. Google Sheets and LibreOffice open them directly.
