@@ -7,6 +7,23 @@ A dialogue flowchart editor for Godot 4, saved as CSV.
 2. Press **F5** (Run).
 3. Click **Open...** and pick `examples/chapter1.csv` to see a sample dialogue.
 
+## Showcase example
+Open `examples/showcase.csv` for a small market scene that uses every feature:
+
+| Feature | Where to look |
+|---------|---------------|
+| Node types (Start, Line, Choice, End) | colours and hidden fields: `market_start`, `gate_open`, `guard_talk`, `end_buy` |
+| Auto type + colour rules | `gate_check` has no type, so the colour rules make it purple (it has options) |
+| Automatic branch | `gate_check`: options without text, only conditions. The game takes the first one that's true (`has_key`), else the next |
+| Conditional options | `guard_talk`: `gold >= 5`, `reputation >= 3 and not angry`; `merchant_hello`: `met_merchant`; `shop`: `gold >= 10` |
+| Loop | `guard_refuse` leads back to `guard_talk` (Ctrl+T still lays it out left to right) |
+| Two options to one node | `shop`: Lantern and Map both go to `end_buy` |
+| Pick-list speakers | Narrator, Guard, Player, Merchant Émile (accents survive the CSV) |
+| Multi-line text, commas, quotes | `merchant_hello`, `shop`, `player_bribe` |
+
+Things to try: right-click `end_leave` and make it a Line (its exit comes back), Ctrl+T, Ctrl+Z,
+drag a wire from an exit onto empty canvas, and type "Me" in a speaker box.
+
 ## Controls
 | Action | How |
 |--------|-----|

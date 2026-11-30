@@ -1,0 +1,15 @@
+﻿id,type,speaker,text,prompt,options,conditions,next,x,y
+market_start,Start,Narrator,You reach the market gate just as the sun goes down.,,,,gate_check,0,-158
+gate_check,,,,,|,has_key|,gate_open|guard_talk,480,-224
+guard_talk,Choice,Guard,Halt! The market is closed for the night.,What do you say?,"Please, I just need supplies.|[Pay 5 gold] Here, for your trouble.|I'm with the merchants' guild.|Never mind.",|gold >= 5|reputation >= 3 and not angry|,guard_refuse|player_bribe|gate_open|end_leave,960,-257
+guard_refuse,Line,Guard,Rules are rules. Come back tomorrow.,,,,guard_talk,1440,-335
+player_bribe,Line,Player,"""Five gold, and you never saw me.""",,,,gate_open,1440,20
+gate_open,Line,Narrator,"The gate creaks open. Lanterns, spices, and a very loud parrot.",,,,merchant_hello,1920,-158
+merchant_hello,Choice,Merchant Émile,"Welcome, traveller!
+Care to see my wares?",,Show me.|Have we met before?|Goodbye.,|met_merchant|,shop|merchant_remember|end_leave,2400,-240
+merchant_remember,Line,Merchant Émile,"Of course! My favourite customer, back again.",,,,shop,2880,-158
+shop,Choice,Merchant Émile,"Lantern: 10 gold.
+Map: 3 gold.
+Parrot: not for sale.",Buy something?,Lantern|Map|Just looking.,gold >= 10|gold >= 3|,end_buy|end_buy|end_leave,3360,-240
+end_buy,End,Merchant Émile,Pleasure doing business! Mind the parrot.,,,,,3840,-269
+end_leave,End,Narrator,"You leave the market behind, for now.",,,,,3840,20
