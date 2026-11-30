@@ -16,6 +16,8 @@ extends GraphNode
 ## The user edited something (used for undo).
 signal changed
 signal output_removed(port: int)
+## The id was edited and the user moved on (Enter or clicked elsewhere).
+signal id_finished
 
 const ComboField = preload("res://scripts/combo_field.gd")
 const Log = preload("res://scripts/debug_log.gd")
@@ -53,6 +55,8 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	_id_edit.text = id
 	_id_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_id_edit.text_changed.connect(_on_id_changed)
+	_id_edit.text_submitted.connect(func(_t: String): id_finished.emit())
+	_id_edit.focus_exited.connect(func(): id_finished.emit())
 	_watch(_id_edit)
 	id_row.add_child(id_label)
 	id_row.add_child(_id_edit)
@@ -355,6 +359,15 @@ func _update_color() -> void:
 		_current_color = hex
 		_apply_color(hex)
 		Log.d("colour", "%s -> %s (has options: %s)" % [get_id(), hex, has_options()])
+
+
+## For an Auto node: the type the first matching colour rule gives it ("type" in the rule), or "".
+func type_from_rules() -> String:
+	for rule in _color_rules:
+		if _rule_matches(rule):
+			var t := str(rule.get("type", ""))
+			return t if _types.has(t) else ""
+	return ""
 
 
 func _rule_matches(rule: Dictionary) -> bool:

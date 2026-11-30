@@ -559,6 +559,7 @@ func _create_node(id: String, internal_name: String = ""):
 	graph.add_child(node)
 	Log.d("node", "Created node %s (id '%s')" % [internal_name, id])
 	node.output_removed.connect(_on_output_removed.bind(node))
+	node.id_finished.connect(_on_id_finished.bind(node))
 	node.changed.connect(_on_node_edited)
 	return node
 
@@ -788,6 +789,8 @@ func _load_from(path: String) -> void:
 		for port in conditions.size():
 			node.set_output_condition(port, conditions[port])
 		node.set_type(str(row.get("type", "")))
+		if node.get_type() == "" and node.type_from_rules() != "":
+			node.set_type(node.type_from_rules())  # e.g. an Auto node with "end" in its id becomes End
 		node_by_id[id] = node
 		if id.begins_with("n") and id.substr(1).is_valid_int():
 			highest = maxi(highest, id.substr(1).to_int())
@@ -1341,3 +1344,18 @@ func _delete_selected() -> void:
 ## factor > 0: multiply the zoom; 0: back to 100%.
 func _zoom(factor: float) -> void:
 	graph.zoom = 1.0 if factor == 0.0 else graph.zoom * factor
+
+
+## When you finish typing an id: an Auto node whose id matches a colour rule with a "type"
+## (e.g. id contains "start" or "end") gets that type, so its fields and dots change too.
+func _on_id_finished(node) -> void:
+	if not is_instance_valid(node) or not node.is_inside_tree() or node.get_type() != "":
+		return  # (also called when a node loses focus because it's being deleted)
+	var t: String = node.type_from_rules()
+	if t == "":
+		return
+	if not _edit_timer.is_stopped():
+		_commit()  # store the id typing as its own undo step first
+	_apply_type(node, t)
+	_commit()
+	_set_status("%s is now %s (its id matches a colour rule)" % [node.get_id(), t])
