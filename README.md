@@ -3,9 +3,11 @@
 A dialogue flowchart editor for Godot 4, saved as CSV.
 
 ## Run it
-1. Open Godot 4 (4.3 or newer), click **Import**, and select `project.godot` in this folder.
+1. Open Godot 4.7 (the version this project is set up for), click **Import**, and select
+   `project.godot` in this folder.
 2. Press **F5** (Run).
-3. Click **Open...** and pick `examples/chapter1.csv` to see a sample dialogue.
+3. Click **Open...** and pick `examples/showcase.csv` (every feature) or `examples/chapter1.csv`
+   (a short one). The dialog starts in your `saves/` folder, so go up one level first.
 
 ## Showcase example
 Open `examples/showcase.csv` for a small market scene that uses every feature:
@@ -16,18 +18,19 @@ Open `examples/showcase.csv` for a small market scene that uses every feature:
 | Auto type + colour rules | `gate_check` has no type, so the colour rules make it purple (it has options) |
 | Automatic branch | `gate_check`: options without text, only conditions. The game takes the first one that's true (`has_key`), else the next |
 | Conditional options | `guard_talk`: `gold >= 5`, `reputation >= 3 and not angry`; `merchant_hello`: `met_merchant`; `shop`: `gold >= 10` |
-| Loop | `guard_refuse` leads back to `guard_talk` (Ctrl+T still lays it out left to right) |
+| Loop | `guard_refuse` leads back to `guard_talk` (Tidy still lays it out left to right) |
 | Two options to one node | `shop`: Lantern and Map both go to `end_buy` |
 | Pick-list speakers | Narrator, Guard, Player, Merchant Émile (accents survive the CSV) |
 | Multi-line text, commas, quotes | `merchant_hello`, `shop`, `player_bribe` |
 
-Things to try: right-click `end_leave` and make it a Line (its exit comes back), Ctrl+T, Ctrl+Z,
-drag a wire from an exit onto empty canvas, and type "Me" in a speaker box.
+Things to try: right-click `end_leave` and make it a Line (its exit comes back), Tidy, Ctrl+Z,
+drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl+D a few nodes.
 
 ## Controls
 | Action | How |
 |--------|-----|
-| Context menu | Right-click empty canvas (right-click inside a text box gives copy/paste) |
+| Canvas menu | Right-click empty canvas: add node here, paste here, tidy, select all, delete selected |
+| Node menu | Right-click a node's title bar or an empty part of it: type, duplicate, copy, cut, delete. (Right-click inside a text box gives the normal copy/paste menu) |
 | New node at the mouse | **Space** or **N** (click empty canvas first if you were typing) |
 | Tidy layout | **Ctrl+T** or the **Tidy** button (Godot's own arrange button is hidden: it uses a different, vertical layout) |
 | Undo / redo | **Ctrl+Z** / **Ctrl+Shift+Z** (or Ctrl+Y), or the toolbar buttons |
@@ -47,7 +50,8 @@ drag a wire from an exit onto empty canvas, and type "Me" in a speaker box.
 Undo covers everything except typing inside a text box, where Ctrl+Z first undoes the text itself.
 Typing is stored as one undo step once you pause for a moment.
 
-**Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique; Save refuses duplicates.
+**Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
+Save refuses them otherwise.
 
 **Options:** every node starts with one exit. Leave its text empty for a plain "next".
 Click **+ Add option** for a choice; each option gets its own output dot.
@@ -60,15 +64,18 @@ whose condition is true. `and`/`or`/`not` and `&&`/`||`/`!` both work.
 ## The CSV format
 One row per node. Columns: `id`, `type`, the fields from the schema, then `options`, `conditions`, `next`, `x`, `y`.
 
-| id | speaker | text | prompt | options | conditions | next | x | y |
-|----|---------|------|--------|---------|------------|------|---|---|
-| start | Narrator | You wake up in a forest. | | | | n2 | 0 | 0 |
-| n2 | Narrator | The trees creak around you. | What do you do? | Look around\|Open the old door\|Go back to sleep | \|has_key\| | n3\|n5\|end | 380 | 0 |
-| end | Narrator | You drift off. The end. | | | | | 1140 | 80 |
+(From `examples/chapter1.csv`.)
+
+| id | type | speaker | text | prompt | options | conditions | next | x | y |
+|----|------|---------|------|--------|---------|------------|------|---|---|
+| start | Start | Narrator | You wake up in a forest. | | | | n2 | 0 | 0 |
+| n2 | Choice | Narrator | The trees creak around you. | What do you do? | Look around\|Open the old door\|Go back to sleep | \|has_key\| | n3\|n5\|end | 380 | 0 |
+| end | End | Narrator | You drift off. The end. | | | | | 1140 | 80 |
 
 - `options`, `conditions` and `next` are lists in the same order, separated by `|`.
   The 2nd option ("Open the old door") only shows when `has_key` is true, and goes to `n5`.
 - An empty `next` means the dialogue ends there.
+- `type` is empty for Auto nodes. Files without a `type` or `conditions` column still open.
 - `x` and `y` are only for the editor's layout and are always the last two columns.
 - Inside `options`, `conditions` and `next`, a `|` that's part of the text is written as `\|` and a
   backslash as `\\` (e.g. `Left \| or right?`). The editor does this for you when saving; other backslashes are left as they are.
@@ -110,7 +117,8 @@ The type is saved in a `type` column right after `id`. Right-clicking inside a t
 normal copy/paste menu.
 
 ## Colours
-Nodes are coloured by the `color_rules` in `schema/node_types.json`, checked top to bottom (first match wins):
+A node with a type gets that type's colour. **Auto** nodes (no type) are coloured by the `color_rules`
+in `schema/node_types.json`, checked top to bottom (first match wins):
 
 | Rule | Colour |
 |------|--------|
@@ -144,13 +152,13 @@ The Windows export is already set up (`export_presets.cfg`).
 ## Using the dialogue in your game
 Copy `tools/dialogue_data.gd` into the game project. `DialogueData.load_csv(path)` returns a
 Dictionary (hashmap) of id -> node, and `DialogueData.visible_options(node, vars)` filters the options
-by their conditions using your game's variables. See the comment at the top of that file. Set the CSV's import mode
-to **Keep File** in the game project (Godot otherwise treats CSVs as translations).
+by their conditions using your game's variables. Set the CSVs' import mode to **Keep File** in the game
+project (Godot otherwise treats CSVs as translations). Full instructions and an example:
+[tools/README.md](tools/README.md).
 
 ## Checking and playing a dialogue (Python)
-`tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it
-(step-by-step instructions: [tools/README.md](tools/README.md))
-in the terminal. It needs Python 3 and nothing else.
+`tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it in the
+terminal. It needs Python 3 and nothing else. Step-by-step instructions: [tools/README.md](tools/README.md).
 
 ```
 py tools\dialogue_demo.py examples\showcase.csv                  (check, then play)
@@ -177,13 +185,13 @@ The editor prints what it's doing to the **Output** panel in Godot, one line per
 [DE 3.512s] [keys] Ctrl+T pressed (typing in a text box: false)
 [DE 3.513s] [layout] Tidy layout requested (5 nodes, 5 wires)
 ```
-Areas: `start`, `schema`, `lists`, `keys`, `mouse`, `menu`, `node`, `wire`, `option`, `colour`,
-`field`, `combo`, `layout`, `grid`, `undo`, `file`. Problems are marked `WARNING` and also appear in the
+Areas: `start`, `schema`, `lists`, `keys`, `mouse`, `menu`, `node`, `type`, `wire`, `option`, `colour`,
+`field`, `combo`, `clipboard`, `select`, `layout`, `grid`, `undo`, `file`. Problems are marked `WARNING` and also appear in the
 Debugger panel's Errors tab. Turn them all off with `ENABLED = false` in `scripts/debug_log.gd`.
 
 For the exported .exe: tick **Export With Debug** when exporting, then run the `.console.exe`
 that Godot creates next to it to see the messages in a console window.
 
 ## Excel tip
-If Excel shows everything in one column, change `DELIMITER` to `";"` in `scripts/csv_io.gd`
-and in `dialogue_data.gd`.
+If Excel shows everything in one column, change `DELIMITER` to `";"` in `scripts/csv_io.gd` (the editor)
+and in `tools/dialogue_data.gd` (the game reader). The Python demo detects `;` by itself.
