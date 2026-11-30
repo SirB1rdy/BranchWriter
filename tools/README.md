@@ -15,7 +15,7 @@ Two files that work with the dialogue CSVs the editor saves. Neither is used by 
 Needs Python 3 and nothing else. On Windows the command is `py`; on macOS/Linux use `python3`.
 
 ### 1. Open a terminal in the project folder
-In File Explorer, go to the `TCTTB` folder, click the address bar, type `cmd` and press Enter.
+In File Explorer, go to the BranchWriter folder (where you unzipped it), click the address bar, type `cmd` and press Enter.
 (Or right-click an empty spot and choose **Open in Terminal**.)
 
 Check Python with `py --version`. If `py` isn't recognised, install Python 3 from python.org,

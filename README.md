@@ -1,11 +1,11 @@
-# TreeChartToTableBuilder
+# BranchWriter
 
 A flowchart editor for branching game dialogue. You build the conversation as connected nodes, and
 it's saved as a CSV file that a program (a interpreter script for Godot has been included) (and Excel or Google Sheets) can read.
 
 ## Getting started
-1. Download `DialogueEditor-<version>-windows.zip` from the repository's **Releases** page, unzip it
-   anywhere, and run `DialogueEditor.exe`. (No install needed; the folder is the whole app.)
+1. Download `BranchWriter-<version>-windows.zip` from the repository's **Releases** page, unzip it
+   anywhere, and run `BranchWriter.exe`. (No install needed; the folder is the whole app.)
 2. Choose **File > Open...** and pick `examples/showcase.csv` to see every feature, or start drawing:
    right-click the canvas and choose **Add node here**, or press **N**.
 3. Save with **Ctrl+S**. Open and Save start in the `saves/` folder next to the .exe.
@@ -75,7 +75,7 @@ this by setting its type to `combo` in `node_types.json`:)
 - A new name typed without pressing + still works; it's suggested in the rest of that dialogue.
 
 ## Your saves
-Open and Save start in the `saves/` folder next to `DialogueEditor.exe`. Each folder you save
+Open and Save start in the `saves/` folder next to `BranchWriter.exe`. Each folder you save
 dialogues in also gets a `speakers.json` with your speaker list (see Speakers). Copy the finished
 dialogue CSVs into the game project.
 
@@ -97,7 +97,7 @@ Things to try: right-click `end_leave` and make it a Line (its exit comes back),
 drag a wire from an exit onto empty canvas, type "Me" in a speaker box, and Ctrl+D a few nodes.
 
 ## Customising: node_types.json
-`node_types.json` next to `DialogueEditor.exe` decides the fields, the node types and the colours. Edit it
+`node_types.json` next to `BranchWriter.exe` decides the fields, the node types and the colours. Edit it
 with any text editor and restart the editor. If it's missing, the built-in defaults are used.
 
 - **Fields:** the `fields` list. Field types: `string`, `multiline`, `combo` (text with a pick-list, see

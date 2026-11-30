@@ -922,7 +922,7 @@ func _set_dirty(value: bool) -> void:
 	if save_button:
 		save_button.text = "Save *" if _dirty else "Save"
 	var file_name := _current_file.get_file() if _current_file != "" else "Untitled"
-	get_window().title = "%s%s - Dialogue Editor" % [file_name, " *" if _dirty else ""]
+	get_window().title = "%s%s - BranchWriter" % [file_name, " *" if _dirty else ""]
 
 
 ## Run `then` right away if everything is saved; otherwise ask Save / Don't save / Cancel first.
@@ -1254,7 +1254,7 @@ func _on_help_menu(id: int) -> void:
 		controls_dialog.popup_centered()
 	else:
 		help_dialog.title = "About"
-		help_dialog.dialog_text = "TreeChartToTableBuilder %s\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % [
+		help_dialog.dialog_text = "BranchWriter %s\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % [
 				ProjectSettings.get_setting("application/config/version", ""), Schema.load_schema()["path"]]
 		help_dialog.popup_centered()
 

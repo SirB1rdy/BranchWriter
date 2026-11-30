@@ -337,7 +337,7 @@ def play(nodes, start, variables):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Check and play a dialogue CSV from the dialogue editor.")
+    ap = argparse.ArgumentParser(description="Check and play a dialogue CSV from BranchWriter.")
     ap.add_argument("csv", help="the dialogue CSV, e.g. examples/showcase.csv")
     ap.add_argument("--check", action="store_true", help="only print the report, don't play")
     ap.add_argument("--start", help="node id to start from (default: the Start node)")

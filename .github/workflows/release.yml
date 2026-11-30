@@ -3,7 +3,7 @@
 #   Make a release: create a tag like v1.0.0 (GitHub Desktop: History > right-click the commit >
 #   Create Tag...) and push it. Or on github.com: Releases > Draft a new release > new tag v1.0.0.
 #
-# The release gets DialogueEditor-<tag>-windows.zip; GitHub adds the source code (.zip / .tar.gz) itself.
+# The release gets BranchWriter-<tag>-windows.zip; GitHub adds the source code (.zip / .tar.gz) itself.
 
 name: Build and release
 
@@ -38,20 +38,20 @@ jobs:
           unzip -q templates.tpz
           mv templates/* "$tdir/"
 
-      - name: Export DialogueEditor.exe
+      - name: Export BranchWriter.exe
         run: |
           mkdir -p build
           ./godot --headless --path . --import || true
-          ./godot --headless --path . --export-release "Windows Desktop" build/DialogueEditor.exe
-          test -f build/DialogueEditor.exe
+          ./godot --headless --path . --export-release "Windows Desktop" build/BranchWriter.exe
+          test -f build/BranchWriter.exe
 
       - name: Package the release folder
         run: |
-          name="DialogueEditor-${GITHUB_REF_NAME}-windows"
-          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && name="DialogueEditor-dev-windows"
+          name="BranchWriter-${GITHUB_REF_NAME}-windows"
+          [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && name="BranchWriter-dev-windows"
           echo "ZIP_NAME=$name.zip" >> "$GITHUB_ENV"
           mkdir -p "dist/$name/examples" "dist/$name/tools" "dist/$name/saves"
-          cp build/DialogueEditor.exe "dist/$name/"
+          cp build/BranchWriter.exe "dist/$name/"
           cp schema/node_types.json README.md LICENSE "dist/$name/"
           cp examples/*.csv "dist/$name/examples/"
           cp tools/dialogue_demo.py tools/dialogue_data.gd tools/README.md "dist/$name/tools/"
