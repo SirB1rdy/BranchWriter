@@ -136,6 +136,29 @@ Dictionary (hashmap) of id -> node, and `DialogueData.visible_options(node, vars
 by their conditions using your game's variables. See the comment at the top of that file. Set the CSV's import mode
 to **Keep File** in the game project (Godot otherwise treats CSVs as translations).
 
+## Checking and playing a dialogue (Python)
+`tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it
+in the terminal. It needs Python 3 and nothing else.
+
+```
+py tools\dialogue_demo.py examples\showcase.csv                  (check, then play)
+py tools\dialogue_demo.py examples\showcase.csv --check          (only the report)
+py tools\dialogue_demo.py examples\showcase.csv --set gold=7 has_key=true
+py tools\dialogue_demo.py examples\showcase.csv --start guard_talk
+```
+(`py` on Windows; `python3` elsewhere.)
+
+The report shows the node types, speakers and variables used, and finds: links to ids that don't
+exist, duplicate ids, nodes that can't be reached from the start, dead ends (non-End nodes with
+nowhere to go), and conditions with syntax errors.
+
+While playing it asks for the variables used in conditions, then shows each node. Options whose
+condition is false are shown greyed out with the reason, and automatic branches show which
+condition passed. Commands: a number picks an option, Enter continues, `v` shows the variables,
+`s gold=12` sets one, `r` re-shows the node (to re-check options), `b` goes back, `q` quits.
+Conditions are checked the way the game does: `and`, `or`, `not`, comparisons, `true`/`false`;
+an unknown variable counts as false.
+
 ## Debug messages
 The editor prints what it's doing to the **Output** panel in Godot, one line per event:
 ```
