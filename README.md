@@ -1,7 +1,10 @@
 # BranchWriter
 
-A flowchart editor for branching game dialogue. You build the conversation as connected nodes, and
-it's saved as a CSV file that a program (a interpreter script for Godot has been included) (and Excel or Google Sheets) can read.
+> **AI disclosure:** AI-assisted coding and writing were used in this project.
+
+A flowchart editor for branching game dialogue. You build the conversation as connected nodes, and it's
+saved as a CSV file that your game can read (a reader script for Godot is included). The files also open
+in Excel or Google Sheets.
 
 ## Getting started
 1. Download `BranchWriter-<version>-windows.zip` from the repository's **Releases** page, unzip it
@@ -164,3 +167,6 @@ an unknown variable counts as false.
 ## Opening the CSV in Excel
 The files are UTF-8 with commas. If Excel puts everything in one column, open the file with
 **Data > From Text/CSV** and choose comma as the delimiter. Google Sheets and LibreOffice open them directly.
+
+## License
+MIT, see [LICENSE](LICENSE).
