@@ -1,6 +1,6 @@
-﻿id,speaker,text,prompt,options,conditions,next,x,y
-start,Narrator,You wake up in a forest.,,,,n2,0,0
-n2,Narrator,The trees creak around you.,What do you do?,Look around|Open the old door|Go back to sleep,|has_key|,n3|n5|end,380,0
-n3,Narrator,"Birds, everywhere.",,,,end,760,-160
-n5,Narrator,The key fits. The door swings open.,,,,end,760,160
-end,Narrator,You drift off. The end.,,,,,1140,80
+﻿id,type,speaker,text,prompt,options,conditions,next,x,y
+start,Start,Narrator,You wake up in a forest.,,,,n2,0,0
+n2,Choice,Narrator,The trees creak around you.,What do you do?,Look around|Open the old door|Go back to sleep,|has_key|,n3|n5|end,380,0
+n3,Line,Narrator,"Birds, everywhere.",,,,end,760,-160
+n5,Line,Narrator,The key fits. The door swings open.,,,,end,760,160
+end,End,Narrator,You drift off. The end.,,,,,1140,80

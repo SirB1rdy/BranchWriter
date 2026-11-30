@@ -30,10 +30,14 @@ var _color_rules: Array = []
 var _fallback_color := ""
 var _current_color := ""
 var _lists  # value_lists.gd: pick-lists for combo fields
+var _types := {}                 # node types from node_types.json: name -> {color, hide}
+var _node_type := ""             # "" = Auto (coloured by color_rules)
+var _field_boxes := {}           # field name -> the row (label + editor), so it can be hidden
 
 
-func setup(internal_name: String, id: String, fields: Array, color_hex: String, color_rules: Array = [], lists = null) -> void:
+func setup(internal_name: String, id: String, fields: Array, color_hex: String, color_rules: Array = [], lists = null, types: Dictionary = {}) -> void:
 	_lists = lists
+	_types = types
 	name = internal_name
 	title = id
 	resizable = true
@@ -154,6 +158,7 @@ func _add_field(field: Dictionary) -> void:
 	box.add_child(editor)
 	add_child(box)
 	_editors[field_name] = editor
+	_field_boxes[field_name] = box
 	if field.has("default"):
 		set_field(field_name, str(field["default"]))
 	_watch(editor)
@@ -284,9 +289,43 @@ func ensure_outputs(count: int) -> void:
 ## A node "has options" when it isn't a plain next: several exits,
 ## or one exit with option text or a condition.
 func has_options() -> bool:
+	if outputs_hidden():
+		return false
 	if _output_rows.size() > 1:
 		return true
 	return _output_rows.size() == 1 and (get_output_label(0).strip_edges() != "" or get_output_condition(0) != "")
+
+
+# ------------------------------------------------------------------ type
+
+func get_type() -> String:
+	return _node_type
+
+
+## Change the node's type: its colour and which fields/options are shown.
+## Hidden fields keep their text, so switching back brings it back.
+func set_type(type_name: String) -> void:
+	if type_name != "" and not _types.has(type_name):
+		Log.warn("type", "Unknown node type '%s' on %s, using Auto" % [type_name, get_id()])
+		type_name = ""
+	_node_type = type_name
+	var hidden: Array = _types.get(type_name, {}).get("hide", [])
+	for field_name in _field_boxes:
+		_field_boxes[field_name].visible = not hidden.has(field_name)
+	var hide_options := hidden.has("options")
+	for row in _output_rows:
+		row.visible = not hide_options
+	_add_button.visible = not hide_options
+	_refresh_slots()
+	_current_color = ""  # force a recolour
+	_update_color()
+	size = Vector2(size.x, 0)  # shrink to fit
+	Log.d("type", "%s is now type '%s' (hidden: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden])
+
+
+## True when this node's type hides the options (e.g. End): it has no exits.
+func outputs_hidden() -> bool:
+	return _types.get(_node_type, {}).get("hide", []).has("options")
 
 
 # ---------------------------------------------------------------- visuals
@@ -299,10 +338,14 @@ func _tint_condition(le: LineEdit) -> void:
 ## Colour from the first rule in node_types.json that matches this node.
 func _update_color() -> void:
 	var hex := _fallback_color
-	for rule in _color_rules:
-		if _rule_matches(rule):
-			hex = str(rule["color"])
-			break
+	var type_color := str(_types.get(_node_type, {}).get("color", ""))
+	if type_color != "":
+		hex = type_color  # a chosen type decides the colour
+	else:
+		for rule in _color_rules:
+			if _rule_matches(rule):
+				hex = str(rule["color"])
+				break
 	if hex != _current_color:
 		_current_color = hex
 		_apply_color(hex)
@@ -329,8 +372,9 @@ func _rule_matches(rule: Dictionary) -> bool:
 func _refresh_slots() -> void:
 	clear_all_slots()
 	set_slot(0, true, 0, PORT_COLOR, false, 0, PORT_COLOR)
+	var hide_outputs := outputs_hidden()
 	for row in _output_rows:
-		set_slot(row.get_index(), false, 0, PORT_COLOR, true, 0, PORT_COLOR)
+		set_slot(row.get_index(), false, 0, PORT_COLOR, not hide_outputs, 0, PORT_COLOR)
 		# the remove button is greyed out when this is the only exit
 		(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
 

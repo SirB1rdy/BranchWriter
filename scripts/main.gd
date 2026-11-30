@@ -22,10 +22,13 @@ var fields: Array = []           # field definitions from the schema
 var node_color := ""
 var color_rules: Array = []
 var lists  # pick-lists for combo fields (e.g. speakers)
+var node_types := {}  # from node_types.json: type name -> {color, hide}
 var graph: GraphEdit
 var file_dialog: FileDialog
 var status: Label
 var menu: PopupMenu
+var node_menu: PopupMenu  # right-click on a node
+var _menu_node = null     # the node node_menu was opened for
 var undo_button: Button
 var redo_button: Button
 
@@ -50,6 +53,7 @@ func _ready() -> void:
 	fields = schema["fields"]
 	node_color = schema["node_color"]
 	color_rules = schema["color_rules"]
+	node_types = schema["node_types"]
 	lists = ValueLists.new(fields)
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
@@ -65,6 +69,7 @@ func _ready() -> void:
 	Log.d("start", info)
 	Log.d("start", "Fields: %s" % ", ".join(PackedStringArray(Schema.field_names(fields))))
 	Log.d("start", "Colour rules: %d" % color_rules.size())
+	Log.d("start", "Node types: %s" % ", ".join(PackedStringArray(node_types.keys())))
 
 
 # ------------------------------------------------------------------- UI
@@ -117,6 +122,10 @@ func _build_ui() -> void:
 	menu.id_pressed.connect(_on_menu_item)
 	add_child(menu)
 
+	node_menu = PopupMenu.new()
+	node_menu.id_pressed.connect(_on_node_menu_item)
+	add_child(node_menu)
+
 	_edit_timer = Timer.new()
 	_edit_timer.one_shot = true
 	_edit_timer.wait_time = TYPING_PAUSE
@@ -142,7 +151,16 @@ func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Butt
 
 ## Small coloured squares in the toolbar for every colour rule that has a label.
 func _add_legend(bar: Control) -> void:
+	var entries := []
+	var seen := {}
+	for t in node_types:
+		if node_types[t].has("color"):
+			entries.append({"label": t, "color": node_types[t]["color"]})
+			seen[t] = true
 	for rule in color_rules:
+		if rule.has("label") and not seen.has(rule["label"]):
+			entries.append(rule)
+	for rule in entries:
 		if not rule.has("label") or not Color.html_is_valid(str(rule["color"])):
 			continue
 		var swatch := ColorRect.new()
@@ -243,6 +261,11 @@ func _handle_right_click(mb: InputEventMouseButton) -> void:
 			_set_status("Deleted %s" % node.get_id())
 		return
 	if node != null:
+		if _mouse_over_text_box(node):
+			return  # let the text box show its own copy/paste menu
+		get_viewport().set_input_as_handled()
+		if not mb.pressed:
+			_open_node_menu(node)
 		return
 	get_viewport().set_input_as_handled()
 	if not mb.pressed:  # open on release, so the same click can't pick a menu item
@@ -270,6 +293,65 @@ func _on_graph_gui_input(event: InputEvent) -> void:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused:
 			focused.release_focus()
+
+
+func _mouse_over_text_box(root: Node) -> bool:
+	var mouse := get_global_mouse_position()
+	for child in root.get_children():
+		if child is Control and child.is_visible_in_tree():
+			if (child is LineEdit or child is TextEdit) and child.get_global_rect().has_point(mouse):
+				return true
+			if _mouse_over_text_box(child):
+				return true
+	return false
+
+
+## Right-click menu for one node: pick its type, or delete it.
+const NODE_MENU_AUTO := 0
+const NODE_MENU_DELETE := 1000
+
+func _open_node_menu(node) -> void:
+	_menu_node = node
+	node_menu.clear()
+	node_menu.add_separator("Type of %s" % node.get_id())
+	node_menu.add_radio_check_item("Auto (colour by id / options)", NODE_MENU_AUTO)
+	var i := 1
+	for t in node_types:
+		node_menu.add_radio_check_item(t, i)
+		i += 1
+	# tick the current type
+	var current: String = node.get_type()
+	var current_id := NODE_MENU_AUTO if current == "" else node_types.keys().find(current) + 1
+	node_menu.set_item_checked(node_menu.get_item_index(current_id), true)
+	node_menu.add_separator()
+	node_menu.add_item("Delete node", NODE_MENU_DELETE)
+	Log.d("menu", "Opening node menu for %s (type '%s')" % [node.get_id(), current])
+	var pos: Vector2
+	if get_viewport().gui_embed_subwindows:
+		pos = get_viewport().get_mouse_position()
+	else:
+		pos = Vector2(DisplayServer.mouse_get_position())
+	node_menu.popup(Rect2i(Vector2i(pos) + Vector2i(2, 2), Vector2i.ZERO))
+
+
+func _on_node_menu_item(id: int) -> void:
+	var node = _menu_node
+	if node == null or not is_instance_valid(node):
+		return
+	if id == NODE_MENU_DELETE:
+		_remove_node(node)
+		_commit()
+		_set_status("Deleted %s" % node.get_id())
+		return
+	var type_name: String = "" if id == NODE_MENU_AUTO else node_types.keys()[id - 1]
+	node.set_type(type_name)
+	if node.outputs_hidden():
+		# this type has no exits (e.g. End): remove its outgoing wires
+		for c in graph.get_connection_list():
+			if c["from_node"] == node.name:
+				graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+	_commit()
+	_set_status("%s is now %s" % [node.get_id(), type_name if type_name != "" else "Auto"])
 
 
 func _open_menu() -> void:
@@ -371,7 +453,7 @@ func _create_node(id: String, internal_name: String = ""):
 		internal_name = "_g%d" % _next_internal
 		_next_internal += 1
 	var node := DialogueNode.new()
-	node.setup(internal_name, id, fields, node_color, color_rules, lists)
+	node.setup(internal_name, id, fields, node_color, color_rules, lists, node_types)
 	graph.add_child(node)
 	Log.d("node", "Created node %s (id '%s')" % [internal_name, id])
 	node.output_removed.connect(_on_output_removed.bind(node))
@@ -534,19 +616,19 @@ func _save_to(path: String) -> void:
 		seen[id] = true
 		id_of[str(node.name)] = id
 
-	var header := PackedStringArray(["id"])
+	var header := PackedStringArray(["id", "type"])
 	header.append_array(PackedStringArray(names))
 	header.append_array(PackedStringArray(["options", "conditions", "next", "x", "y"]))
 
 	var rows := []
 	for node in nodes:
-		var row := [id_of[str(node.name)]]
+		var row := [id_of[str(node.name)], node.get_type()]
 		for f in names:
 			row.append(node.get_field(f))
 		var options := PackedStringArray()
 		var conditions := PackedStringArray()
 		var nexts := PackedStringArray()
-		for port in node.output_count():
+		for port in (0 if node.outputs_hidden() else node.output_count()):  # no exits for e.g. End
 			options.append(node.get_output_label(port).replace(CsvIO.LIST_SEPARATOR, "/"))
 			# "||" would clash with the list separator, so write it as "or"
 			conditions.append(node.get_output_condition(port).replace("||", " or ").replace(CsvIO.LIST_SEPARATOR, "/"))
@@ -596,6 +678,7 @@ func _load_from(path: String) -> void:
 			node.set_output_label(port, options[port])
 		for port in conditions.size():
 			node.set_output_condition(port, conditions[port])
+		node.set_type(str(row.get("type", "")))
 		node_by_id[id] = node
 		if id.begins_with("n") and id.substr(1).is_valid_int():
 			highest = maxi(highest, id.substr(1).to_int())
@@ -645,7 +728,7 @@ func _snapshot() -> Dictionary:
 			options.append(node.get_output_label(port))
 			conditions.append(node.get_output_condition(port))
 		nodes.append({
-			"name": str(node.name), "id": node.get_id(), "fields": values,
+			"name": str(node.name), "id": node.get_id(), "type": node.get_type(), "fields": values,
 			"options": options, "conditions": conditions, "pos": node.position_offset,
 		})
 	var wires := []
@@ -666,6 +749,7 @@ func _restore(snap: Dictionary) -> void:
 		for port in n["options"].size():
 			node.set_output_label(port, n["options"][port])
 			node.set_output_condition(port, n["conditions"][port])
+		node.set_type(n.get("type", ""))
 	for w in snap["wires"]:
 		graph.connect_node(w[0], w[1], w[2], w[3])
 	_next_id = snap["next_id"]

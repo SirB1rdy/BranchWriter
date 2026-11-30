@@ -38,7 +38,7 @@ Options *without* text but *with* conditions act as automatic branches: the game
 whose condition is true. Use `and` / `or` (not `&&` / `||`).
 
 ## The CSV format
-One row per node. Columns: `id`, the fields from the schema, then `options`, `conditions`, `next`, `x`, `y`.
+One row per node. Columns: `id`, `type`, the fields from the schema, then `options`, `conditions`, `next`, `x`, `y`.
 
 | id | speaker | text | prompt | options | conditions | next | x | y |
 |----|---------|------|--------|---------|------------|------|---|---|
@@ -70,6 +70,22 @@ Any text field can get a pick-list by setting its type to `combo` in `node_types
 - A new name typed without pressing + still works; it's suggested in the rest of that dialogue.
 
 `enum` is still available for a fixed dropdown where typing new values isn't allowed.
+
+## Node types
+Right-click a node (on its title bar or an empty part of it) to choose its type:
+
+| Type | Colour | Hides |
+|------|--------|-------|
+| Auto | by the colour rules below | nothing |
+| Start | green | prompt |
+| Line | blue | prompt |
+| Choice | purple | nothing |
+| End | red | prompt and options (no exits; its wires are removed) |
+
+Types are defined in `node_types` in `schema/node_types.json`: a `color` and a `hide` list of field
+names, plus `"options"` to remove the exits. Hidden fields keep their text, so switching back restores it.
+The type is saved in a `type` column right after `id`. Right-clicking inside a text box still gives the
+normal copy/paste menu.
 
 ## Colours
 Nodes are coloured by the `color_rules` in `schema/node_types.json`, checked top to bottom (first match wins):

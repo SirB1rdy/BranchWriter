@@ -9,7 +9,7 @@ const FILE_NAME := "node_types.json"
 const Log = preload("res://scripts/debug_log.gd")
 
 ## Columns the editor always writes itself. Schema fields with these names are ignored.
-const RESERVED := ["id", "options", "next", "x", "y"]
+const RESERVED := ["id", "type", "options", "conditions", "next", "x", "y"]
 
 
 static func load_schema() -> Dictionary:
@@ -32,9 +32,16 @@ static func load_schema() -> Dictionary:
 			for r in data.get("color_rules", []):
 				if r is Dictionary and r.has("color"):
 					rules.append(r)
-			return {"fields": fields, "node_color": str(data.get("node_color", "")), "color_rules": rules, "path": path}
+			var types := {}
+			var raw_types = data.get("node_types", {})
+			if raw_types is Dictionary:
+				for t in raw_types:
+					if raw_types[t] is Dictionary:
+						types[str(t)] = raw_types[t]
+			return {"fields": fields, "node_color": str(data.get("node_color", "")), "color_rules": rules,
+					"node_types": types, "path": path}
 		Log.warn("schema", "Schema file %s is not valid (check commas and brackets, and that it has a \"fields\" list)." % path)
-	return {"fields": [], "node_color": "", "color_rules": [], "path": ""}
+	return {"fields": [], "node_color": "", "color_rules": [], "node_types": {}, "path": ""}
 
 
 static func field_names(fields: Array) -> Array[String]:
