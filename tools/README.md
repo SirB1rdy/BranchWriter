@@ -35,6 +35,7 @@ either `no problems found` or a list of problems:
 | `can't be reached from 'start'` | nothing leads to this node |
 | `dead end` | not an End node, but nothing comes after it |
 | `End node still has options` | an End node with exits |
+| `leads into Start node` | something links to a Start node; Start nodes have no input |
 | `condition '...': syntax error` | a typo in a condition, e.g. `gold >=` with nothing after it |
 
 ### 3. Play through it

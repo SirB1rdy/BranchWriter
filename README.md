@@ -110,13 +110,13 @@ Right-click a node (on its title bar or an empty part of it) to choose its type:
 | Type | Colour | Hides |
 |------|--------|-------|
 | Auto | by the colour rules below | nothing |
-| Start | green | prompt |
+| Start | green | prompt and its input (nothing can lead into it; incoming wires are removed) |
 | Line | blue | prompt |
 | Choice | purple | nothing |
 | End | red | prompt and options (no exits; its wires are removed) |
 
 Types are defined in `node_types` in `schema/node_types.json`: a `color` and a `hide` list of field
-names, plus `"options"` to remove the exits. Hidden fields keep their text, so switching back restores it.
+names, plus `"options"` to remove the exits and/or `"input"` to remove the entry dot. Hidden fields keep their text, so switching back restores it.
 The type is saved in a `type` column right after `id`. Right-clicking inside a text box still gives the
 normal copy/paste menu.
 

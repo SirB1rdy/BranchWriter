@@ -15,9 +15,9 @@
 	],
 	"node_color": "#555555",
 
-	"_help_types": "node_types show up when you right-click a node. A type sets the node's colour (instead of color_rules) and hides fields: list field names, and/or \"options\" to remove its exits (e.g. End). Hidden fields keep their text, so switching back restores it. Auto = no type, coloured by color_rules.",
+	"_help_types": "node_types show up when you right-click a node. A type sets the node's colour (instead of color_rules) and hides fields: list field names, \"options\" to remove its exits (e.g. End), and/or \"input\" to remove its entry dot (e.g. Start). Hidden fields keep their text, so switching back restores it. Auto = no type, coloured by color_rules.",
 	"node_types": {
-		"Start": { "color": "#3f8f5a", "hide": ["prompt"] },
+		"Start": { "color": "#3f8f5a", "hide": ["prompt", "input"] },
 		"Line": { "color": "#2f7d9e", "hide": ["prompt"] },
 		"Choice": { "color": "#7a4fb8", "hide": [] },
 		"End": { "color": "#9e3f3f", "hide": ["prompt", "options"] }

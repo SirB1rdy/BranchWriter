@@ -402,11 +402,10 @@ func _on_node_menu_item(id: int) -> void:
 		return
 	var type_name: String = "" if id == NODE_MENU_AUTO else node_types.keys()[id - 1]
 	node.set_type(type_name)
-	if node.outputs_hidden():
-		# this type has no exits (e.g. End): remove its outgoing wires
-		for c in graph.get_connection_list():
-			if c["from_node"] == node.name:
-				graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+	for c in graph.get_connection_list():
+		# no exits (e.g. End): remove outgoing wires. No input (e.g. Start): remove incoming wires.
+		if (node.outputs_hidden() and c["from_node"] == node.name) or (node.input_hidden() and c["to_node"] == node.name):
+			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
 	_commit()
 	_set_status("%s is now %s" % [node.get_id(), type_name if type_name != "" else "Auto"])
 
@@ -764,7 +763,9 @@ func _load_from(path: String) -> void:
 			var target := nexts[port].strip_edges()
 			if target == "":
 				continue
-			if node_by_id.has(target):
+			if node_by_id.has(target) and node_by_id[target].input_hidden():
+				Log.warn("file", "'%s' leads into '%s', which can't have anything leading into it (its type hides input); wire skipped" % [row.get("id", ""), target])
+			elif node_by_id.has(target):
 				graph.connect_node(from_node.name, port, node_by_id[target].name, 0)
 			else:
 				missing += 1

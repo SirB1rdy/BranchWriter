@@ -183,6 +183,8 @@ def report(path, nodes, order, duplicates, records):
         for k, o in enumerate(n["options"]):
             if o["next"] and o["next"] not in nodes:
                 problems.append(f"{i}: option {k + 1} points to '{o['next']}', which doesn't exist")
+            elif o["next"] and nodes[o["next"]]["type"] == "Start":
+                problems.append(f"{i}: option {k + 1} leads into Start node '{o['next']}' (Start nodes have no input)")
             if o["condition"]:
                 try:
                     variables |= parse_condition(o["condition"])[1]

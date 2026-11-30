@@ -323,6 +323,11 @@ func set_type(type_name: String) -> void:
 	Log.d("type", "%s is now type '%s' (hidden_fields: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden_fields])
 
 
+## True when this node's type hides its input (e.g. Start): nothing can lead into it.
+func input_hidden() -> bool:
+	return _types.get(_node_type, {}).get("hide", []).has("input")
+
+
 ## True when this node's type hides the options (e.g. End): it has no exits.
 func outputs_hidden() -> bool:
 	return _types.get(_node_type, {}).get("hide", []).has("options")
@@ -371,7 +376,7 @@ func _rule_matches(rule: Dictionary) -> bool:
 
 func _refresh_slots() -> void:
 	clear_all_slots()
-	set_slot(0, true, 0, PORT_COLOR, false, 0, PORT_COLOR)
+	set_slot(0, not input_hidden(), 0, PORT_COLOR, false, 0, PORT_COLOR)  # no entry dot for e.g. Start
 	var hide_outputs := outputs_hidden()
 	for row in _output_rows:
 		set_slot(row.get_index(), false, 0, PORT_COLOR, not hide_outputs, 0, PORT_COLOR)
