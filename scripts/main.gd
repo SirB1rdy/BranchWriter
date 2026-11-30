@@ -84,8 +84,8 @@ func _build_ui() -> void:
 	_add_toolbar_button(bar, "+ Add node", func(): _user_add_node(_canvas_centre()))
 	_add_toolbar_button(bar, "New", _on_new)
 	_add_toolbar_button(bar, "Open...", func(): _show_file_dialog("open"))
-	_add_toolbar_button(bar, "Save", _on_save)
-	_add_toolbar_button(bar, "Save as...", func(): _show_file_dialog("save"))
+	_add_toolbar_button(bar, "Save", _on_save).tooltip_text = "Ctrl+S"
+	_add_toolbar_button(bar, "Save as...", func(): _show_file_dialog("save")).tooltip_text = "Ctrl+Shift+S"
 	bar.add_child(VSeparator.new())
 	var tidy := _add_toolbar_button(bar, "Tidy", _auto_layout)
 	tidy.tooltip_text = "Ctrl+T"
@@ -217,6 +217,11 @@ func _handle_shortcut(k: InputEventKey) -> void:
 		_redo_step()
 	elif key == KEY_T:
 		_auto_layout()
+	elif key == KEY_S:                        # works while typing too
+		if k.shift_pressed:
+			_show_file_dialog("save")
+		else:
+			_on_save()
 	elif key == KEY_A and not typing:
 		_select_all(true)
 	else:

@@ -34,6 +34,7 @@ drag a wire from an exit onto empty canvas, and type "Me" in a speaker box.
 | Select | Click a node's title bar or any of its fields. **Ctrl+click** adds to the selection |
 | Box select | Left-drag on empty canvas |
 | Move | Drag a selected node's title bar; all selected nodes move together |
+| Save / Save as | **Ctrl+S** / **Ctrl+Shift+S** |
 | Select all / delete | **Ctrl+A** / **Delete** |
 | Delete one node | **Ctrl+right-click** it |
 | Connect | Drag from an output dot (right) to an input dot (left) |
