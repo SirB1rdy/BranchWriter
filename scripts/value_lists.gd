@@ -6,37 +6,77 @@ extends RefCounted
 ##   - lists.json, which the "+" button writes to  (names you added yourself)
 ##   - values already typed in the open dialogue   (remembered until you close or open another file)
 ##
-## lists.json lives next to node_types.json (or next to the .exe in the exported app).
+## lists.json is your own data, so it lives with your dialogue saves, not in the project code:
+## next to the CSV you opened or saved, or in the saves/ folder before you've saved anything.
+## Both saves/ and lists.json are in .gitignore.
 
 const FILE_NAME := "lists.json"
+const SAVES_DIR := "saves"
 const Log = preload("res://scripts/debug_log.gd")
 
-var _saved := {}     # field name -> Array of values (schema options + lists.json)
-var _learned := {}   # field name -> Array of values seen in the open dialogue
+var _schema_values := {}  # field name -> Array of values from node_types.json
+var _saved := {}          # field name -> Array of values (schema options + lists.json)
+var _learned := {}        # field name -> Array of values seen in the open dialogue
 var _path := ""
 
 
 func _init(fields: Array) -> void:
-	if OS.has_feature("editor"):
-		_path = "res://schema".path_join(FILE_NAME)
-	else:
-		_path = OS.get_executable_path().get_base_dir().path_join(FILE_NAME)
-
 	for f in fields:
 		if str(f.get("type", "")) == "combo":
 			var field := str(f.get("name", ""))
-			_saved[field] = []
+			_schema_values[field] = []
 			for v in f.get("options", []):
-				_add_unique(_saved, field, str(v))
+				_add_unique(_schema_values, field, str(v))
+	use_folder(default_saves_dir())
 
-	Log.d("lists", "Pick-list file: %s (exists: %s)" % [_path, FileAccess.file_exists(_path)])
-	if FileAccess.file_exists(_path):
+
+## The saves/ folder: in the project folder when running from Godot,
+## next to the .exe in the exported app. Created if missing.
+static func default_saves_dir() -> String:
+	var base: String
+	if OS.has_feature("editor"):
+		base = ProjectSettings.globalize_path("res://")
+	else:
+		base = OS.get_executable_path().get_base_dir()
+	var dir := base.path_join(SAVES_DIR)
+	DirAccess.make_dir_recursive_absolute(dir)
+	# keep Godot from importing the CSVs in here as translations
+	var ignore := dir.path_join(".gdignore")
+	if not FileAccess.file_exists(ignore):
+		var f := FileAccess.open(ignore, FileAccess.WRITE)
+		if f:
+			f.store_string("")
+	return dir
+
+
+## Switch to the lists.json in another folder (when opening or saving a dialogue there).
+## keep_current: also carry over the names you have now (used when saving into a folder).
+func use_folder(dir: String, keep_current: bool = false) -> void:
+	var previous := _saved.duplicate(true)
+	_path = dir.path_join(FILE_NAME)
+	_saved = {}
+	for field in _schema_values:
+		_saved[field] = _schema_values[field].duplicate()
+	var exists := FileAccess.file_exists(_path)
+	if exists:
 		var data = JSON.parse_string(FileAccess.get_file_as_string(_path))
 		if data is Dictionary:
 			for field in data:
 				if data[field] is Array:
 					for v in data[field]:
 						_add_unique(_saved, str(field), str(v))
+		else:
+			Log.warn("lists", "%s is not valid JSON, ignoring it" % _path)
+	var added := 0
+	if keep_current:
+		for field in previous:
+			for v in previous[field]:
+				if not _saved.get(field, []).has(v):
+					_add_unique(_saved, field, v)
+					added += 1
+		if added > 0:
+			_write()
+	Log.d("lists", "Pick-list file: %s (exists: %s, carried over: %d)" % [_path, exists, added])
 
 
 ## All values for a field, sorted alphabetically.
@@ -75,6 +115,10 @@ func add(field: String, value: String) -> void:
 	if value == "":
 		return
 	_add_unique(_saved, field, value)
+	_write()
+
+
+func _write() -> void:
 	var f := FileAccess.open(_path, FileAccess.WRITE)
 	if f == null:
 		Log.warn("lists", "Could not save %s (%s)" % [_path, error_string(FileAccess.get_open_error())])

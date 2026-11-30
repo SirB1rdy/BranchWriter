@@ -23,3 +23,7 @@ mono_crash.*.json
 *.exe
 # Uncomment if your project does not version PCK files as runtime dependencies.
 # *.pck
+
+# Dialogue editor: your own saves and speaker lists (not shared)
+saves/
+lists.json

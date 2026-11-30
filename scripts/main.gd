@@ -136,6 +136,7 @@ func _build_ui() -> void:
 	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
 	file_dialog.filters = PackedStringArray(["*.csv ; CSV files"])
 	file_dialog.use_native_dialog = true
+	file_dialog.current_dir = ValueLists.default_saves_dir()  # your saves (not in git)
 	file_dialog.file_selected.connect(_on_file_selected)
 	add_child(file_dialog)
 
@@ -564,6 +565,7 @@ func _on_new() -> void:
 	_clear_graph()
 	_current_file = ""
 	lists.clear_learned()
+	lists.use_folder(ValueLists.default_saves_dir())
 	_reset_history()
 	_set_status("New dialogue")
 
@@ -645,6 +647,7 @@ func _save_to(path: String) -> void:
 		_set_status("Could not save: %s" % error_string(err))
 		return
 	_current_file = path
+	lists.use_folder(path.get_base_dir(), true)  # keep the speaker list next to the save
 	_set_status("Saved %d nodes to %s" % [rows.size(), path.get_file()])
 	Log.d("file", "Saved %d rows, columns: %s" % [rows.size(), ", ".join(header)])
 
@@ -658,6 +661,7 @@ func _load_from(path: String) -> void:
 
 	_clear_graph()
 	lists.clear_learned()
+	lists.use_folder(path.get_base_dir())  # the speaker list that belongs with this file
 	var node_by_id := {}
 	var highest := 0
 

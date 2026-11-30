@@ -65,8 +65,9 @@ Any text field can get a pick-list by setting its type to `combo` in `node_types
 ```
 - Type normally; matching names appear under the box. Click one, or use Up/Down and Enter/Tab.
 - The arrow button opens the full list.
-- The **+** button adds what you typed to the list for good (stored in `lists.json` next to
-  `node_types.json`, or next to the .exe in the exported app).
+- The **+** button adds what you typed to the list for good. It's stored in `lists.json` next to
+  the dialogue CSV you have open (or in `saves/` before you've saved). Saving into another folder
+  takes your list along.
 - A new name typed without pressing + still works; it's suggested in the rest of that dialogue.
 
 `enum` is still available for a fixed dropdown where typing new values isn't allowed.
@@ -100,6 +101,11 @@ Nodes are coloured by the `color_rules` in `schema/node_types.json`, checked top
 A rule can use `id_contains` (a text or a list of texts, not case sensitive), `has_options` (true/false),
 or both. Nodes recolour live while you type. Note that "end" also matches ids like "friend_talk";
 use something like "end_" in the rule if that gets in the way.
+
+## Your saves
+Open and Save start in the `saves/` folder (in the project, or next to the .exe in the exported app).
+`saves/` and every `lists.json` are in `.gitignore`: your dialogues and speaker lists stay on your PC
+and aren't pushed. The finished dialogue CSVs go into the game's repo instead.
 
 ## Make it a portable app (folder + .exe)
 1. Godot: **Project > Export > Add... > Windows Desktop** (download the export templates when asked).
