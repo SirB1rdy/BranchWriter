@@ -3,19 +3,20 @@ extends RefCounted
 ##
 ## A value can come from three places:
 ##   - "options" on the field in node_types.json   (the starting list)
-##   - lists.json, which the "+" button writes to  (names you added yourself)
+##   - speakers.json, which the "+" button writes to  (names you added yourself)
 ##   - values already typed in the open dialogue   (remembered until you close or open another file)
 ##
-## lists.json is your own data, so it lives with your dialogue saves, not in the project code:
+## speakers.json is your own data, so it lives with your dialogue saves, not in the project code:
 ## next to the CSV you opened or saved, or in the saves/ folder before you've saved anything.
-## Both saves/ and lists.json are in .gitignore.
+## Both saves/ and speakers.json are in .gitignore.
 
-const FILE_NAME := "lists.json"
+const FILE_NAME := "speakers.json"
+const OLD_FILE_NAME := "lists.json"  # earlier name; read if there's no speakers.json yet
 const SAVES_DIR := "saves"
 const Log = preload("res://scripts/debug_log.gd")
 
 var _schema_values := {}  # field name -> Array of values from node_types.json
-var _saved := {}          # field name -> Array of values (schema options + lists.json)
+var _saved := {}          # field name -> Array of values (schema options + speakers.json)
 var _learned := {}        # field name -> Array of values seen in the open dialogue
 var _path := ""
 
@@ -49,7 +50,7 @@ static func default_saves_dir() -> String:
 	return dir
 
 
-## Switch to the lists.json in another folder (when opening or saving a dialogue there).
+## Switch to the speakers.json in another folder (when opening or saving a dialogue there).
 ## keep_current: also carry over the names you have now (used when saving into a folder).
 func use_folder(dir: String, keep_current: bool = false) -> void:
 	var previous := _saved.duplicate(true)
@@ -58,8 +59,12 @@ func use_folder(dir: String, keep_current: bool = false) -> void:
 	for field in _schema_values:
 		_saved[field] = _schema_values[field].duplicate()
 	var exists := FileAccess.file_exists(_path)
+	var read_path := _path
+	if not exists and FileAccess.file_exists(dir.path_join(OLD_FILE_NAME)):
+		read_path = dir.path_join(OLD_FILE_NAME)  # older folders: read lists.json; the next name added is written to speakers.json
+		exists = true
 	if exists:
-		var data = JSON.parse_string(FileAccess.get_file_as_string(_path))
+		var data = JSON.parse_string(FileAccess.get_file_as_string(read_path))
 		if data is Dictionary:
 			for field in data:
 				if data[field] is Array:
@@ -126,7 +131,7 @@ func _write() -> void:
 	f.store_string(JSON.stringify(_saved, "\t"))
 
 
-## Remember a value typed in the open dialogue (not saved to lists.json).
+## Remember a value typed in the open dialogue (not saved to speakers.json).
 func learn(field: String, value: String) -> void:
 	value = value.strip_edges()
 	if value != "" and _saved.has(field):  # only for combo fields

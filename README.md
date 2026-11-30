@@ -106,7 +106,7 @@ Any text field can get a pick-list by setting its type to `combo` in `node_types
 ```
 - Type normally; matching names appear under the box. Click one, or use Up/Down and Enter/Tab.
 - The arrow button opens the full list.
-- The **+** button adds what you typed to the list for good. It's stored in `lists.json` next to
+- The **+** button adds what you typed to the list for good. It's stored in `speakers.json` next to
   the dialogue CSV you have open (or in `saves/` before you've saved). Saving into another folder
   takes your list along.
 - A new name typed without pressing + still works; it's suggested in the rest of that dialogue.
@@ -147,7 +147,7 @@ use something like "end_" in the rule if that gets in the way.
 
 ## Your saves
 Open and Save start in the `saves/` folder next to `DialogueEditor.exe`. Each folder you save
-dialogues in also gets a `lists.json` with your speaker list (see Pick-lists). Copy the finished
+dialogues in also gets a `speakers.json` with your speaker list (see Pick-lists). Copy the finished
 dialogue CSVs into the game project.
 
 ## Using the dialogue in your game
