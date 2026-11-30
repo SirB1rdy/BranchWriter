@@ -30,6 +30,11 @@ var menu: PopupMenu
 var node_menu: PopupMenu  # right-click on a node
 var _menu_node = null     # the node node_menu was opened for
 var undo_button: Button
+var save_button: Button
+var unsaved_dialog: ConfirmationDialog
+var _dirty := false                  # unsaved changes since the last save/open/new
+var _after_unsaved := Callable()     # what to do after the unsaved-changes question
+var _after_save := Callable()        # what to do after a Save-as dialog finishes
 var redo_button: Button
 
 var _next_id := 1                # for default ids: n1, n2, ...
@@ -57,6 +62,7 @@ func _ready() -> void:
 	lists = ValueLists.new(fields)
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
+	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
 	_reset_history()
 	# Show which schema file is used, so an old copy (e.g. next to the .exe) is easy to spot.
 	var combos := []
@@ -82,9 +88,10 @@ func _build_ui() -> void:
 	var bar := HBoxContainer.new()
 	root.add_child(bar)
 	_add_toolbar_button(bar, "+ Add node", func(): _user_add_node(_canvas_centre()))
-	_add_toolbar_button(bar, "New", _on_new)
-	_add_toolbar_button(bar, "Open...", func(): _show_file_dialog("open"))
-	_add_toolbar_button(bar, "Save", _on_save).tooltip_text = "Ctrl+S"
+	_add_toolbar_button(bar, "New", func(): _confirm_unsaved(_on_new))
+	_add_toolbar_button(bar, "Open...", func(): _confirm_unsaved(func(): _show_file_dialog("open")))
+	save_button = _add_toolbar_button(bar, "Save", _on_save)
+	save_button.tooltip_text = "Ctrl+S"
 	_add_toolbar_button(bar, "Save as...", func(): _show_file_dialog("save")).tooltip_text = "Ctrl+Shift+S"
 	bar.add_child(VSeparator.new())
 	var tidy := _add_toolbar_button(bar, "Tidy", _auto_layout)
@@ -144,7 +151,17 @@ func _build_ui() -> void:
 	file_dialog.use_native_dialog = true
 	file_dialog.current_dir = ValueLists.default_saves_dir()  # your saves (not in git)
 	file_dialog.file_selected.connect(_on_file_selected)
+	file_dialog.canceled.connect(func(): _after_save = Callable())
 	add_child(file_dialog)
+
+	unsaved_dialog = ConfirmationDialog.new()
+	unsaved_dialog.title = "Unsaved changes"
+	unsaved_dialog.ok_button_text = "Save"
+	unsaved_dialog.cancel_button_text = "Cancel"
+	unsaved_dialog.add_button("Don't save", true, "discard")
+	unsaved_dialog.confirmed.connect(_on_unsaved_save)
+	unsaved_dialog.custom_action.connect(_on_unsaved_custom_action)
+	add_child(unsaved_dialog)
 
 
 func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Button:
@@ -612,6 +629,10 @@ func _on_file_selected(path: String) -> void:
 		if path.get_extension().to_lower() != "csv":
 			path += ".csv"
 		_save_to(path)
+		if _after_save.is_valid() and not _dirty:  # e.g. "Save" in the unsaved-changes question
+			var then := _after_save
+			_after_save = Callable()
+			then.call()
 
 
 # ------------------------------------------------------ save / load
@@ -662,6 +683,7 @@ func _save_to(path: String) -> void:
 		_set_status("Could not save: %s" % error_string(err))
 		return
 	_current_file = path
+	_set_dirty(false)
 	lists.use_folder(path.get_base_dir(), true)  # keep the speaker list next to the save
 	_set_status("Saved %d nodes to %s" % [rows.size(), path.get_file()])
 	Log.d("file", "Saved %d rows, columns: %s" % [rows.size(), ", ".join(header)])
@@ -782,6 +804,8 @@ func _commit() -> void:
 	if not _history.is_empty() and snap == _history[-1]:
 		return
 	_history.append(snap)
+	if _history.size() > 1:
+		_set_dirty(true)
 	Log.d("undo", "Step stored (%d undo steps)" % (_history.size() - 1))
 	if _history.size() > MAX_UNDO_STEPS:
 		_history.pop_front()
@@ -790,6 +814,7 @@ func _commit() -> void:
 
 
 func _reset_history() -> void:
+	_set_dirty(false)
 	_edit_timer.stop()
 	_history = [_snapshot()]
 	_redo.clear()
@@ -810,6 +835,7 @@ func _undo() -> void:
 	Log.d("undo", "Undo (%d steps left)" % (_history.size() - 2))
 	_redo.append(_history.pop_back())
 	_restore(_history[-1])
+	_set_dirty(true)
 	_update_undo_buttons()
 	_set_status("Undo")
 
@@ -822,6 +848,7 @@ func _redo_step() -> void:
 	var snap = _redo.pop_back()
 	_history.append(snap)
 	_restore(snap)
+	_set_dirty(true)
 	_update_undo_buttons()
 	_set_status("Redo")
 
@@ -829,3 +856,56 @@ func _redo_step() -> void:
 func _update_undo_buttons() -> void:
 	undo_button.disabled = _history.size() <= 1
 	redo_button.disabled = _redo.is_empty()
+
+
+# ------------------------------------------------- unsaved changes
+
+func _set_dirty(value: bool) -> void:
+	_dirty = value
+	if save_button:
+		save_button.text = "Save *" if _dirty else "Save"
+	var file_name := _current_file.get_file() if _current_file != "" else "Untitled"
+	get_window().title = "%s%s - Dialogue Editor" % [file_name, " *" if _dirty else ""]
+
+
+## Run `then` right away if everything is saved; otherwise ask Save / Don't save / Cancel first.
+func _confirm_unsaved(then: Callable) -> void:
+	if not _edit_timer.is_stopped():
+		_commit()  # count typing that hasn't become an undo step yet
+	if not _dirty:
+		then.call()
+		return
+	_after_unsaved = then
+	var file_name := _current_file.get_file() if _current_file != "" else "This dialogue"
+	unsaved_dialog.dialog_text = "%s has unsaved changes.\nSave them first?" % file_name
+	Log.d("file", "Asking about unsaved changes")
+	unsaved_dialog.popup_centered()
+
+
+func _on_unsaved_save() -> void:
+	var then := _after_unsaved
+	_after_unsaved = Callable()
+	if _current_file == "":
+		_after_save = then  # continue once the Save-as dialog has saved
+		_show_file_dialog("save")
+	else:
+		_save_to(_current_file)
+		if not _dirty and then.is_valid():
+			then.call()
+
+
+func _on_unsaved_custom_action(action: StringName) -> void:
+	if action != "discard":
+		return
+	unsaved_dialog.hide()
+	Log.d("file", "Unsaved changes discarded")
+	var then := _after_unsaved
+	_after_unsaved = Callable()
+	if then.is_valid():
+		then.call()
+
+
+## Closing the window: ask first if there are unsaved changes.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_confirm_unsaved(func(): get_tree().quit())
