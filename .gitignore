@@ -24,6 +24,9 @@ mono_crash.*.json
 # Uncomment if your project does not version PCK files as runtime dependencies.
 # *.pck
 
+# BranchWriter: export settings are kept locally (releases are built by hand in Godot)
+export_presets.cfg
+
 # BranchWriter: your own saves and speaker lists (not shared)
 saves/
 speakers.json
