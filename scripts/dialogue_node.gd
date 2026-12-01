@@ -69,11 +69,11 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	_add_button.text = "+ Add option"
 	_add_button.focus_mode = Control.FOCUS_NONE
 	_add_button.pressed.connect(func():
-		add_output("")
+		add_output()
 		changed.emit())
 	add_child(_add_button)
 
-	add_output("")  # every node starts with one exit: a plain "next"
+	add_output()  # every node starts with one exit: a plain "next"
 	_update_color()
 
 
@@ -84,12 +84,6 @@ func _on_id_changed(new_text: String) -> void:
 
 func get_id() -> String:
 	return _id_edit.text.strip_edges()
-
-
-func set_id(id: String) -> void:
-	_id_edit.text = id
-	title = id
-	_update_color()
 
 
 ## Clicking into any text box of this node also selects the node,
@@ -207,12 +201,12 @@ func set_field(field_name: String, value: String) -> void:
 # --------------------------------------------------------------- options
 # Each option row: [option text] [condition] [x]
 
-func add_output(option_text: String, condition: String = "") -> void:
+## Add an empty exit row; its text and condition are filled in with set_output_label/_condition.
+func add_output() -> void:
 	var row := HBoxContainer.new()
 
 	var text_edit := LineEdit.new()
 	text_edit.placeholder_text = "option (empty = just next)"
-	text_edit.text = option_text
 	text_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	text_edit.size_flags_stretch_ratio = 1.4
 	text_edit.text_changed.connect(func(_t: String): _update_color())
@@ -220,7 +214,6 @@ func add_output(option_text: String, condition: String = "") -> void:
 	var cond_edit := LineEdit.new()
 	cond_edit.placeholder_text = "if... (optional)"
 	cond_edit.tooltip_text = CONDITION_TOOLTIP
-	cond_edit.text = condition
 	cond_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cond_edit.text_changed.connect(func(_t: String):
 		_tint_condition(cond_edit)
@@ -273,6 +266,7 @@ func set_output_label(port: int, text: String) -> void:
 	_update_color()
 
 
+## Conditions are trimmed; option texts are not (a text may need its spaces).
 func get_output_condition(port: int) -> String:
 	return (_output_rows[port].get_child(1) as LineEdit).text.strip_edges()
 
@@ -287,7 +281,7 @@ func set_output_condition(port: int, text: String) -> void:
 ## Make sure the node has at least `count` exits (used when loading).
 func ensure_outputs(count: int) -> void:
 	while _output_rows.size() < count:
-		add_output("")
+		add_output()
 
 
 ## A node "has options" when it isn't a plain next: several exits,
@@ -358,7 +352,8 @@ func _update_color() -> void:
 	if hex != _current_color:
 		_current_color = hex
 		_apply_color(hex)
-		Log.d("colour", "%s -> %s (has options: %s)" % [get_id(), hex, has_options()])
+		if Log.on():  # has_options() and the message only matter when logging
+			Log.d("colour", "%s -> %s (has options: %s)" % [get_id(), hex, has_options()])
 
 
 ## For an Auto node: the type the first matching colour rule gives it ("type" in the rule), or "".

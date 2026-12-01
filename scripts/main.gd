@@ -16,7 +16,14 @@ const GRID_FADE_END := 14.0      # fully visible above this spacing
 
 enum MenuItem { ADD_NODE, AUTO_LAYOUT, SELECT_ALL, DELETE_SELECTED, PASTE }
 
-const CLIPBOARD_TAG := "dialogue-editor-nodes"  # marks our nodes on the system clipboard
+const CLIPBOARD_TAG := "branchwriter-nodes"  # marks our nodes on the system clipboard
+
+# Right-click menu on a node: 0 = Auto, 1..n = the node types, then these
+const NODE_MENU_AUTO := 0
+const NODE_MENU_DELETE := 1000
+const NODE_MENU_DUPLICATE := 1001
+const NODE_MENU_COPY := 1002
+const NODE_MENU_CUT := 1003
 
 # Menu bar (File / Edit / View / Node / Help) item ids
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, QUIT }
@@ -33,6 +40,7 @@ var node_color := ""
 var color_rules: Array = []
 var lists  # pick-lists for combo fields (e.g. speakers)
 var node_types := {}  # from node_types.json: type name -> {color, hide}
+var schema_path := ""  # which node_types.json is used (shown in Help > About)
 var graph: GraphEdit
 var minimap: Control
 var file_dialog: FileDialog
@@ -44,7 +52,8 @@ var undo_button: Button
 var edit_menu: PopupMenu
 var view_menu: PopupMenu
 var type_menu: PopupMenu  # Node > Set type of selected
-var help_dialog: AcceptDialog
+var help_dialog: AcceptDialog    # Help > About
+var controls_dialog: AcceptDialog  # Help > Controls
 var save_button: Button
 var unsaved_dialog: ConfirmationDialog
 var _dirty := false                  # unsaved changes since the last save/open/new
@@ -74,6 +83,7 @@ func _ready() -> void:
 	node_color = schema["node_color"]
 	color_rules = schema["color_rules"]
 	node_types = schema["node_types"]
+	schema_path = schema["path"]
 	lists = ValueLists.new(fields)
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
@@ -81,15 +91,9 @@ func _ready() -> void:
 	# Resizable window: the layout fills it (no scaling, just more or less canvas).
 	get_window().min_size = Vector2i(900, 500)
 	_reset_history()
-	# Show which schema file is used, so an old copy (e.g. next to the .exe) is easy to spot.
-	var combos := []
-	for f in fields:
-		if str(f.get("type", "")) == "combo":
-			combos.append(str(f.get("name", "")))
-	var info := "Schema: %s" % schema["path"]
-	info += (" | pick-lists: %s" % ", ".join(PackedStringArray(combos))) if combos.size() > 0 else " | no pick-list fields"
 	_set_status("Ready. Right-click the canvas for the menu.")
-	Log.d("start", info)
+	# Show which schema file is used, so an old copy (e.g. next to the .exe) is easy to spot.
+	Log.d("start", "Schema: %s" % schema_path)
 	Log.d("start", "Fields: %s" % ", ".join(PackedStringArray(Schema.field_names(fields))))
 	Log.d("start", "Colour rules: %d" % color_rules.size())
 	Log.d("start", "Node types: %s" % ", ".join(PackedStringArray(node_types.keys())))
@@ -213,7 +217,8 @@ func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Butt
 	return b
 
 
-## Small coloured squares in the toolbar for every colour rule that has a label.
+## Small coloured squares in the toolbar: every node type with a colour,
+## plus every colour rule with a label that isn't a type already.
 func _add_legend(bar: Control) -> void:
 	var entries := []
 	var seen := {}
@@ -333,8 +338,9 @@ func _is_typing() -> bool:
 	return f is LineEdit or f is TextEdit
 
 
-## Right-click on empty canvas opens the menu; Ctrl+right-click on a node deletes it.
-## Right-click on a node without Ctrl is left alone (text boxes have their own copy/paste menu).
+## Right-click on empty canvas opens the canvas menu, on a node the node menu
+## (except inside a text box, which has its own copy/paste menu).
+## Ctrl+right-click on a node deletes it.
 func _handle_right_click(mb: InputEventMouseButton) -> void:
 	if not mb.pressed and _swallow_right_release:
 		# the node under the mouse was just deleted; don't open the menu on release
@@ -402,13 +408,7 @@ func _mouse_over_text_box(root: Node) -> bool:
 	return false
 
 
-## Right-click menu for one node: pick its type, or delete it.
-const NODE_MENU_AUTO := 0
-const NODE_MENU_DELETE := 1000
-const NODE_MENU_DUPLICATE := 1001
-const NODE_MENU_COPY := 1002
-const NODE_MENU_CUT := 1003
-
+## Right-click menu for one node: pick its type, duplicate/copy/cut, or delete it.
 func _open_node_menu(node) -> void:
 	_menu_node = node
 	node_menu.clear()
@@ -428,12 +428,7 @@ func _open_node_menu(node) -> void:
 	node_menu.add_item("Cut                 Ctrl+X", NODE_MENU_CUT)
 	node_menu.add_item("Delete node", NODE_MENU_DELETE)
 	Log.d("menu", "Opening node menu for %s (type '%s')" % [node.get_id(), current])
-	var pos: Vector2
-	if get_viewport().gui_embed_subwindows:
-		pos = get_viewport().get_mouse_position()
-	else:
-		pos = Vector2(DisplayServer.mouse_get_position())
-	node_menu.popup(Rect2i(Vector2i(pos) + Vector2i(2, 2), Vector2i.ZERO))
+	_popup_at_mouse(node_menu)
 
 
 func _on_node_menu_item(id: int) -> void:
@@ -472,12 +467,18 @@ func _open_menu() -> void:
 	Log.d("menu", "Opening right-click menu at canvas %s" % _mouse_canvas_pos())
 	_menu_canvas_pos = _mouse_canvas_pos()
 	menu.set_item_disabled(menu.get_item_index(MenuItem.DELETE_SELECTED), _selected_nodes().is_empty())
+	_popup_at_mouse(menu)
+
+
+## Open a popup menu just below-right of the mouse. Popups are separate OS windows
+## unless subwindows are embedded, so the position is in screen or window coordinates.
+func _popup_at_mouse(popup: PopupMenu) -> void:
 	var pos: Vector2
 	if get_viewport().gui_embed_subwindows:
 		pos = get_viewport().get_mouse_position()
 	else:
 		pos = Vector2(DisplayServer.mouse_get_position())
-	menu.popup(Rect2i(Vector2i(pos) + Vector2i(2, 2), Vector2i.ZERO))
+	popup.popup(Rect2i(Vector2i(pos) + Vector2i(2, 2), Vector2i.ZERO))
 
 
 func _on_menu_item(id: int) -> void:
@@ -591,6 +592,7 @@ func _remove_node(node: Node) -> void:
 
 
 func _clear_graph() -> void:
+	graph.clear_connections()  # once, instead of per node in _remove_node()
 	for child in graph.get_children():
 		if child is GraphNode:
 			_remove_node(child)
@@ -647,13 +649,15 @@ func _on_connection_from_empty(to_node: StringName, to_port: int, release_positi
 	_commit()
 
 
+## Delete key while the canvas has focus (Godot sends the selected nodes' names).
 func _on_delete_nodes_request(names: Array) -> void:
 	Log.d("node", "Delete request (Delete key) for %s" % [names])
+	var nodes := []
 	for n in names:
 		var node := graph.get_node_or_null(NodePath(str(n)))
 		if node:
-			_remove_node(node)
-	_commit()
+			nodes.append(node)
+	_delete_nodes(nodes)
 
 
 ## An option was removed: drop its wire and shift the wires below it up.
@@ -668,13 +672,6 @@ func _on_output_removed(port: int, node: GraphNode) -> void:
 	for c in shifted:
 		graph.connect_node(node.name, c["from_port"] - 1, c["to_node"], c["to_port"])
 	_commit()
-
-
-func _target_of(node_name: StringName, port: int) -> StringName:
-	for c in graph.get_connection_list():
-		if c["from_node"] == node_name and c["from_port"] == port:
-			return c["to_node"]
-	return &""
 
 
 # ---------------------------------------------------------- toolbar
@@ -745,6 +742,11 @@ func _save_to(path: String) -> void:
 	header.append_array(PackedStringArray(names))
 	header.append_array(PackedStringArray(["options", "conditions", "next", "x", "y"]))
 
+	# Where each exit leads, looked up once: "internal name:port" -> internal name of the target
+	var target_of := {}
+	for c in graph.get_connection_list():
+		target_of["%s:%d" % [c["from_node"], c["from_port"]]] = str(c["to_node"])
+
 	var rows := []
 	for node in nodes:
 		var row := [id_of[str(node.name)], node.get_type()]
@@ -756,7 +758,7 @@ func _save_to(path: String) -> void:
 		for port in (0 if node.outputs_hidden() else node.output_count()):  # no exits for e.g. End
 			options.append(node.get_output_label(port))
 			conditions.append(node.get_output_condition(port))
-			nexts.append(id_of.get(str(_target_of(node.name, port)), ""))
+			nexts.append(id_of.get(target_of.get("%s:%d" % [node.name, port], ""), ""))
 		row.append(CsvIO.join_list(options))      # a | inside a text is written as \|
 		row.append(CsvIO.join_list(conditions))
 		row.append(CsvIO.join_list(nexts))
@@ -789,23 +791,25 @@ func _load_from(path: String) -> void:
 	var highest := 0
 
 	# 1) Recreate every node with its fields, position and options.
+	#    Each row is turned into the same data undo uses, so _build_node() makes both.
+	var names := Schema.field_names(fields)
 	for row in rows:
 		var id: String = row.get("id", "")
-		var node = _create_node(id)
-		node.position_offset = Vector2(float(row.get("x", "0")), float(row.get("y", "0")))
-		for key in row:
-			if node.has_field(key):
-				node.set_field(key, row[key])  # columns that aren't in the schema are ignored
-				lists.learn(key, row[key])     # so combo fields suggest names used in this file
 		var options: PackedStringArray = CsvIO.split_list(str(row.get("options", "")))
 		var conditions: PackedStringArray = CsvIO.split_list(str(row.get("conditions", "")))
 		var nexts: PackedStringArray = CsvIO.split_list(str(row.get("next", "")))
-		node.ensure_outputs(maxi(options.size(), maxi(conditions.size(), nexts.size())))
-		for port in options.size():
-			node.set_output_label(port, options[port])
-		for port in conditions.size():
-			node.set_output_condition(port, conditions[port])
-		node.set_type(str(row.get("type", "")))
+		var data := {
+			"pos": Vector2(float(row.get("x", "0")), float(row.get("y", "0"))),
+			"type": str(row.get("type", "")), "fields": {}, "options": [], "conditions": [],
+		}
+		for f in names:  # columns that aren't in the schema are ignored
+			if row.has(f):
+				data["fields"][f] = row[f]
+				lists.learn(f, row[f])  # so combo fields suggest names used in this file
+		for port in maxi(options.size(), maxi(conditions.size(), nexts.size())):
+			data["options"].append(options[port] if port < options.size() else "")
+			data["conditions"].append(conditions[port] if port < conditions.size() else "")
+		var node = _build_node(data, id)
 		if node.get_type() == "" and node.type_from_rules() != "":
 			node.set_type(node.type_from_rules())  # e.g. an Auto node with "end" in its id becomes End
 		node_by_id[id] = node
@@ -837,8 +841,7 @@ func _load_from(path: String) -> void:
 		msg += ", %d links point to ids that don't exist" % missing
 	_set_status(msg)
 	Log.d("file", msg)
-	if not rows.is_empty():
-		Log.d("file", "Columns in file: %s" % ", ".join(PackedStringArray(rows[0].keys())))
+	Log.d("file", "Columns in file: %s" % ", ".join(PackedStringArray(rows[0].keys())))
 
 
 # ------------------------------------------------------- undo / redo
@@ -1026,9 +1029,10 @@ func _nodes_payload(nodes: Array) -> Dictionary:
 	var inside := {}
 	for n in nodes:
 		inside[str(n.name)] = true
+	var names := Schema.field_names(fields)
 	var items := []
 	for n in nodes:
-		var d := _node_data(n)
+		var d := _node_data(n, names)
 		d["pos"] = [d["pos"].x, d["pos"].y]  # JSON has no Vector2
 		items.append(d)
 	var wires := []
@@ -1066,7 +1070,7 @@ func _duplicate(nodes: Array) -> void:
 	if nodes.is_empty():
 		_set_status("Select nodes first")
 		return
-	_add_payload(JSON.parse_string(JSON.stringify(_nodes_payload(nodes))), null)
+	_add_payload(_nodes_payload(nodes), null)  # freshly built, so it can be used as is
 
 
 func _add_payload(data: Dictionary, at) -> void:
@@ -1272,7 +1276,7 @@ func _on_help_menu(id: int) -> void:
 	else:
 		help_dialog.title = "About"
 		help_dialog.dialog_text = "BranchWriter %s\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % [
-				ProjectSettings.get_setting("application/config/version", ""), Schema.load_schema()["path"]]
+				ProjectSettings.get_setting("application/config/version", ""), schema_path]
 		help_dialog.popup_centered()
 
 
@@ -1286,7 +1290,7 @@ const CONTROLS := [
 	["Zoom", "Ctrl+scroll, Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
 	["Tidy layout", "Ctrl+T or the Tidy button"],
 	["Nodes", ""],
-	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node's title bar"],
+	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
 	["Select", "Click a node; Ctrl+click to add"],
 	["Box select", "Left-drag on empty canvas"],
 	["Select all", "Ctrl+A"],
@@ -1303,8 +1307,6 @@ const CONTROLS := [
 	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z (in a text box: that text only)"],
 	["Quit", "Ctrl+Q"],
 ]
-
-var controls_dialog: AcceptDialog
 
 
 func _build_controls_dialog() -> void:
@@ -1351,7 +1353,11 @@ func _hide_scrollbars(parent: Node = null) -> void:
 
 
 func _delete_selected() -> void:
-	var nodes := _selected_nodes()
+	_delete_nodes(_selected_nodes())
+
+
+## Remove nodes as one undo step. All Delete paths (key, menus) end up here.
+func _delete_nodes(nodes: Array) -> void:
 	for node in nodes:
 		_remove_node(node)
 	if not nodes.is_empty():
@@ -1364,7 +1370,7 @@ func _zoom(factor: float) -> void:
 
 
 ## When you finish typing an id: an Auto node whose id matches a colour rule with a "type"
-## (e.g. id contains "start" or "end") gets that type, so its fields and dots change too.
+## (e.g. id starts with "start_" or "end_") gets that type, so its fields and dots change too.
 func _on_id_finished(node) -> void:
 	if not is_instance_valid(node) or not node.is_inside_tree() or node.get_type() != "":
 		return  # (also called when a node loses focus because it's being deleted)

@@ -24,9 +24,8 @@ mono_crash.*.json
 # Uncomment if your project does not version PCK files as runtime dependencies.
 # *.pck
 
-# Dialogue editor: your own saves and speaker lists (not shared)
+# BranchWriter: your own saves and speaker lists (not shared)
 saves/
 speakers.json
-lists.json
 __pycache__/
 build/

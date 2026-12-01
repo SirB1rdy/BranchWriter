@@ -2,11 +2,12 @@ extends RefCounted
 ## Reading and writing the dialogue CSV.
 ##
 ## One row per node:
-##   id, <schema fields...>, options, next, x, y
+##   id, type, <schema fields...>, options, conditions, next, x, y
 ##
-## "options" and "next" are lists with the same order, separated by "|":
-##   options = Look around|Go back to sleep
-##   next    = n3|n4
+## "options", "conditions" and "next" are lists in the same order, separated by "|":
+##   options    = Look around|Open the door
+##   conditions = |has_key
+##   next       = n3|n4
 ## A normal line has one exit with no option text:  options = ""  next = n2
 ## x and y are last, so the game can simply ignore (or delete) them.
 
@@ -70,6 +71,7 @@ static func join_list(items: PackedStringArray) -> String:
 
 
 ## Split a cell into entries, undoing the escapes: "a\|b|c" -> ["a|b", "c"].
+## (tools/dialogue_data.gd and tools/dialogue_demo.py have their own copy: keep them the same.)
 ## A backslash before anything else is kept as is, so older files read the same.
 static func split_list(text: String) -> PackedStringArray:
 	var parts := PackedStringArray()
