@@ -139,6 +139,7 @@ func _build_ui() -> void:
 	graph.show_arrange_button = false
 	# Godot's own zoom/grid/minimap toolbar on the canvas: those options are in the View menu now
 	graph.show_menu = false
+	graph.zoom_min = 0.1                # zoom out further than Godot's default (~0.23)
 	graph.connection_request.connect(_on_connection_request)
 	graph.disconnection_request.connect(_on_disconnection_request)
 	graph.delete_nodes_request.connect(_on_delete_nodes_request)
