@@ -124,8 +124,6 @@ func _build_ui() -> void:
 	redo_button.tooltip_text = "Ctrl+Shift+Z"
 	bar.add_child(VSeparator.new())
 
-	_add_legend(bar)
-
 	status = Label.new()
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -215,31 +213,6 @@ func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Butt
 	b.pressed.connect(callback)
 	bar.add_child(b)
 	return b
-
-
-## Small coloured squares in the toolbar: every node type with a colour,
-## plus every colour rule with a label that isn't a type already.
-func _add_legend(bar: Control) -> void:
-	var entries := []
-	var seen := {}
-	for t in node_types:
-		if node_types[t].has("color"):
-			entries.append({"label": t, "color": node_types[t]["color"]})
-			seen[t] = true
-	for rule in color_rules:
-		if rule.has("label") and not seen.has(rule["label"]):
-			entries.append(rule)
-	for rule in entries:
-		if not rule.has("label") or not Color.html_is_valid(str(rule["color"])):
-			continue
-		var swatch := ColorRect.new()
-		swatch.color = Color.html(str(rule["color"]))
-		swatch.custom_minimum_size = Vector2(14, 14)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var lbl := Label.new()
-		lbl.text = str(rule["label"])
-		bar.add_child(swatch)
-		bar.add_child(lbl)
 
 
 func _set_status(text: String) -> void:
