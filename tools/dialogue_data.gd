@@ -86,6 +86,7 @@ static func check_condition(condition: String, vars: Dictionary) -> bool:
 
 
 ## Split an options/conditions/next cell: "a\|b|c" -> ["a|b", "c"] (\| is a literal |, \\ a backslash).
+## Same as split_list in the editor's csv_io.gd: keep them in sync.
 static func split_list(text: String) -> PackedStringArray:
 	var parts := PackedStringArray()
 	var current := ""
