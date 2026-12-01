@@ -7,6 +7,7 @@ const CsvIO = preload("res://scripts/csv_io.gd")
 const DialogueNode = preload("res://scripts/dialogue_node.gd")
 const AutoLayout = preload("res://scripts/auto_layout.gd")
 const ValueLists = preload("res://scripts/value_lists.gd")
+const Minimap = preload("res://scripts/minimap.gd")
 const Log = preload("res://scripts/debug_log.gd")
 
 ## The small grid fades out when its lines get closer together than this (in pixels).
@@ -33,6 +34,7 @@ var color_rules: Array = []
 var lists  # pick-lists for combo fields (e.g. speakers)
 var node_types := {}  # from node_types.json: type name -> {color, hide}
 var graph: GraphEdit
+var minimap: Control
 var file_dialog: FileDialog
 var status: Label
 var menu: PopupMenu
@@ -144,7 +146,21 @@ func _build_ui() -> void:
 	graph.connection_from_empty.connect(_on_connection_from_empty)
 	graph.gui_input.connect(_on_graph_gui_input)
 	graph.end_node_move.connect(_commit)   # dragging nodes around is an undo step
-	root.add_child(graph)
+	# The canvas sits in a holder so our own minimap can float over its corner.
+	var canvas := Control.new()
+	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.add_child(canvas)
+	graph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas.add_child(graph)
+	# Godot's minimap zooms along with the canvas; ours stays put and only the view box changes.
+	graph.minimap_enabled = false
+	minimap = Minimap.new(graph)
+	minimap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	minimap.offset_left = -16 - Minimap.WIDTH
+	minimap.offset_top = -176
+	minimap.offset_right = -16
+	minimap.offset_bottom = -16
+	canvas.add_child(minimap)
 	_hide_scrollbars()
 
 	menu = PopupMenu.new()
@@ -1219,7 +1235,7 @@ func _on_view_menu(id: int) -> void:
 		ViewItem.ZOOM_RESET: _zoom(0.0)
 		ViewItem.GRID: graph.show_grid = not graph.show_grid
 		ViewItem.SNAP: graph.snapping_enabled = not graph.snapping_enabled
-		ViewItem.MINIMAP: graph.minimap_enabled = not graph.minimap_enabled
+		ViewItem.MINIMAP: minimap.visible = not minimap.visible
 	_sync_view_checks()
 
 
@@ -1227,7 +1243,7 @@ func _on_view_menu(id: int) -> void:
 func _sync_view_checks() -> void:
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.GRID), graph.show_grid)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.SNAP), graph.snapping_enabled)
-	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), graph.minimap_enabled)
+	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), minimap.visible)
 
 
 func _on_node_bar_menu(id: int) -> void:

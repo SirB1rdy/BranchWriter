@@ -401,6 +401,13 @@ func _refresh_slots() -> void:
 		(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
 
 
+## The node's current colour (used by the minimap).
+func get_color() -> Color:
+	if Color.html_is_valid(_current_color):
+		return Color.html(_current_color)
+	return Color.GRAY
+
+
 func _apply_color(hex: String) -> void:
 	if hex == "" or not Color.html_is_valid(hex):
 		return
