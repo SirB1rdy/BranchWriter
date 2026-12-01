@@ -30,7 +30,11 @@ enum FileItem { NEW, OPEN, SAVE, SAVE_AS, QUIT }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
 enum NodeItem { ADD, DELETE }
-enum HelpItem { CONTROLS, ABOUT }
+enum ToolsItem { CHECKER }
+enum HelpItem { CONTROLS, README, ABOUT }
+
+const README_URL := "https://github.com/SirB1rdy/BranchWriter#readme"
+const CHECKER_SCRIPT := "tools/dialogue_demo.py"  # next to the .exe (or in the project folder)
 
 const MAX_UNDO_STEPS := 200
 const TYPING_PAUSE := 0.6        # seconds of no typing before text edits become one undo step
@@ -63,7 +67,7 @@ var redo_button: Button
 
 var _next_id := 1                # for default ids: n1, n2, ...
 var _next_internal := 1          # for internal Godot node names: _g1, _g2, ...
-var _dialog_mode := ""           # "open" or "save"
+var _dialog_mode := ""           # "open", "save" or "check"
 var _current_file := ""
 var _menu_canvas_pos := Vector2.ZERO
 var _swallow_right_release := false  # the release after a Ctrl+right-click delete
@@ -123,6 +127,8 @@ func _build_ui() -> void:
 	redo_button = _add_toolbar_button(bar, "Redo", _redo_step)
 	redo_button.tooltip_text = "Ctrl+Shift+Z"
 	bar.add_child(VSeparator.new())
+	var check := _add_toolbar_button(bar, "Check & play", _start_checker)
+	check.tooltip_text = "Check a dialogue for mistakes and play through it (needs Python 3)"
 
 	status = Label.new()
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -671,6 +677,11 @@ func _show_file_dialog(mode: String) -> void:
 	if mode == "open":
 		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		file_dialog.title = "Open dialogue CSV"
+	elif mode == "check":
+		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		file_dialog.title = "Pick a dialogue to check and play"
+		if _current_file != "":
+			file_dialog.current_path = _current_file  # suggest the open dialogue
 	else:
 		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 		file_dialog.title = "Save dialogue CSV"
@@ -681,6 +692,8 @@ func _on_file_selected(path: String) -> void:
 	Log.d("file", "File picked (%s): %s" % [_dialog_mode, path])
 	if _dialog_mode == "open":
 		_load_from(path)
+	elif _dialog_mode == "check":
+		_run_checker(path)
 	else:
 		if path.get_extension().to_lower() != "csv":
 			path += ".csv"
@@ -1152,8 +1165,13 @@ func _build_menu_bar(bar: Control) -> void:
 	_menu_item(node_bar_menu, "Delete selected", NodeItem.DELETE, KEY_DELETE, false, false)
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
+	var tools_menu := _add_menu(menubar, "Tools")
+	tools_menu.add_item("Check and play a dialogue...", ToolsItem.CHECKER)
+	tools_menu.id_pressed.connect(func(_id: int): _start_checker())
+
 	var help_menu := _add_menu(menubar, "Help")
 	help_menu.add_item("Controls...", HelpItem.CONTROLS)
+	help_menu.add_item("Open README", HelpItem.README)
 	help_menu.add_item("About", HelpItem.ABOUT)
 	help_menu.id_pressed.connect(_on_help_menu)
 
@@ -1246,6 +1264,8 @@ func _on_type_menu(id: int) -> void:
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
 		controls_dialog.popup_centered()
+	elif id == HelpItem.README:
+		_open_readme()
 	else:
 		help_dialog.title = "About"
 		help_dialog.dialog_text = "BranchWriter %s\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % [
@@ -1262,6 +1282,7 @@ const CONTROLS := [
 	["Pan", "Middle-mouse drag, or scroll"],
 	["Zoom", "Ctrl+scroll, Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
 	["Tidy layout", "Ctrl+T or the Tidy button"],
+	["Check and play a dialogue", "Check & play button, or Tools menu (needs Python 3)"],
 	["Nodes", ""],
 	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
 	["Select", "Click a node; Ctrl+click to add"],
@@ -1355,3 +1376,76 @@ func _on_id_finished(node) -> void:
 	_apply_type(node, t)
 	_commit()
 	_set_status("%s is now %s (its id matches a colour rule)" % [node.get_id(), t])
+
+
+# ------------------------------------------------- README and the Python checker
+
+## The folder BranchWriter runs from: next to the .exe, or the project folder in Godot.
+func _app_dir() -> String:
+	if OS.has_feature("editor"):
+		return ProjectSettings.globalize_path("res://")
+	return OS.get_executable_path().get_base_dir()
+
+
+## Help > Open README: the README next to the .exe in your default app, or the GitHub page.
+func _open_readme() -> void:
+	var path := _app_dir().path_join("README.md")
+	if FileAccess.file_exists(path):
+		OS.shell_open(path)
+	else:
+		OS.shell_open(README_URL)
+	Log.d("help", "Opening README: %s" % (path if FileAccess.file_exists(path) else README_URL))
+
+
+## Check & play: save first if needed (the checker reads the file), then pick a CSV.
+func _start_checker() -> void:
+	# deferred: after "Save" in the unsaved question, a Save-as dialog may only just be closing
+	_confirm_unsaved(func(): _show_file_dialog.call_deferred("check"))
+
+
+## Run tools/dialogue_demo.py on a CSV in its own console window.
+## Done with a small .bat file, so the window stays open, finds Python as "py" or
+## "python", and explains what to do if Python isn't installed.
+func _run_checker(csv_path: String) -> void:
+	var script_path := _app_dir().path_join(CHECKER_SCRIPT)
+	if not FileAccess.file_exists(script_path):
+		_set_status("Can't find %s next to BranchWriter" % CHECKER_SCRIPT)
+		Log.warn("checker", "Missing %s" % script_path)
+		return
+	if OS.get_name() != "Windows":
+		_set_status("Run it in a terminal: python3 \"%s\" \"%s\"" % [script_path, csv_path])
+		return
+	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir())
+	var bat := OS.get_user_data_dir().path_join("run_checker.bat")
+	var f := FileAccess.open(bat, FileAccess.WRITE)
+	if f == null:
+		_set_status("Could not start the checker (%s)" % error_string(FileAccess.get_open_error()))
+		return
+	var lines := [
+		"@echo off",
+		"chcp 65001 >nul",
+		"title BranchWriter - check and play %s" % csv_path.get_file(),
+		"set \"SCRIPT=%s\"" % script_path.replace("/", "\\"),
+		"set \"CSV=%s\"" % csv_path.replace("/", "\\"),
+		"where py >nul 2>nul || goto try_python",
+		"py \"%SCRIPT%\" \"%CSV%\"",
+		"goto done",
+		":try_python",
+		"where python >nul 2>nul || goto no_python",
+		"python \"%SCRIPT%\" \"%CSV%\"",
+		"goto done",
+		":no_python",
+		"echo Python 3 was not found. Install it from https://www.python.org/downloads/",
+		"echo (tick \"Add python.exe to PATH\"), then try again.",
+		":done",
+		"echo.",
+		"pause",
+	]
+	f.store_string("\r\n".join(PackedStringArray(lines)) + "\r\n")
+	f.close()
+	var err := OS.shell_open(bat)
+	if err != OK:
+		_set_status("Could not start the checker (%s)" % error_string(err))
+		return
+	_set_status("Checking %s in a new window" % csv_path.get_file())
+	Log.d("checker", "Started %s on %s" % [script_path, csv_path])

@@ -16,7 +16,8 @@ in Excel or Google Sheets.
 ## Building a dialogue
 Each box is a **node**: one line of dialogue (or a choice). Drag from a node's exit dot on the right to
 another node's entry dot on the left to say what comes next. Everything is in the menu bar (File, Edit,
-View, Node, Help); **Help > Controls** lists every mouse action and shortcut.
+View, Node, Tools, Help); **Help > Controls** lists every mouse action and shortcut, and
+**Help > Open README** opens this file.
 
 **Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
 Save refuses them otherwise.
@@ -144,6 +145,10 @@ project (Godot otherwise treats CSVs as translations). Full instructions and an 
 ## Checking and playing a dialogue (Python)
 `tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it in the
 terminal. It needs Python 3 and nothing else. Step-by-step instructions: [tools/README.md](tools/README.md).
+
+From BranchWriter: click **Check & play** in the toolbar (or **Tools > Check and play a dialogue...**),
+pick a CSV, and it runs in a new window. With unsaved changes it asks to save first, because the checker reads the saved file.
+Or run it yourself:
 
 ```
 py tools\dialogue_demo.py examples\showcase.csv                  (check, then play)
