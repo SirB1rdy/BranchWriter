@@ -9,7 +9,9 @@ in Excel or Google Sheets.
 ## Getting started
 1. Download `BranchWriter-<version>-windows.zip` from the repository's **Releases** page, unzip it
    anywhere, and run `BranchWriter.exe`. (No install needed; the folder is the whole app.)
-2. Choose **File > Open...** and pick `examples/showcase.csv` to see every feature, or start drawing:
+2. The first time it starts, a short welcome explains the basics and offers to open the example
+   (**Help > Welcome...** shows it again). You can also choose **File > Open...** and pick
+   `examples/showcase.csv` to see every feature, or start drawing:
    right-click the canvas and choose **Add node here**, or press **N**.
 3. Save with **Ctrl+S**. Open and Save start in the `saves/` folder next to the .exe.
 
@@ -146,8 +148,8 @@ project (Godot otherwise treats CSVs as translations). Full instructions and an 
 `tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it in the
 terminal. It needs Python 3 and nothing else. Step-by-step instructions: [tools/README.md](tools/README.md).
 
-From BranchWriter: click **Check & play** in the toolbar (or **Tools > Check and play a dialogue...**),
-pick a CSV, and it runs in a new window. With unsaved changes it asks to save first, because the checker reads the saved file.
+From BranchWriter: choose **Tools > Check and play a dialogue...**, pick a CSV, and it runs in a
+new window. With unsaved changes it asks to save first, because the checker reads the saved file.
 Or run it yourself:
 
 ```

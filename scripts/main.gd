@@ -31,7 +31,10 @@ enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
 enum NodeItem { ADD, DELETE }
 enum ToolsItem { CHECKER }
-enum HelpItem { CONTROLS, README, ABOUT }
+enum HelpItem { CONTROLS, README, WELCOME, ABOUT }
+
+const SETTINGS_PATH := "user://settings.cfg"  # remembers that the welcome was shown
+const EXAMPLE_FILE := "examples/showcase.csv"
 
 const README_URL := "https://github.com/SirB1rdy/BranchWriter#readme"
 const CHECKER_SCRIPT := "tools/dialogue_demo.py"  # next to the .exe (or in the project folder)
@@ -101,6 +104,7 @@ func _ready() -> void:
 	Log.d("start", "Fields: %s" % ", ".join(PackedStringArray(Schema.field_names(fields))))
 	Log.d("start", "Colour rules: %d" % color_rules.size())
 	Log.d("start", "Node types: %s" % ", ".join(PackedStringArray(node_types.keys())))
+	_show_welcome_once.call_deferred()
 
 
 # ------------------------------------------------------------------- UI
@@ -127,8 +131,6 @@ func _build_ui() -> void:
 	redo_button = _add_toolbar_button(bar, "Redo", _redo_step)
 	redo_button.tooltip_text = "Ctrl+Shift+Z"
 	bar.add_child(VSeparator.new())
-	var check := _add_toolbar_button(bar, "Check & play", _start_checker)
-	check.tooltip_text = "Check a dialogue for mistakes and play through it (needs Python 3)"
 
 	status = Label.new()
 	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1172,6 +1174,7 @@ func _build_menu_bar(bar: Control) -> void:
 	var help_menu := _add_menu(menubar, "Help")
 	help_menu.add_item("Controls...", HelpItem.CONTROLS)
 	help_menu.add_item("Open README", HelpItem.README)
+	help_menu.add_item("Welcome...", HelpItem.WELCOME)
 	help_menu.add_item("About", HelpItem.ABOUT)
 	help_menu.id_pressed.connect(_on_help_menu)
 
@@ -1266,6 +1269,8 @@ func _on_help_menu(id: int) -> void:
 		controls_dialog.popup_centered()
 	elif id == HelpItem.README:
 		_open_readme()
+	elif id == HelpItem.WELCOME:
+		_confirm_unsaved(_show_welcome)  # "Open the example" replaces what's open
 	else:
 		help_dialog.title = "About"
 		help_dialog.dialog_text = "BranchWriter %s\nA flowchart editor for branching dialogue, saved as CSV.\n\nSchema: %s" % [
@@ -1282,7 +1287,7 @@ const CONTROLS := [
 	["Pan", "Middle-mouse drag, or scroll"],
 	["Zoom", "Ctrl+scroll, Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
 	["Tidy layout", "Ctrl+T or the Tidy button"],
-	["Check and play a dialogue", "Check & play button, or Tools menu (needs Python 3)"],
+	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
 	["Nodes", ""],
 	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
 	["Select", "Click a node; Ctrl+click to add"],
@@ -1397,7 +1402,7 @@ func _open_readme() -> void:
 	Log.d("help", "Opening README: %s" % (path if FileAccess.file_exists(path) else README_URL))
 
 
-## Check & play: save first if needed (the checker reads the file), then pick a CSV.
+## Tools > Check and play a dialogue: save first if needed (the checker reads the file), then pick a CSV.
 func _start_checker() -> void:
 	# deferred: after "Save" in the unsaved question, a Save-as dialog may only just be closing
 	_confirm_unsaved(func(): _show_file_dialog.call_deferred("check"))
@@ -1449,3 +1454,63 @@ func _run_checker(csv_path: String) -> void:
 		return
 	_set_status("Checking %s in a new window" % csv_path.get_file())
 	Log.d("checker", "Started %s on %s" % [script_path, csv_path])
+
+
+# ------------------------------------------------- welcome (first launch)
+
+const WELCOME_TEXT := """[b]BranchWriter[/b] turns a branching conversation into a flowchart and saves it as one CSV file.
+
+[b]Nodes[/b]  Each box is one line of dialogue. Fill in the speaker and the text. Press [b]Space[/b] or [b]N[/b] for a new node.
+
+[b]Wires[/b]  Drag from a node's exit dot (right) to another node's entry dot (left) to say what comes next. Drop a wire on empty canvas to make a new node that's already connected.
+
+[b]Choices[/b]  Click [b]+ Add option[/b] to give the player choices, one exit each. Put a condition in the [i]if...[/i] box, like [code]gold >= 5[/code], to only show that option when it's true.
+
+[b]Node types[/b]  Right-click a node to make it a Start, Line, Choice or End node. Ids that start with [code]start_[/code] or [code]end_[/code] do this by themselves.
+
+[b]Handy keys[/b]  Ctrl+T tidies the layout, Ctrl+Z undoes, Ctrl+S saves. [b]Help > Controls[/b] lists every shortcut.
+
+[b]Testing[/b]  [b]Tools > Check and play a dialogue[/b] finds mistakes and lets you play the dialogue through (needs Python 3).
+
+Open the example to see all of this in one dialogue?"""
+
+var welcome_dialog: ConfirmationDialog
+
+
+## On the very first launch: show the welcome. Afterwards only via Help > Welcome.
+func _show_welcome_once() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)  # missing on the first launch; that's fine
+	if cfg.get_value("app", "welcome_shown", false):
+		return
+	cfg.set_value("app", "welcome_shown", true)
+	cfg.save(SETTINGS_PATH)
+	Log.d("start", "First launch: showing the welcome")
+	_show_welcome()
+
+
+func _show_welcome() -> void:
+	if welcome_dialog == null:
+		welcome_dialog = ConfirmationDialog.new()
+		welcome_dialog.title = "Welcome to BranchWriter"
+		welcome_dialog.ok_button_text = "Open the example"
+		welcome_dialog.cancel_button_text = "Start blank"
+		var text := RichTextLabel.new()
+		text.bbcode_enabled = true
+		text.text = WELCOME_TEXT
+		text.fit_content = true
+		text.custom_minimum_size = Vector2(560, 0)
+		welcome_dialog.add_child(text)
+		welcome_dialog.confirmed.connect(_open_example)
+		welcome_dialog.canceled.connect(_on_new)  # also when the window is closed with X
+		add_child(welcome_dialog)
+	welcome_dialog.popup_centered()
+
+
+func _open_example() -> void:
+	var path := _app_dir().path_join(EXAMPLE_FILE)
+	if FileAccess.file_exists(path):
+		_load_from(path)
+	else:
+		_on_new()
+		_set_status("Can't find %s next to BranchWriter" % EXAMPLE_FILE)
