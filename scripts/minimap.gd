@@ -18,6 +18,7 @@ var _origin := Vector2.ZERO     # where _bounds.position lands on the map
 var _dragging := false
 var _center := Vector2.ZERO    # graph-space point in the middle of the map
 var _has_center := false
+var _last_state := 0            # hash of what the map shows; redraw only when it changes
 
 
 func _init(target: GraphEdit) -> void:
@@ -35,7 +36,19 @@ func _process(_delta: float) -> void:
 		var h := roundf(WIDTH * graph.size.y / graph.size.x)
 		if not is_equal_approx(offset_bottom - offset_top, h):
 			offset_top = offset_bottom - h
-	queue_redraw()
+	var state := _state_hash()
+	if state != _last_state:
+		_last_state = state
+		queue_redraw()
+
+
+## A fingerprint of everything drawn: camera, sizes, nodes (place, size, selection,
+## colour) and wires. Cheap to make; drawing only happens when it changes.
+func _state_hash() -> int:
+	var parts := [graph.scroll_offset, graph.zoom, graph.size, size, _dragging, graph.get_connection_list()]
+	for n in _nodes():
+		parts.append([n.position_offset, n.size, n.selected, n.call("get_color") if n.has_method("get_color") else Color.GRAY])
+	return hash(parts)
 
 
 func _nodes() -> Array[GraphNode]:

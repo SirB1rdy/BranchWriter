@@ -103,7 +103,7 @@ func _refresh_suggestions() -> void:
 		b.focus_mode = Control.FOCUS_NONE  # so clicking it doesn't take focus from the text box
 		b.pressed.connect(_pick.bind(_suggestions[i]))
 		_suggest_box.add_child(b)
-	if edit.has_focus():
+	if edit.has_focus() and Log.on():  # skip building the message in release builds
 		Log.d("combo", "'%s' suggestions for '%s': %s" % [field_name, edit.text, _suggestions])
 	_show_suggestions(not _suggestions.is_empty())
 
@@ -189,8 +189,6 @@ func _add_current() -> void:
 
 
 func _update_add_button() -> void:
-	if _add_button == null:
-		return
 	var v := edit.text.strip_edges()
 	_add_button.disabled = v == "" or (lists != null and lists.is_saved(field_name, v))
 

@@ -47,7 +47,8 @@ green = lambda t: c(t, "32")
 # ------------------------------------------------------------------ loading
 def split_list(text):
     r"""Split an options/conditions/next cell: 'a\|b|c' -> ['a|b', 'c'].
-    \| is a literal |, \\ a literal backslash; any other backslash is kept as is."""
+    \| is a literal |, \\ a literal backslash; any other backslash is kept as is.
+    Same as split_list in scripts/csv_io.gd and tools/dialogue_data.gd: keep them in sync."""
     parts, current, i = [], [], 0
     while i < len(text):
         ch = text[i]
@@ -167,7 +168,7 @@ def find_start(nodes, order):
         if nodes[i]["type"] == "Start":
             return i
     for i in order:
-        if "start" in i.lower():
+        if i.lower().startswith("start_"):  # same rule as the editor's colour rules
             return i
     return order[0] if order else None
 
@@ -196,7 +197,7 @@ def report(path, nodes, order, duplicates, records):
             problems.append(f"{i}: End node still has options")
 
     start = find_start(nodes, order)
-    seen, queue = {start}, deque([start])
+    seen, queue = ({start}, deque([start])) if start is not None else (set(), deque())
     while queue:
         for o in nodes[queue.popleft()]["options"]:
             if o["next"] in nodes and o["next"] not in seen:

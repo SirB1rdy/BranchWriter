@@ -11,7 +11,6 @@ extends RefCounted
 ## Both saves/ and speakers.json are in .gitignore.
 
 const FILE_NAME := "speakers.json"
-const OLD_FILE_NAME := "lists.json"  # earlier name; read if there's no speakers.json yet
 const SAVES_DIR := "saves"
 const Log = preload("res://scripts/debug_log.gd")
 
@@ -59,12 +58,8 @@ func use_folder(dir: String, keep_current: bool = false) -> void:
 	for field in _schema_values:
 		_saved[field] = _schema_values[field].duplicate()
 	var exists := FileAccess.file_exists(_path)
-	var read_path := _path
-	if not exists and FileAccess.file_exists(dir.path_join(OLD_FILE_NAME)):
-		read_path = dir.path_join(OLD_FILE_NAME)  # older folders: read lists.json; the next name added is written to speakers.json
-		exists = true
 	if exists:
-		var data = JSON.parse_string(FileAccess.get_file_as_string(read_path))
+		var data = JSON.parse_string(FileAccess.get_file_as_string(_path))
 		if data is Dictionary:
 			for field in data:
 				if data[field] is Array:
