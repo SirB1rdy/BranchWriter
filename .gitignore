@@ -30,5 +30,9 @@ export_presets.cfg
 # BranchWriter: your own saves and speaker lists (not shared)
 saves/
 speakers.json
+
+# Local developer tool for comparing Tidy layouts (kept out of the repo)
+scripts/tidy_check.gd
+scripts/tidy_check.gd.uid
 __pycache__/
 build/

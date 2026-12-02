@@ -226,12 +226,14 @@ enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIN
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
 enum NodeItem { ADD, DELETE }
 enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK }
+# Developer tool, not part of the repo: only offered when this file exists locally.
+const TIDY_CHECK_SCRIPT := "res://scripts/tidy_check.gd"
 enum HelpItem { CONTROLS, README, WELCOME, ABOUT }
 
 var edit_menu: PopupMenu
 var tidy_style_menu: PopupMenu   # View > Tidy style
 const TIDY_STYLES := ["compact", "spacious"]  # item order in that menu
-var _tidy_check  # Tools > Tidy check (debug), kept until it is done
+var _tidy_check  # Tools > Tidy check (local developer tool), kept until it is done
 var view_menu: PopupMenu
 var type_menu: PopupMenu  # Node > Set type of selected
 
@@ -306,7 +308,7 @@ func _build_menu_bar(bar: Control) -> void:
 	var tools_menu := _add_menu(menubar, "Tools")
 	tools_menu.add_item("Show problems", ToolsItem.PROBLEMS)
 	tools_menu.add_item("Check and play a dialogue...", ToolsItem.CHECKER)
-	if OS.is_debug_build():  # developer check, not in release exports
+	if OS.is_debug_build() and FileAccess.file_exists(TIDY_CHECK_SCRIPT):  # local developer tool only
 		tools_menu.add_separator()
 		tools_menu.add_item("Tidy check: old vs new (debug)", ToolsItem.TIDY_CHECK)
 	tools_menu.id_pressed.connect(_on_tools_menu)
@@ -419,7 +421,7 @@ func _on_tools_menu(id: int) -> void:
 		ToolsItem.CHECKER: _start_checker()
 		ToolsItem.PROBLEMS: _start_problems()
 		ToolsItem.TIDY_CHECK:
-			_tidy_check = preload("res://scripts/tidy_check.gd").new()  # kept so it lives until done
+			_tidy_check = load(TIDY_CHECK_SCRIPT).new()  # kept so it lives until done
 			_tidy_check.run(self)
 
 
@@ -1234,7 +1236,7 @@ func _auto_layout() -> void:
 
 ## Where Tidy would put each node (node -> position); the nodes themselves don't move.
 ## style: "compact" or "spacious" (View > Tidy style when empty), or "old" for the
-## old layout (for comparing, see scripts/tidy_check.gd).
+## old layout (for comparing old and new).
 func tidy_positions(nodes: Array, style := "") -> Dictionary:
 	if style == "":
 		style = get_setting("tidy_style", "spacious")
