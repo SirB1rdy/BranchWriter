@@ -57,6 +57,26 @@ func _ready() -> void:
 
 
 # ============================================================================
+# Settings that are remembered between runs (user://settings.cfg)
+# ============================================================================
+
+const SETTINGS_PATH := "user://settings.cfg"
+
+
+func get_setting(key: String, default_value: Variant) -> Variant:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)  # missing on the first launch; that's fine
+	return cfg.get_value("app", key, default_value)
+
+
+func set_setting(key: String, value: Variant) -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(SETTINGS_PATH)
+	cfg.set_value("app", key, value)
+	cfg.save(SETTINGS_PATH)
+
+
+# ============================================================================
 # The window: toolbar, canvas and dialogs
 # ============================================================================
 
@@ -123,7 +143,10 @@ func _build_ui() -> void:
 	minimap.offset_right = -16
 	minimap.offset_bottom = -16
 	canvas.add_child(minimap)
+	_build_find_bar(canvas)
+	_build_problems_panel(canvas)
 	_hide_scrollbars()
+	_setup_wire_highlight()
 
 	menu = PopupMenu.new()
 	# The shortcut keys are shown as text only; _input() does the real work.
@@ -199,13 +222,16 @@ func _set_status(text: String) -> void:
 
 # Item ids of the menu bar menus
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, QUIT }
-enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE }
+enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
 enum NodeItem { ADD, DELETE }
-enum ToolsItem { CHECKER }
+enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK }
 enum HelpItem { CONTROLS, README, WELCOME, ABOUT }
 
 var edit_menu: PopupMenu
+var tidy_style_menu: PopupMenu   # View > Tidy style
+const TIDY_STYLES := ["compact", "spacious"]  # item order in that menu
+var _tidy_check  # Tools > Tidy check (debug), kept until it is done
 var view_menu: PopupMenu
 var type_menu: PopupMenu  # Node > Set type of selected
 
@@ -238,6 +264,8 @@ func _build_menu_bar(bar: Control) -> void:
 	_menu_item(edit_menu, "Paste", EditItem.PASTE, KEY_V, true, false)
 	_menu_item(edit_menu, "Duplicate", EditItem.DUPLICATE, KEY_D, true, false)
 	edit_menu.add_separator()
+	_menu_item(edit_menu, "Find...", EditItem.FIND, KEY_F, true, false)
+	edit_menu.add_separator()
 	_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, KEY_A, true, false)
 	_menu_item(edit_menu, "Delete selected", EditItem.DELETE, KEY_DELETE, false, false)
 	edit_menu.id_pressed.connect(_on_edit_menu)
@@ -252,6 +280,12 @@ func _build_menu_bar(bar: Control) -> void:
 	view_menu.add_check_item("Show grid", ViewItem.GRID)
 	view_menu.add_check_item("Snap to grid", ViewItem.SNAP)
 	view_menu.add_check_item("Show minimap", ViewItem.MINIMAP)
+	view_menu.add_separator()
+	tidy_style_menu = PopupMenu.new()
+	tidy_style_menu.add_radio_check_item("Compact: close together", 0)
+	tidy_style_menu.add_radio_check_item("Spacious: more room, easier to read", 1)
+	tidy_style_menu.id_pressed.connect(_on_tidy_style_menu)
+	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu)
 	view_menu.id_pressed.connect(_on_view_menu)
 	view_menu.about_to_popup.connect(_sync_view_checks)
 
@@ -270,8 +304,12 @@ func _build_menu_bar(bar: Control) -> void:
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
 	var tools_menu := _add_menu(menubar, "Tools")
+	tools_menu.add_item("Show problems", ToolsItem.PROBLEMS)
 	tools_menu.add_item("Check and play a dialogue...", ToolsItem.CHECKER)
-	tools_menu.id_pressed.connect(func(_id: int): _start_checker())
+	if OS.is_debug_build():  # developer check, not in release exports
+		tools_menu.add_separator()
+		tools_menu.add_item("Tidy check: old vs new (debug)", ToolsItem.TIDY_CHECK)
+	tools_menu.id_pressed.connect(_on_tools_menu)
 
 	var help_menu := _add_menu(menubar, "Help")
 	help_menu.add_item("Controls...", HelpItem.CONTROLS)
@@ -323,6 +361,7 @@ func _on_edit_menu(id: int) -> void:
 		EditItem.COPY: _copy_nodes(_selected_nodes())
 		EditItem.PASTE: _paste()
 		EditItem.DUPLICATE: _duplicate(_selected_nodes())
+		EditItem.FIND: _open_find()
 		EditItem.SELECT_ALL: _select_all(true)
 		EditItem.DELETE: _delete_selected()
 
@@ -340,8 +379,17 @@ func _on_view_menu(id: int) -> void:
 	_sync_view_checks()
 
 
+func _on_tidy_style_menu(id: int) -> void:
+	var style: String = TIDY_STYLES[id]
+	set_setting("tidy_style", style)
+	_sync_view_checks()
+	_set_status("Tidy style: %s (press Ctrl+T to tidy)" % style)
+
+
 ## Tick the View menu's check items to match the canvas.
 func _sync_view_checks() -> void:
+	for i in TIDY_STYLES.size():
+		tidy_style_menu.set_item_checked(i, TIDY_STYLES[i] == get_setting("tidy_style", "spacious"))
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.GRID), graph.show_grid)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.SNAP), graph.snapping_enabled)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), minimap.visible)
@@ -364,6 +412,15 @@ func _on_type_menu(id: int) -> void:
 		_apply_type(node, type_name)
 	_commit()
 	_set_status("%d node(s) are now %s" % [nodes.size(), type_name if type_name != "" else "Auto"])
+
+
+func _on_tools_menu(id: int) -> void:
+	match id:
+		ToolsItem.CHECKER: _start_checker()
+		ToolsItem.PROBLEMS: _start_problems()
+		ToolsItem.TIDY_CHECK:
+			_tidy_check = preload("res://scripts/tidy_check.gd").new()  # kept so it lives until done
+			_tidy_check.run(self)
 
 
 func _on_help_menu(id: int) -> void:
@@ -390,6 +447,8 @@ func _input(event: InputEvent) -> void:
 		_handle_shortcut(event)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
 		_handle_right_click(event)
+	elif event is InputEventMouse:
+		_catch_wire_click(event)  # see "Following wires"
 
 
 func _handle_shortcut(k: InputEventKey) -> void:
@@ -435,6 +494,8 @@ func _handle_shortcut(k: InputEventKey) -> void:
 			_paste(_mouse_canvas_pos())  # at the mouse
 		else:
 			_paste()                     # next to where they were copied from
+	elif key == KEY_F:                        # works while typing too
+		_open_find()
 	elif key == KEY_D and not typing:
 		_duplicate(_selected_nodes())
 	else:
@@ -450,6 +511,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	if k.keycode == KEY_DELETE:
 		_delete_selected()
+		get_viewport().set_input_as_handled()
+		return
+	if k.keycode == KEY_F:
+		_focus_selection()
 		get_viewport().set_input_as_handled()
 		return
 	if k.keycode == KEY_SPACE or k.keycode == KEY_N:
@@ -524,11 +589,22 @@ func _handle_right_click(mb: InputEventMouseButton) -> void:
 
 ## Clicking empty canvas takes the keyboard focus away from text fields,
 ## so Space/N make a node again instead of typing.
+## Clicking empty canvas takes the keyboard focus away from text fields; hovering
+## and clicking wires is handled under "Following wires".
 func _on_graph_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
+	if event is InputEventMouseMotion:
+		# nodes are drawn over the wires, so a wire behind a node can't be hovered
+		_hover_wire_at(event.position if _node_under_mouse() == null else Vector2(-INF, -INF))
+	elif event is InputEventMouseButton and event.pressed:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused:
 			focused.release_focus()
+		_pinned_wire = {}  # any click ends the highlight of a followed wire
+		if event.button_index == MOUSE_BUTTON_LEFT and not _hover_wire.is_empty() and _node_under_mouse() == null:
+			graph.accept_event()  # a click on a wire follows it instead of starting a box select
+			_follow_wire(_hover_wire)
+		else:
+			_refresh_lit_wires.call_deferred()
 
 
 func _mouse_over_graph() -> bool:
@@ -669,6 +745,8 @@ func _process(_delta: float) -> void:
 	var c := _grid_minor_base
 	c.a *= t
 	graph.add_theme_color_override("grid_minor", c)
+	# Wires are drawn equally thick at every zoom; make them thinner when zoomed out.
+	graph.connection_lines_thickness = clampf(WIRE_THICKNESS * graph.zoom, 1.5, WIRE_THICKNESS)
 	Log.d("grid", "Zoom %.2f -> small grid opacity %.0f%%" % [graph.zoom, t * 100])
 
 
@@ -844,21 +922,333 @@ func _on_output_removed(port: int, node: GraphNode) -> void:
 
 
 # ============================================================================
+# Following wires: light up on hover and for selected nodes, click to jump, F to focus
+# ============================================================================
+
+const WIRE_THICKNESS := 4.0              # at 100% zoom; thinner when zoomed out
+const WIRE_LIT := Color(1.0, 0.72, 0.2)  # colour of a lit-up wire
+const WIRE_HOVER_DISTANCE := 10.0        # how close (in pixels) the mouse must be to a wire
+const MAX_LIT_SELECTED := 8              # light up the wires of at most this many selected nodes
+const READABLE_ZOOM := 0.8               # Find and Problems zoom in to at least this
+
+var _hover_wire := {}    # the connection under the mouse ({} = none)
+var _pinned_wire := {}   # the wire you just followed: stays lit (alone) until the next click
+var _pinned_node: Node   # the node that wire took you to
+var _lit_wires := []     # connections that are lit up now
+
+
+func _setup_wire_highlight() -> void:
+	# GraphEdit mixes a wire's colour towards "activity" by its activity amount (0..1).
+	graph.add_theme_color_override("activity", WIRE_LIT)
+	graph.node_selected.connect(func(n: Node):
+		if n != _pinned_node:
+			_pinned_wire = {}  # you selected another node yourself: show its wires again
+		_refresh_lit_wires.call_deferred())
+	graph.node_deselected.connect(func(_n: Node): _refresh_lit_wires.call_deferred())
+
+
+## Light up the wire under the mouse, and say in the status bar where it goes.
+func _hover_wire_at(local_pos: Vector2) -> void:
+	var c := {} if not local_pos.is_finite() else graph.get_closest_connection_at_point(local_pos, WIRE_HOVER_DISTANCE)
+	if _same_wire(c, _hover_wire):
+		return
+	_hover_wire = c
+	graph.mouse_default_cursor_shape = Control.CURSOR_ARROW if c.is_empty() else Control.CURSOR_POINTING_HAND
+	if c.is_empty():
+		_set_status("")
+	else:
+		var a = graph.get_node_or_null(NodePath(str(c["from_node"])))
+		var b = graph.get_node_or_null(NodePath(str(c["to_node"])))
+		if a and b:
+			var label: String = a.get_output_label(c["from_port"])
+			_set_status("%s (%s) -> %s   click to jump to the other end" % [a.get_id(),
+					("\"%s\"" % label) if label != "" else "option %d" % (c["from_port"] + 1), b.get_id()])
+	_refresh_lit_wires()
+
+
+func _same_wire(a: Dictionary, b: Dictionary) -> bool:
+	if a.is_empty() or b.is_empty():
+		return a.is_empty() and b.is_empty()
+	return a["from_node"] == b["from_node"] and a["from_port"] == b["from_port"] \
+			and a["to_node"] == b["to_node"] and a["to_port"] == b["to_port"]
+
+
+## Lit up: the wire under the mouse, and every wire of the selected nodes
+## (or, right after following a wire, only that wire).
+func _refresh_lit_wires() -> void:
+	for c in _lit_wires:
+		graph.set_connection_activity(c["from_node"], c["from_port"], c["to_node"], c["to_port"], 0.0)
+	_lit_wires = []
+	var selected := _selected_nodes()
+	if not _pinned_wire.is_empty():
+		_lit_wires.append(_pinned_wire)
+	elif selected.size() <= MAX_LIT_SELECTED:
+		var names := {}
+		for n in selected:
+			names[n.name] = true
+		for c in graph.get_connection_list():
+			if names.has(c["from_node"]) or names.has(c["to_node"]):
+				_lit_wires.append(c)
+	if not _hover_wire.is_empty():
+		_lit_wires.append(_hover_wire)
+	for c in _lit_wires:
+		graph.set_connection_activity(c["from_node"], c["from_port"], c["to_node"], c["to_port"], 1.0)
+
+
+## A left click on a wire (not on a node) follows it. This is caught before Godot sees the
+## press: near a wire's dot Godot would otherwise pick the wire up and disconnect it.
+## If the mouse moves while held, it was a drag after all: the press is handed back to
+## Godot, so dragging a wire off its dot still works.
+const DRAG_DISTANCE := 6.0
+var _wire_press: InputEventMouseButton  # a press on a wire, waiting to see if it's a click
+var _wire_press_wire := {}
+var _replaying_press := false
+
+
+func _catch_wire_click(event: InputEventMouse) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if _replaying_press:
+			_replaying_press = false  # the press handed back to Godot: let it through
+			return
+		if event.pressed:
+			if not _mouse_over_graph() or _node_under_mouse() != null:
+				return
+			var c := graph.get_closest_connection_at_point(graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
+			if c.is_empty():
+				return
+			_wire_press = event.duplicate()
+			_wire_press_wire = c
+			get_viewport().set_input_as_handled()
+		elif _wire_press != null:
+			var c := _wire_press_wire
+			_wire_press = null
+			get_viewport().set_input_as_handled()
+			_pinned_wire = {}
+			_follow_wire(c)
+	elif event is InputEventMouseMotion and _wire_press != null:
+		if event.position.distance_to(_wire_press.position) > DRAG_DISTANCE:
+			var press := _wire_press
+			_wire_press = null
+			_replaying_press = true
+			Input.parse_input_event(press)  # comes back through _input once, then on to Godot
+
+
+## Click on a wire: glide to the other end and select that node.
+func _follow_wire(c: Dictionary) -> void:
+	var a = graph.get_node_or_null(NodePath(str(c["from_node"])))
+	var b = graph.get_node_or_null(NodePath(str(c["to_node"])))
+	if a == null or b == null:
+		return
+	var from_pos: Vector2 = a.position_offset + a.get_output_port_position(c["from_port"])
+	var to_pos: Vector2 = b.position_offset + b.get_input_port_position(c["to_port"])
+	# From a selected node (where you are), go to the other end. Otherwise go to the
+	# end that is furthest from where you clicked.
+	var target
+	if a.selected != b.selected:
+		target = b if a.selected else a
+	else:
+		var mouse := _mouse_canvas_pos()
+		target = b if mouse.distance_to(to_pos) >= mouse.distance_to(from_pos) else a
+	_pinned_wire = c  # keep only this wire lit, not all the wires of the node we land on
+	_pinned_node = target
+	_jump_to_node(target)
+	_set_status("Jumped to %s" % target.get_id())
+
+
+## Select one node and glide the camera to it (used by wires, Find and Problems).
+## zoom_in: also zoom in far enough to read the node, if the view is zoomed out.
+func _jump_to_node(node, zoom_in := false) -> void:
+	_select_all(false)
+	node.selected = true
+	if zoom_in and graph.zoom < READABLE_ZOOM:
+		graph.zoom = READABLE_ZOOM
+	_glide_to(node.position_offset + node.size / 2.0)
+
+
+## F: zoom to the selected nodes, or to the whole chart when nothing is selected.
+func _focus_selection() -> void:
+	var nodes := _selected_nodes()
+	if nodes.is_empty():
+		nodes = _dialogue_nodes()
+	if nodes.is_empty():
+		return
+	var r := Rect2(nodes[0].position_offset, nodes[0].size)
+	for n in nodes:
+		r = r.merge(Rect2(n.position_offset, n.size))
+	r = r.grow(80)
+	graph.zoom = clampf(minf(graph.size.x / r.size.x, graph.size.y / r.size.y), graph.zoom_min, 1.0)
+	_glide_to(r.get_center())
+	_set_status("Focused on %d node(s)" % nodes.size())
+
+
+## Move the camera smoothly so a canvas point ends up in the middle of the screen.
+func _glide_to(canvas_point: Vector2) -> void:
+	var target := canvas_point * graph.zoom - graph.size / 2.0
+	create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) \
+			.tween_property(graph, "scroll_offset", target, 0.35)
+
+
+# ============================================================================
+# Find (Ctrl+F): nodes by id or by any text in them
+# ============================================================================
+
+var find_bar: PanelContainer
+var find_edit: LineEdit
+var find_count: Label
+var _find_matches := []
+var _find_index := -1
+
+
+func _build_find_bar(canvas: Control) -> void:
+	find_bar = PanelContainer.new()
+	find_bar.visible = false
+	find_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	find_bar.offset_left = -470
+	find_bar.offset_right = -12
+	find_bar.offset_top = 12
+	var row := HBoxContainer.new()
+	find_bar.add_child(row)
+	find_edit = LineEdit.new()
+	find_edit.placeholder_text = "Find a node by id, speaker, text or option..."
+	find_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if "keep_editing_on_text_submit" in find_edit:
+		find_edit.set("keep_editing_on_text_submit", true)  # Enter goes to the next match, keep typing
+	find_edit.text_changed.connect(func(_t: String): _find_update())
+	find_edit.text_submitted.connect(func(_t: String): _find_step(1))
+	find_edit.gui_input.connect(_on_find_key)
+	row.add_child(find_edit)
+	find_count = Label.new()
+	find_count.custom_minimum_size = Vector2(70, 0)
+	find_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	row.add_child(find_count)
+	for b in [["▲", "Previous (Shift+Enter)", -1], ["▼", "Next (Enter)", 1]]:
+		var btn := Button.new()
+		btn.text = b[0]
+		btn.tooltip_text = b[1]
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(_find_step.bind(b[2]))
+		row.add_child(btn)
+	var close := Button.new()
+	close.text = "x"
+	close.tooltip_text = "Close (Esc)"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(_close_find)
+	row.add_child(close)
+	canvas.add_child(find_bar)
+
+
+func _open_find() -> void:
+	find_bar.visible = true
+	find_edit.grab_focus()
+	find_edit.select_all()
+	_find_update()
+
+
+func _close_find() -> void:
+	find_bar.visible = false
+	find_edit.release_focus()
+
+
+func _on_find_key(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed:
+		return
+	if k.keycode == KEY_ESCAPE:
+		_close_find()
+	elif (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER) and k.shift_pressed:
+		_find_step(-1)
+	elif k.keycode == KEY_DOWN:
+		_find_step(1)
+	elif k.keycode == KEY_UP:
+		_find_step(-1)
+	else:
+		return
+	find_edit.accept_event()
+
+
+## New search text: list the matching nodes (left to right) and jump to the first.
+func _find_update() -> void:
+	var text := find_edit.text.strip_edges().to_lower()
+	_find_matches = []
+	if text != "":
+		var names := Schema.field_names(fields)
+		for n in _dialogue_nodes():
+			if _node_text(n, names).contains(text):
+				_find_matches.append(n)
+		_find_matches.sort_custom(func(a, b):
+			return a.position_offset.x < b.position_offset.x \
+					or (a.position_offset.x == b.position_offset.x and a.position_offset.y < b.position_offset.y))
+	_find_index = 0 if not _find_matches.is_empty() else -1
+	_find_show()
+
+
+## Everything searchable in a node, in lower case: id, fields, option texts and conditions.
+func _node_text(n, names: Array) -> String:
+	var parts := PackedStringArray([n.get_id()])
+	for f in names:
+		parts.append(n.get_field(f))
+	for port in n.output_count():
+		parts.append(n.get_output_label(port))
+		parts.append(n.get_output_condition(port))
+	return "\n".join(parts).to_lower()
+
+
+func _find_step(direction: int) -> void:
+	if _find_matches.is_empty():
+		return
+	_find_index = posmod(_find_index + direction, _find_matches.size())
+	_find_show()
+
+
+func _find_show() -> void:
+	if find_edit.text.strip_edges() == "":
+		find_count.text = ""
+	elif _find_matches.is_empty():
+		find_count.text = "none"
+	else:
+		find_count.text = "%d of %d" % [_find_index + 1, _find_matches.size()]
+		var node = _find_matches[_find_index]
+		if is_instance_valid(node):
+			_jump_to_node(node, true)
+
+
+# ============================================================================
 # Tidy layout (Ctrl+T)
 # ============================================================================
 
 func _auto_layout() -> void:
-	Log.d("layout", "Tidy layout requested (%d nodes, %d wires)" % [_dialogue_nodes().size(), graph.get_connection_list().size()])
 	var nodes := _dialogue_nodes()
+	Log.d("layout", "Tidy layout requested (%d nodes, %d wires)" % [nodes.size(), graph.get_connection_list().size()])
 	if nodes.is_empty():
 		return
+	var targets := tidy_positions(nodes)
+	# Slide the nodes to their new spots so you can see what moved.
+	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for n in nodes:
+		tween.tween_property(n, "position_offset", targets[n], 0.3)
+	await tween.finished
+	_set_status("Tidied %d nodes (%s; View > Tidy style to change)" % [nodes.size(), get_setting("tidy_style", "spacious")])
+	Log.d("layout", "Tidy finished (%d crossings between columns)" % AutoLayout.last_crossings())
+	_commit()
+
+
+## Where Tidy would put each node (node -> position); the nodes themselves don't move.
+## style: "compact" or "spacious" (View > Tidy style when empty), or "old" for the
+## old layout (for comparing, see scripts/tidy_check.gd).
+func tidy_positions(nodes: Array, style := "") -> Dictionary:
+	if style == "":
+		style = get_setting("tidy_style", "spacious")
+	var legacy := style == "old"
 	var edges := []
 	for c in graph.get_connection_list():
-		edges.append([c["from_node"], c["to_node"]])
+		edges.append([c["from_node"], c["to_node"], c["from_port"]])
 	var old_positions := {}
 	for n in nodes:
 		old_positions[n] = n.position_offset
-	AutoLayout.arrange(nodes, edges)
+	if legacy:
+		AutoLayout.arrange_legacy(nodes, edges)
+	else:
+		AutoLayout.arrange(nodes, edges, style)
 
 	# Keep the tidied chart where the nodes already were (same top-left corner),
 	# so the camera (scroll and zoom) doesn't have to move.
@@ -867,18 +1257,21 @@ func _auto_layout() -> void:
 	for n in nodes:
 		old_min = Vector2(minf(old_min.x, old_positions[n].x), minf(old_min.y, old_positions[n].y))
 		new_min = Vector2(minf(new_min.x, n.position_offset.x), minf(new_min.y, n.position_offset.y))
-	var shift := old_min - new_min
-
-	# Slide the nodes to their new spots so you can see what moved.
-	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	var grid := float(graph.snapping_distance)
+	var shift := (old_min - new_min).snapped(Vector2(grid, grid))
+	var targets := {}
 	for n in nodes:
-		var target: Vector2 = (n.position_offset + shift).snapped(Vector2(graph.snapping_distance, graph.snapping_distance))
+		var p: Vector2 = n.position_offset + shift
+		if legacy or AutoLayout.USE_LEGACY:
+			p = p.snapped(Vector2(grid, grid))
+		else:
+			# only the columns snap to the grid: snapping heights would bend the straight wires
+			p = Vector2(snappedf(p.x, grid), roundf(p.y))
+		if p.distance_to(old_positions[n]) <= 2.0:
+			p = old_positions[n]  # already there (give or take rounding): don't nudge it
+		targets[n] = p
 		n.position_offset = old_positions[n]
-		tween.tween_property(n, "position_offset", target, 0.3)
-	await tween.finished
-	_set_status("Tidied %d nodes" % nodes.size())
-	Log.d("layout", "Tidy finished")
-	_commit()
+	return targets
 
 
 # ============================================================================
@@ -1383,12 +1776,15 @@ const CONTROLS := [
 	["Pan", "Middle-mouse drag, or scroll"],
 	["Zoom", "Ctrl+scroll, Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
 	["Tidy layout", "Ctrl+T or the Tidy button"],
+	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
+	["List the problems", "Tools > Show problems; click one (or use the arrow keys) to jump to its node"],
 	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
 	["Nodes", ""],
 	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
 	["Select", "Click a node; Ctrl+click to add"],
 	["Box select", "Left-drag on empty canvas"],
 	["Select all", "Ctrl+A"],
+	["Find a node", "Ctrl+F: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
 	["Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"],
 	["Duplicate", "Ctrl+D"],
 	["Delete selected", "Delete"],
@@ -1396,6 +1792,9 @@ const CONTROLS := [
 	["Wires", ""],
 	["Connect", "Drag from an output dot to an input dot"],
 	["Disconnect", "Drag a wire off its input dot"],
+	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
+	["Tidy style", "View > Tidy style: compact, or spacious and easier to read"],
+	["See a node's wires", "Select the node: its wires light up"],
 	["Files and undo", ""],
 	["New / Open", "Ctrl+N / Ctrl+O"],
 	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
@@ -1512,10 +1911,104 @@ func _run_checker(csv_path: String) -> void:
 
 
 # ============================================================================
+# Problems list: the Python checker's problems, click one to jump to its node
+# ============================================================================
+
+var problems_panel: PanelContainer
+var problems_title: Label
+var problems_list: ItemList
+
+
+func _build_problems_panel(canvas: Control) -> void:
+	problems_panel = PanelContainer.new()
+	problems_panel.visible = false
+	problems_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	problems_panel.offset_left = -470
+	problems_panel.offset_right = -12
+	problems_panel.offset_top = 60  # under the Find bar
+	var box := VBoxContainer.new()
+	problems_panel.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	problems_title = Label.new()
+	problems_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(problems_title)
+	var again := Button.new()
+	again.text = "Check again"
+	again.tooltip_text = "Save and check the dialogue again"
+	again.focus_mode = Control.FOCUS_NONE
+	again.pressed.connect(_start_problems)
+	head.add_child(again)
+	var close := Button.new()
+	close.text = "x"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(func(): problems_panel.visible = false)
+	head.add_child(close)
+	problems_list = ItemList.new()
+	problems_list.custom_minimum_size = Vector2(0, 260)
+	problems_list.item_selected.connect(_on_problem_selected)
+	box.add_child(problems_list)
+	canvas.add_child(problems_panel)
+
+
+## Tools > Show problems: the checker reads the saved file, so save first.
+func _start_problems() -> void:
+	_confirm_unsaved(func():
+		if _current_file == "":
+			_set_status("Save the dialogue first, then show its problems")
+		else:
+			_show_problems.call_deferred())
+
+
+func _show_problems() -> void:
+	var script_path := _app_dir().path_join(CHECKER_SCRIPT)
+	if not FileAccess.file_exists(script_path):
+		_set_status("Can't find %s next to BranchWriter" % CHECKER_SCRIPT)
+		return
+	var output := []
+	var code := -1
+	for python in ["py", "python", "python3"]:  # whichever is installed
+		output = []
+		code = OS.execute(python, [script_path, _current_file, "--json"], output)
+		if code == 0:
+			break
+	var data = JSON.parse_string(output[0] if code == 0 and not output.is_empty() else "")
+	if not data is Dictionary:
+		_set_status("Couldn't run the checker: Python 3 is needed (python.org)")
+		Log.warn("problems", "Checker failed (exit code %d): %s" % [code, output])
+		return
+	problems_list.clear()
+	for p in data.get("problems", []):
+		var node_id := str(p.get("node", ""))
+		var text := ("%s: %s" % [node_id, p.get("message", "")]) if node_id != "" else str(p.get("message", ""))
+		var i := problems_list.add_item(text)
+		problems_list.set_item_metadata(i, node_id)
+		problems_list.set_item_tooltip(i, text)
+	var count := problems_list.item_count
+	problems_title.text = "Problems in %s: %d" % [_current_file.get_file(), count]
+	if count == 0:
+		problems_list.add_item("No problems found")
+		problems_list.set_item_disabled(0, true)
+	problems_panel.visible = true
+	if count > 0:
+		problems_list.grab_focus()  # the arrow keys walk through the list
+	_set_status("%d problem(s) found" % count)
+
+
+func _on_problem_selected(index: int) -> void:
+	var node_id := str(problems_list.get_item_metadata(index))
+	for n in _dialogue_nodes():
+		if n.get_id() == node_id:
+			_jump_to_node(n, true)
+			return
+	if node_id != "":
+		_set_status("There is no node '%s' (any more)" % node_id)
+
+
+# ============================================================================
 # Welcome on the first launch
 # ============================================================================
 
-const SETTINGS_PATH := "user://settings.cfg"  # remembers that the welcome was shown
 const EXAMPLE_FILE := "examples/showcase.csv"
 var welcome_dialog: ConfirmationDialog
 
@@ -1539,12 +2032,9 @@ Open the example to see all of this in one dialogue?"""
 
 ## On the very first launch: show the welcome. Afterwards only via Help > Welcome.
 func _show_welcome_once() -> void:
-	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS_PATH)  # missing on the first launch; that's fine
-	if cfg.get_value("app", "welcome_shown", false):
+	if get_setting("welcome_shown", false):
 		return
-	cfg.set_value("app", "welcome_shown", true)
-	cfg.save(SETTINGS_PATH)
+	set_setting("welcome_shown", true)
 	Log.d("start", "First launch: showing the welcome")
 	_show_welcome()
 
