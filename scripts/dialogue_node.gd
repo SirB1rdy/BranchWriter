@@ -45,6 +45,7 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	resizable = true
 	resize_request.connect(func(new_size: Vector2): size = new_size)
 	custom_minimum_size = Vector2(380, 0)
+	_make_opaque()
 	_fallback_color = color_hex
 	_color_rules = color_rules
 
@@ -394,6 +395,22 @@ func _refresh_slots() -> void:
 		set_slot(row.get_index(), false, 0, PORT_COLOR, not hide_outputs, 0, PORT_COLOR)
 		# the remove button is greyed out when this is the only exit
 		(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
+
+
+## Godot's default node background is see-through, so wires behind a node show through
+## its text. Use the same style with a fully opaque background instead.
+func _make_opaque() -> void:
+	for style_name in ["panel", "panel_selected"]:
+		var sb := get_theme_stylebox(style_name)
+		var solid: StyleBoxFlat
+		if sb is StyleBoxFlat:
+			solid = sb.duplicate()
+		else:
+			solid = StyleBoxFlat.new()
+			solid.bg_color = Color(0.12, 0.12, 0.13)
+			solid.set_content_margin_all(12)
+		solid.bg_color.a = 1.0
+		add_theme_stylebox_override(style_name, solid)
 
 
 ## The node's current colour (used by the minimap).
