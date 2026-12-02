@@ -6,6 +6,7 @@ Dialogue demo: check a dialogue CSV made with the editor, then play through it.
     python tools/dialogue_demo.py examples/showcase.csv --check          (only the report)
     python tools/dialogue_demo.py examples/showcase.csv --set gold=7 has_key=true
     python tools/dialogue_demo.py examples/showcase.csv --start guard_talk
+    python tools/dialogue_demo.py examples/showcase.csv --json           (problems as JSON, for BranchWriter)
 
 While playing:  a number = pick that option,  Enter = continue,
                 v = show variables,  s name=value = set a variable,
@@ -14,6 +15,7 @@ While playing:  a number = pick that option,  Enter = continue,
 import argparse
 import ast
 import csv
+import json
 import os
 import re
 import sys
@@ -173,28 +175,29 @@ def find_start(nodes, order):
     return order[0] if order else None
 
 
-def report(path, nodes, order, duplicates, records):
+def find_problems(nodes, order, duplicates, records):
+    """Every problem as (node id, message), plus the start node and the variables used."""
     problems = []
     variables = set()
     for d in sorted(set(duplicates)):
-        problems.append(f"id '{d}' is used more than once")
+        problems.append((d, f"id '{d}' is used more than once"))
     for i, n in records:  # every row, so duplicates are checked too
         if not i:
-            problems.append("a node has an empty id")
+            problems.append(("", "a node has an empty id"))
         for k, o in enumerate(n["options"]):
             if o["next"] and o["next"] not in nodes:
-                problems.append(f"{i}: option {k + 1} points to '{o['next']}', which doesn't exist")
+                problems.append((i, f"option {k + 1} points to '{o['next']}', which doesn't exist"))
             elif o["next"] and nodes[o["next"]]["type"] == "Start":
-                problems.append(f"{i}: option {k + 1} leads into Start node '{o['next']}' (Start nodes have no input)")
+                problems.append((i, f"option {k + 1} leads into Start node '{o['next']}' (Start nodes have no input)"))
             if o["condition"]:
                 try:
                     variables |= parse_condition(o["condition"])[1]
                 except ValueError as e:
-                    problems.append(f"{i}: option {k + 1} condition '{o['condition']}': {e}")
+                    problems.append((i, f"option {k + 1} condition '{o['condition']}': {e}"))
         if n["type"] != "End" and not any(o["next"] for o in n["options"]):
-            problems.append(f"{i}: dead end (not an End node, but nothing comes after it)")
+            problems.append((i, "dead end (not an End node, but nothing comes after it)"))
         if n["type"] == "End" and n["options"]:
-            problems.append(f"{i}: End node still has options")
+            problems.append((i, "End node still has options"))
 
     start = find_start(nodes, order)
     seen, queue = ({start}, deque([start])) if start is not None else (set(), deque())
@@ -205,8 +208,12 @@ def report(path, nodes, order, duplicates, records):
                 queue.append(o["next"])
     for i in order:
         if i not in seen:
-            problems.append(f"{i}: can't be reached from '{start}'")
+            problems.append((i, f"can't be reached from '{start}'"))
+    return problems, start, variables
 
+
+def report(path, nodes, order, duplicates, records):
+    problems, start, variables = find_problems(nodes, order, duplicates, records)
     types = Counter(n["type"] or "Auto" for _, n in records)
     speakers = Counter(n.get("speaker", "") for _, n in records if n.get("speaker"))
     print(bold(f"\n{os.path.basename(path)}") + dim(f"  ({len(records)} nodes, start: {start})"))
@@ -215,8 +222,8 @@ def report(path, nodes, order, duplicates, records):
     print("  variables: " + (", ".join(sorted(variables)) or "-"))
     if problems:
         print(red(f"  {len(problems)} problem(s):"))
-        for p in problems:
-            print("   - " + p)
+        for node_id, message in problems:
+            print("   - " + (f"{node_id}: {message}" if node_id else message))
     else:
         print(green("  no problems found"))
     return start, variables
@@ -341,11 +348,16 @@ def main():
     ap = argparse.ArgumentParser(description="Check and play a dialogue CSV from BranchWriter.")
     ap.add_argument("csv", help="the dialogue CSV, e.g. examples/showcase.csv")
     ap.add_argument("--check", action="store_true", help="only print the report, don't play")
+    ap.add_argument("--json", action="store_true", help="only print the problems as JSON (used by BranchWriter's Problems list)")
     ap.add_argument("--start", help="node id to start from (default: the Start node)")
     ap.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE", help="set variables, e.g. gold=7 has_key=true")
     args = ap.parse_args()
 
     nodes, order, duplicates, records = load(args.csv)
+    if args.json:
+        problems = find_problems(nodes, order, duplicates, records)[0] if order else []
+        print(json.dumps({"problems": [{"node": i, "message": m} for i, m in problems]}))
+        return 0
     if not order:
         print("The file has no nodes.")
         return 1
