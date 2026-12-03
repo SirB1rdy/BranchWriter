@@ -27,14 +27,13 @@ mono_crash.*.json
 # BranchWriter: export settings are kept locally (releases are built by hand in Godot)
 export_presets.cfg
 
-# BranchWriter: your own saves and speaker lists (not shared)
+# BranchWriter: saves and speaker lists
 saves/
 speakers.json
 
-# Local developer tool for comparing Tidy layouts (kept out of the repo)
+# Local developer tools
 scripts/tidy_check.gd
 scripts/tidy_check.gd.uid
-# ...and its check for groups
 scripts/group_check.gd
 scripts/group_check.gd.uid
 __pycache__/
