@@ -23,7 +23,9 @@ View, Node, Tools, Help); **Help > Controls** lists every mouse action and short
 
 Finding your way in a big chart: hover a wire to light it up and click it to jump to its other end;
 select a node to light up all its wires; **F** zooms to the selected nodes (or the whole chart), and
-**Ctrl+F** finds a node by id, speaker, text or option.
+**Ctrl+F** finds a node by id, speaker, text or option. A wire that goes back to an earlier node (like
+"Back" returning to a hub) is drawn around the nodes in between (through the nearest gap, or over or
+under them), so it never hides behind them; **View > Loop wires around nodes** switches back to plain curves.
 
 **Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
 Save refuses them otherwise.

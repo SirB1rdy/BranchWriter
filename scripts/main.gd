@@ -10,6 +10,7 @@ const DialogueNode = preload("res://scripts/dialogue_node.gd")
 const AutoLayout = preload("res://scripts/auto_layout.gd")
 const ValueLists = preload("res://scripts/value_lists.gd")
 const Minimap = preload("res://scripts/minimap.gd")
+const WireGraph = preload("res://scripts/wire_graph.gd")
 const Log = preload("res://scripts/debug_log.gd")
 
 
@@ -24,7 +25,7 @@ var lists  # pick-lists for combo fields (e.g. speakers)
 var node_types := {}  # from node_types.json: type name -> {color, hide}
 var schema_path := ""  # which node_types.json is used (shown in Help > About)
 
-var graph: GraphEdit
+var graph: WireGraph  # the canvas: a GraphEdit (see wire_graph.gd)
 var minimap: Control
 var status: Label
 var _current_file := ""
@@ -112,7 +113,8 @@ func _build_ui() -> void:
 	status.custom_minimum_size = Vector2(80, 0)
 	bar.add_child(status)
 
-	graph = GraphEdit.new()
+	graph = WireGraph.new()  # a GraphEdit that draws wires going back around the nodes
+	graph.loops_over = get_setting("loops_over", true)
 	graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	graph.right_disconnects = true      # drag a wire off an input to remove it
 	# Godot's built-in "Arrange nodes" button uses a different (vertical) layout and
@@ -224,7 +226,7 @@ func _set_status(text: String) -> void:
 # Item ids of the menu bar menus
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND }
-enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
+enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS }
 enum NodeItem { ADD, DELETE, GROUP, UNGROUP }
 enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK, GROUP_CHECK }
 # Developer tool, not part of the repo: only offered when this file exists locally.
@@ -287,6 +289,9 @@ func _build_menu_bar(bar: Control) -> void:
 	view_menu.add_check_item("Show grid", ViewItem.GRID)
 	view_menu.add_check_item("Snap to grid", ViewItem.SNAP)
 	view_menu.add_check_item("Show minimap", ViewItem.MINIMAP)
+	view_menu.add_check_item("Loop wires around nodes", ViewItem.LOOPS)
+	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.LOOPS),
+		"Draw wires that go back (e.g. to a hub) around the nodes in between, instead of straight through them.")
 	view_menu.add_separator()
 	tidy_style_menu = PopupMenu.new()
 	tidy_style_menu.add_radio_check_item("Compact: close together", 0)
@@ -389,6 +394,10 @@ func _on_view_menu(id: int) -> void:
 		ViewItem.GRID: graph.show_grid = not graph.show_grid
 		ViewItem.SNAP: graph.snapping_enabled = not graph.snapping_enabled
 		ViewItem.MINIMAP: minimap.visible = not minimap.visible
+		ViewItem.LOOPS:
+			graph.loops_over = not graph.loops_over
+			set_setting("loops_over", graph.loops_over)
+			graph.refresh_wires()
 	_sync_view_checks()
 
 
@@ -406,6 +415,7 @@ func _sync_view_checks() -> void:
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.GRID), graph.show_grid)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.SNAP), graph.snapping_enabled)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), minimap.visible)
+	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOOPS), graph.loops_over)
 
 
 func _on_node_bar_menu(id: int) -> void:
@@ -1898,11 +1908,13 @@ func _restore(snap: Dictionary) -> void:
 	_apply_groups_data(snap.get("groups", {}))
 	_next_id = snap["next_id"]
 	_next_internal = snap["next_internal"]
+	graph.refresh_wires.call_deferred()
 
 
 ## Record the current state as an undo step (if anything changed).
 func _commit() -> void:
 	_edit_timer.stop()
+	graph.refresh_wires.call_deferred()  # a loop wire's lane depends on every node it passes over
 	var snap := _snapshot()
 	if not _history.is_empty() and snap == _history[-1]:
 		return
@@ -1917,6 +1929,7 @@ func _commit() -> void:
 
 
 func _reset_history() -> void:
+	graph.refresh_wires.call_deferred()
 	_set_dirty(false)
 	_edit_timer.stop()
 	_history = [_snapshot()]
