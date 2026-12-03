@@ -155,6 +155,8 @@ One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then
   colour in the editor, written only on the group's first row so it can't disagree with itself.
   Games can ignore both.
 - `x` and `y` are only for the editor's layout and are always the last two columns.
+- **File > Export clean CSV...** saves a copy without `group`, `group_color`, `x` and `y`, for handing to
+  the game or to other people. Opening a file without `x`/`y` tidies it automatically.
 - Inside `options`, `conditions` and `next`, a `|` that's part of the text is written as `\|` and a
   backslash as `\\` (e.g. `Left \| or right?`). The editor does this for you when saving; other backslashes are left as they are.
 

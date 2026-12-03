@@ -222,7 +222,7 @@ func _set_status(text: String) -> void:
 # ============================================================================
 
 # Item ids of the menu bar menus
-enum FileItem { NEW, OPEN, SAVE, SAVE_AS, QUIT }
+enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
 enum NodeItem { ADD, DELETE, GROUP, UNGROUP }
@@ -255,6 +255,9 @@ func _build_menu_bar(bar: Control) -> void:
 	file_menu.add_separator()
 	_menu_item(file_menu, "Save", FileItem.SAVE, KEY_S, true, false)
 	_menu_item(file_menu, "Save as...", FileItem.SAVE_AS, KEY_S, true, true)
+	file_menu.add_item("Export clean CSV...", FileItem.EXPORT_CLEAN)
+	file_menu.set_item_tooltip(file_menu.get_item_index(FileItem.EXPORT_CLEAN),
+		"Save a copy for the game: no x, y, group or group_color columns. The open file stays as it is.")
 	file_menu.add_separator()
 	_menu_item(file_menu, "Quit", FileItem.QUIT, KEY_Q, true, false)
 	file_menu.id_pressed.connect(_on_file_menu)
@@ -358,6 +361,7 @@ func _on_file_menu(id: int) -> void:
 		FileItem.OPEN: _confirm_unsaved(func(): _show_file_dialog("open"))
 		FileItem.SAVE: _on_save()
 		FileItem.SAVE_AS: _show_file_dialog("save")
+		FileItem.EXPORT_CLEAN: _show_file_dialog("export")
 		FileItem.QUIT: _confirm_unsaved(func(): get_tree().quit())
 
 
@@ -2096,6 +2100,11 @@ func _show_file_dialog(mode: String) -> void:
 		file_dialog.title = "Pick a dialogue to check and play"
 		if _current_file != "":
 			file_dialog.current_path = _current_file  # suggest the open dialogue
+	elif mode == "export":
+		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		file_dialog.title = "Export clean CSV (no positions or groups)"
+		if _current_file != "":
+			file_dialog.current_path = _current_file.get_basename() + "_clean.csv"
 	else:
 		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 		file_dialog.title = "Save dialogue CSV"
@@ -2108,6 +2117,10 @@ func _on_file_selected(path: String) -> void:
 		_load_from(path)
 	elif _dialog_mode == "check":
 		_run_checker(path)
+	elif _dialog_mode == "export":
+		if path.get_extension().to_lower() != "csv":
+			path += ".csv"
+		_save_to(path, true)
 	else:
 		if path.get_extension().to_lower() != "csv":
 			path += ".csv"
@@ -2118,8 +2131,10 @@ func _on_file_selected(path: String) -> void:
 			then.call()
 
 
-func _save_to(path: String) -> void:
-	Log.d("file", "Saving to %s" % path)
+## Write the dialogue to `path`. With `clean` it writes a copy for the game: no x, y,
+## group or group_color columns, and the open file (and its unsaved state) stays the same.
+func _save_to(path: String, clean := false) -> void:
+	Log.d("file", "%s to %s" % ["Exporting clean copy" if clean else "Saving", path])
 	var names := Schema.field_names(fields)
 	var nodes := _dialogue_nodes()
 
@@ -2138,7 +2153,11 @@ func _save_to(path: String) -> void:
 
 	var header := PackedStringArray(["id", "type"])
 	header.append_array(PackedStringArray(names))
-	header.append_array(PackedStringArray(["group", "group_color", "options", "conditions", "next", "x", "y"]))
+	if not clean:
+		header.append_array(PackedStringArray(["group", "group_color"]))
+	header.append_array(PackedStringArray(["options", "conditions", "next"]))
+	if not clean:
+		header.append_array(PackedStringArray(["x", "y"]))
 
 	# Where each exit leads, looked up once: "internal name:port" -> internal name of the target
 	var target_of := {}
@@ -2151,13 +2170,14 @@ func _save_to(path: String) -> void:
 		var row := [id_of[str(node.name)], node.get_type()]
 		for f in names:
 			row.append(node.get_field(f))
-		var group := _group_of(node)
-		row.append(group)
-		if group != "" and _frames.has(group) and not colour_written.has(group):
-			row.append(_frames[group].get_meta("color"))
-			colour_written[group] = true
-		else:
-			row.append("")
+		if not clean:
+			var group := _group_of(node)
+			row.append(group)
+			if group != "" and _frames.has(group) and not colour_written.has(group):
+				row.append(_frames[group].get_meta("color"))
+				colour_written[group] = true
+			else:
+				row.append("")
 		var options := PackedStringArray()
 		var conditions := PackedStringArray()
 		var nexts := PackedStringArray()
@@ -2168,14 +2188,18 @@ func _save_to(path: String) -> void:
 		row.append(CsvIO.join_list(options))      # a | inside a text is written as \|
 		row.append(CsvIO.join_list(conditions))
 		row.append(CsvIO.join_list(nexts))
-		var pos := _node_pos(node)  # (where it is when its group is unfolded)
-		row.append(str(roundi(pos.x)))
-		row.append(str(roundi(pos.y)))
+		if not clean:
+			var pos := _node_pos(node)  # (where it is when its group is unfolded)
+			row.append(str(roundi(pos.x)))
+			row.append(str(roundi(pos.y)))
 		rows.append(row)
 
 	var err := CsvIO.write_rows(path, header, rows)
 	if err != OK:
-		_set_status("Could not save: %s" % error_string(err))
+		_set_status("Could not %s: %s" % ["export" if clean else "save", error_string(err)])
+		return
+	if clean:
+		_set_status("Exported a clean copy (%d nodes) to %s" % [rows.size(), path.get_file()])
 		return
 	_current_file = path
 	_set_dirty(false)
@@ -2251,9 +2275,18 @@ func _load_from(path: String) -> void:
 				missing += 1
 				Log.warn("file", "Node '%s' points to unknown id '%s'" % [row.get("id", ""), target])
 
+	# A file without positions (e.g. a clean export): lay it out instead of stacking it at 0,0.
+	var placed := not rows.is_empty() and rows[0].has("x") and rows[0].has("y")
+	if not placed:
+		var targets := tidy_positions(_dialogue_nodes())
+		for item in targets:
+			item.position_offset = targets[item]
+
 	_current_file = path
 	_reset_history()
 	var msg := "Opened %s (%d nodes)" % [path.get_file(), rows.size()]
+	if not placed:
+		msg += ", no positions in the file so it was tidied"
 	if missing > 0:
 		msg += ", %d links point to ids that don't exist" % missing
 	_set_status(msg)
