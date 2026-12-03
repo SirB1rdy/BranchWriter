@@ -127,7 +127,7 @@ func _build_ui() -> void:
 	graph.connection_to_empty.connect(_on_connection_to_empty)
 	graph.connection_from_empty.connect(_on_connection_from_empty)
 	graph.gui_input.connect(_on_graph_gui_input)
-	graph.end_node_move.connect(_commit)   # dragging nodes around is an undo step
+	graph.end_node_move.connect(_on_end_node_move)   # dragging is an undo step (see Groups)
 	# The canvas sits in a holder so our own minimap can float over its corner.
 	var canvas := Control.new()
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -146,6 +146,7 @@ func _build_ui() -> void:
 	_build_find_bar(canvas)
 	_build_problems_panel(canvas)
 	_hide_scrollbars()
+	_build_group_ui()
 	_setup_wire_highlight()
 
 	menu = PopupMenu.new()
@@ -224,10 +225,11 @@ func _set_status(text: String) -> void:
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, QUIT }
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP }
-enum NodeItem { ADD, DELETE }
-enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK }
+enum NodeItem { ADD, DELETE, GROUP, UNGROUP }
+enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK, GROUP_CHECK }
 # Developer tool, not part of the repo: only offered when this file exists locally.
 const TIDY_CHECK_SCRIPT := "res://scripts/tidy_check.gd"
+const GROUP_CHECK_SCRIPT := "res://scripts/group_check.gd"
 enum HelpItem { CONTROLS, README, WELCOME, ABOUT }
 
 var edit_menu: PopupMenu
@@ -302,6 +304,9 @@ func _build_menu_bar(bar: Control) -> void:
 	type_menu.id_pressed.connect(_on_type_menu)
 	node_bar_menu.add_submenu_node_item("Set type of selected", type_menu)
 	node_bar_menu.add_separator()
+	_menu_item(node_bar_menu, "Group selected...", NodeItem.GROUP, KEY_G, true, false)
+	_menu_item(node_bar_menu, "Remove selected from their group", NodeItem.UNGROUP, KEY_G, true, true)
+	node_bar_menu.add_separator()
 	_menu_item(node_bar_menu, "Delete selected", NodeItem.DELETE, KEY_DELETE, false, false)
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
@@ -311,6 +316,8 @@ func _build_menu_bar(bar: Control) -> void:
 	if OS.is_debug_build() and FileAccess.file_exists(TIDY_CHECK_SCRIPT):  # local developer tool only
 		tools_menu.add_separator()
 		tools_menu.add_item("Tidy check: old vs new (debug)", ToolsItem.TIDY_CHECK)
+	if OS.is_debug_build() and FileAccess.file_exists(GROUP_CHECK_SCRIPT):
+		tools_menu.add_item("Group check (debug)", ToolsItem.GROUP_CHECK)
 	tools_menu.id_pressed.connect(_on_tools_menu)
 
 	var help_menu := _add_menu(menubar, "Help")
@@ -402,6 +409,8 @@ func _on_node_bar_menu(id: int) -> void:
 	match id:
 		NodeItem.ADD: _user_add_node(_mouse_canvas_pos() if _mouse_over_graph() else _canvas_centre())
 		NodeItem.DELETE: _delete_selected()
+		NodeItem.GROUP: _group_selected()
+		NodeItem.UNGROUP: _ungroup_selected()
 
 
 func _on_type_menu(id: int) -> void:
@@ -423,6 +432,10 @@ func _on_tools_menu(id: int) -> void:
 		ToolsItem.TIDY_CHECK:
 			_tidy_check = load(TIDY_CHECK_SCRIPT).new()  # kept so it lives until done
 			_tidy_check.run(self)
+		ToolsItem.GROUP_CHECK:
+			_confirm_unsaved(func():
+				_tidy_check = load(GROUP_CHECK_SCRIPT).new()  # kept so it lives until done
+				_tidy_check.run(self))
 
 
 func _on_help_menu(id: int) -> void:
@@ -498,6 +511,11 @@ func _handle_shortcut(k: InputEventKey) -> void:
 			_paste()                     # next to where they were copied from
 	elif key == KEY_F:                        # works while typing too
 		_open_find()
+	elif key == KEY_G and not typing:
+		if k.shift_pressed:
+			_ungroup_selected()
+		else:
+			_group_selected()
 	elif key == KEY_D and not typing:
 		_duplicate(_selected_nodes())
 	else:
@@ -545,6 +563,8 @@ const NODE_MENU_DELETE := 1000
 const NODE_MENU_DUPLICATE := 1001
 const NODE_MENU_COPY := 1002
 const NODE_MENU_CUT := 1003
+const NODE_MENU_GROUP := 1004
+const NODE_MENU_UNGROUP := 1005
 
 var menu: PopupMenu
 var node_menu: PopupMenu  # right-click on a node
@@ -585,8 +605,12 @@ func _handle_right_click(mb: InputEventMouseButton) -> void:
 			_open_node_menu(node)
 		return
 	get_viewport().set_input_as_handled()
+	var frame := _frame_under_mouse()
 	if not mb.pressed:  # open on release, so the same click can't pick a menu item
-		_open_menu()
+		if frame:
+			_open_group_menu(frame)
+		else:
+			_open_menu()
 
 
 ## Clicking empty canvas takes the keyboard focus away from text fields,
@@ -618,7 +642,7 @@ func _node_under_mouse():
 	var nodes := _dialogue_nodes()
 	nodes.reverse()  # the last child is drawn on top
 	for node in nodes:
-		if node.get_global_rect().has_point(mouse):
+		if node.visible and node.get_global_rect().has_point(mouse):  # (nodes in a folded group are hidden)
 			return node
 	return null
 
@@ -674,6 +698,11 @@ func _open_node_menu(node) -> void:
 	node_menu.add_item("Duplicate        Ctrl+D", NODE_MENU_DUPLICATE)
 	node_menu.add_item("Copy               Ctrl+C", NODE_MENU_COPY)
 	node_menu.add_item("Cut                 Ctrl+X", NODE_MENU_CUT)
+	node_menu.add_separator()
+	node_menu.add_item("Group selected...   Ctrl+G", NODE_MENU_GROUP)
+	if _group_of(node) != "":
+		node_menu.add_item("Remove from group '%s'" % _group_of(node), NODE_MENU_UNGROUP)
+	node_menu.add_separator()
 	node_menu.add_item("Delete node", NODE_MENU_DELETE)
 	Log.d("menu", "Opening node menu for %s (type '%s')" % [node.get_id(), current])
 	_popup_at_mouse(node_menu)
@@ -687,6 +716,16 @@ func _on_node_menu_item(id: int) -> void:
 		_remove_node(node)
 		_commit()
 		_set_status("Deleted %s" % node.get_id())
+		return
+	if id == NODE_MENU_GROUP:
+		if not node.selected:
+			_select_all(false)
+			node.selected = true
+		_group_selected()
+		return
+	if id == NODE_MENU_UNGROUP:
+		_set_group(node, "")
+		_commit()
 		return
 	if id in [NODE_MENU_DUPLICATE, NODE_MENU_COPY, NODE_MENU_CUT]:
 		# act on the whole selection if this node is part of it, otherwise just this node
@@ -794,7 +833,7 @@ func _selected_nodes() -> Array:
 func _select_all(value: bool) -> void:
 	Log.d("select", "Select all = %s (%d nodes)" % [value, _dialogue_nodes().size()])
 	for node in _dialogue_nodes():
-		node.selected = value
+		node.selected = value and node.visible
 
 
 func _delete_selected() -> void:
@@ -805,11 +844,19 @@ func _delete_selected() -> void:
 func _on_delete_nodes_request(names: Array) -> void:
 	Log.d("node", "Delete request (Delete key) for %s" % [names])
 	var nodes := []
+	var ungrouped := false
 	for n in names:
 		var node := graph.get_node_or_null(NodePath(str(n)))
-		if node:
+		if node is GraphFrame:  # a group's box: remove the group, keep its nodes
+			_set_collapsed(node, false)
+			for m in _group_nodes(str(node.get_meta("group"))):
+				_set_group(m, "")
+			ungrouped = true
+		elif node:
 			nodes.append(node)
 	_delete_nodes(nodes)
+	if ungrouped and nodes.is_empty():
+		_commit()
 
 
 ## Remove nodes as one undo step. All Delete paths (key, menus) end up here.
@@ -825,11 +872,16 @@ func _remove_node(node: Node) -> void:
 	for c in graph.get_connection_list():
 		if c["from_node"] == node.name or c["to_node"] == node.name:
 			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+	if _group_of(node) != "":
+		_detach(node)
+		node.set_meta("group", "")
 	graph.remove_child(node)
 	node.queue_free()
+	_remove_empty_groups()
 
 
 func _clear_graph() -> void:
+	_clear_groups()
 	graph.clear_connections()  # once, instead of per node in _remove_node()
 	for child in graph.get_children():
 		if child is GraphNode:
@@ -1013,7 +1065,7 @@ func _catch_wire_click(event: InputEventMouse) -> void:
 			_replaying_press = false  # the press handed back to Godot: let it through
 			return
 		if event.pressed:
-			if not _mouse_over_graph() or _node_under_mouse() != null:
+			if not _mouse_over_graph() or _node_under_mouse() != null or _over_group_title():
 				return
 			var c := graph.get_closest_connection_at_point(graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
 			if c.is_empty():
@@ -1033,6 +1085,16 @@ func _catch_wire_click(event: InputEventMouse) -> void:
 			_wire_press = null
 			_replaying_press = true
 			Input.parse_input_event(press)  # comes back through _input once, then on to Godot
+
+
+## The title bar of a group's box is for dragging the box, even with a wire behind it.
+func _over_group_title() -> bool:
+	var mouse := get_global_mouse_position()
+	for f in _frames.values():
+		var r: Rect2 = f.get_global_rect()
+		if Rect2(r.position, Vector2(r.size.x, 36.0 * graph.zoom)).has_point(mouse):
+			return true
+	return false
 
 
 ## Click on a wire: glide to the other end and select that node.
@@ -1060,6 +1122,7 @@ func _follow_wire(c: Dictionary) -> void:
 ## Select one node and glide the camera to it (used by wires, Find and Problems).
 ## zoom_in: also zoom in far enough to read the node, if the view is zoomed out.
 func _jump_to_node(node, zoom_in := false) -> void:
+	_reveal(node)  # unfold its group if it's folded
 	_select_all(false)
 	node.selected = true
 	if zoom_in and graph.zoom < READABLE_ZOOM:
@@ -1218,61 +1281,147 @@ func _find_show() -> void:
 # Tidy layout (Ctrl+T)
 # ============================================================================
 
+## Ctrl+T. With a group's box selected, only that group is tidied, inside its box.
+## Otherwise the whole chart, with every group kept together as one block.
 func _auto_layout() -> void:
+	var f := _selected_frame()
+	if f and not f.get_meta("collapsed", false):
+		_tidy_group(f)
+		return
 	var nodes := _dialogue_nodes()
 	Log.d("layout", "Tidy layout requested (%d nodes, %d wires)" % [nodes.size(), graph.get_connection_list().size()])
 	if nodes.is_empty():
 		return
-	var targets := tidy_positions(nodes)
-	# Slide the nodes to their new spots so you can see what moved.
-	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	for n in nodes:
-		tween.tween_property(n, "position_offset", targets[n], 0.3)
-	await tween.finished
+	await _slide_to(tidy_positions(nodes))
 	_set_status("Tidied %d nodes (%s; View > Tidy style to change)" % [nodes.size(), get_setting("tidy_style", "spacious")])
 	Log.d("layout", "Tidy finished (%d crossings between columns)" % AutoLayout.last_crossings())
 	_commit()
 
 
-## Where Tidy would put each node (node -> position); the nodes themselves don't move.
+## Tidy only the nodes of one group (its box follows them).
+func _tidy_group(f: GraphFrame) -> void:
+	var group := str(f.get_meta("group"))
+	var nodes := _group_nodes(group)
+	await _slide_to(tidy_positions(nodes, "", false))
+	_set_status("Tidied group '%s' (%d nodes)" % [group, nodes.size()])
+	_commit()
+
+
+## Slide nodes (and folded groups) to their new spots so you can see what moved.
+func _slide_to(targets: Dictionary) -> void:
+	if targets.is_empty():
+		return
+	var tween := create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	for item in targets:
+		tween.tween_property(item, "position_offset", targets[item], 0.3)
+	await tween.finished
+	for fr in _frames.values():
+		if fr.get_meta("collapsed", false):
+			_stack_hidden(fr)
+
+
+## Where Tidy would put things (node or folded group's box -> position); nothing moves yet.
 ## style: "compact" or "spacious" (View > Tidy style when empty), or "old" for the
 ## old layout (for comparing old and new).
-func tidy_positions(nodes: Array, style := "") -> Dictionary:
+## keep_groups: lay out each group as one block that keeps its own inside layout.
+func tidy_positions(nodes: Array, style := "", keep_groups := true) -> Dictionary:
 	if style == "":
 		style = get_setting("tidy_style", "spacious")
 	var legacy := style == "old"
+
+	# What gets laid out: the nodes, but each group as one block (a stand-in the size of its box).
+	var items := []
+	var item_of := {}   # node name -> name of the item it's part of
+	var blocks := {}    # block name -> its group's box
+	for n in nodes:
+		var group := _group_of(n)
+		if keep_groups and group != "" and _frames.has(group):
+			var f: GraphFrame = _frames[group]
+			var key := ""
+			for b in blocks:
+				if blocks[b] == f:
+					key = b
+			if key == "":
+				# named after its oldest node, so blocks are ordered like nodes
+				var first := 1 << 30
+				for m in _group_nodes(group):
+					first = mini(first, AutoLayout.made_index(str(m.name)))
+				key = "_g%d" % first
+				blocks[key] = f
+				items.append(AutoLayout.Block.new(key, f.position_offset, f.size))
+			item_of[str(n.name)] = key
+		else:
+			items.append(n)
+			item_of[str(n.name)] = str(n.name)
+
+	# Wires between items. A block's exits are numbered top to bottom.
+	var exits := {}     # block name -> Array of [height, "node:port"]
+	for c in graph.get_connection_list():
+		var a = item_of.get(str(c["from_node"]))
+		if blocks.has(a) and item_of.get(str(c["to_node"])) != a:
+			var node = graph.get_node(NodePath(str(c["from_node"])))
+			var key := "%s:%d" % [c["from_node"], c["from_port"]]
+			if not exits.has(a):
+				exits[a] = []
+			exits[a].append([_node_pos(node).y + node.get_output_port_position(c["from_port"]).y, key])
+	for b in exits:
+		exits[b].sort()
 	var edges := []
 	for c in graph.get_connection_list():
-		edges.append([c["from_node"], c["to_node"], c["from_port"]])
+		var a = item_of.get(str(c["from_node"]))
+		var b = item_of.get(str(c["to_node"]))
+		if a == null or b == null or a == b:
+			continue  # not part of this tidy, or a wire inside a group
+		var port: int = c["from_port"]
+		if exits.has(a):
+			var key := "%s:%d" % [c["from_node"], c["from_port"]]
+			for i in exits[a].size():
+				if exits[a][i][1] == key:
+					port = i
+		edges.append([a, b, port])
+	for it in items:
+		if it is AutoLayout.Block:
+			it.ports = maxi(exits.get(it.name, []).size(), 1)
+
 	var old_positions := {}
-	for n in nodes:
-		old_positions[n] = n.position_offset
+	for it in items:
+		old_positions[it] = it.position_offset
 	if legacy:
-		AutoLayout.arrange_legacy(nodes, edges)
+		AutoLayout.arrange_legacy(items, edges)
 	else:
-		AutoLayout.arrange(nodes, edges, style)
+		AutoLayout.arrange(items, edges, style)
 
 	# Keep the tidied chart where the nodes already were (same top-left corner),
 	# so the camera (scroll and zoom) doesn't have to move.
 	var old_min := Vector2(INF, INF)
 	var new_min := Vector2(INF, INF)
-	for n in nodes:
-		old_min = Vector2(minf(old_min.x, old_positions[n].x), minf(old_min.y, old_positions[n].y))
-		new_min = Vector2(minf(new_min.x, n.position_offset.x), minf(new_min.y, n.position_offset.y))
+	for it in items:
+		old_min = Vector2(minf(old_min.x, old_positions[it].x), minf(old_min.y, old_positions[it].y))
+		new_min = Vector2(minf(new_min.x, it.position_offset.x), minf(new_min.y, it.position_offset.y))
 	var grid := float(graph.snapping_distance)
 	var shift := (old_min - new_min).snapped(Vector2(grid, grid))
 	var targets := {}
-	for n in nodes:
-		var p: Vector2 = n.position_offset + shift
+	for it in items:
+		var p: Vector2 = it.position_offset + shift
 		if legacy or AutoLayout.USE_LEGACY:
 			p = p.snapped(Vector2(grid, grid))
 		else:
 			# only the columns snap to the grid: snapping heights would bend the straight wires
 			p = Vector2(snappedf(p.x, grid), roundf(p.y))
-		if p.distance_to(old_positions[n]) <= 2.0:
-			p = old_positions[n]  # already there (give or take rounding): don't nudge it
-		targets[n] = p
-		n.position_offset = old_positions[n]
+		if p.distance_to(old_positions[it]) <= 2.0:
+			p = old_positions[it]  # already there (give or take rounding): don't nudge it
+		if it is AutoLayout.Block:
+			# the whole group moves by the same amount, so its inside stays as it is
+			var f: GraphFrame = blocks[it.name]
+			var delta: Vector2 = p - old_positions[it]
+			if f.get_meta("collapsed", false):
+				targets[f] = f.position_offset + delta
+			else:
+				for m in _group_nodes(str(f.get_meta("group"))):
+					targets[m] = m.position_offset + delta
+		else:
+			targets[it] = p
+			it.position_offset = old_positions[it]
 	return targets
 
 
@@ -1292,9 +1441,11 @@ func _node_data(node, names: Array = []) -> Dictionary:
 	for port in node.output_count():
 		options.append(node.get_output_label(port))
 		conditions.append(node.get_output_condition(port))
+	var group := _group_of(node)
 	return {
 		"name": str(node.name), "id": node.get_id(), "type": node.get_type(), "fields": values,
-		"options": options, "conditions": conditions, "pos": node.position_offset,
+		"options": options, "conditions": conditions, "pos": _node_pos(node), "group": group,
+		"group_color": _frames[group].get_meta("color") if _frames.has(group) else "",
 	}
 
 
@@ -1309,7 +1460,399 @@ func _build_node(n: Dictionary, id: String, internal_name: String = ""):
 		node.set_output_label(port, str(n["options"][port]))
 		node.set_output_condition(port, str(n["conditions"][port]))
 	node.set_type(str(n.get("type", "")))
+	if str(n.get("group", "")) != "":
+		_set_group(node, str(n["group"]), str(n.get("group_color", "")))
 	return node
+
+
+# ============================================================================
+# Groups: a labelled, coloured box around related nodes (Ctrl+G)
+# A group is a Godot GraphFrame. Its nodes move with it, it can be collapsed into
+# one small block, and Tidy keeps each group together. In the CSV every node has a
+# "group" column (the group's name) and a "group_color" column.
+# ============================================================================
+
+const GROUP_COLORS := ["#4f7bd0", "#3f9e6a", "#c08a2e", "#b0473f", "#8a5cc4", "#2f9ea0", "#c45c9a", "#7a7a7a"]
+const GROUP_COLOR_NAMES := ["Blue", "Green", "Amber", "Red", "Purple", "Teal", "Pink", "Grey"]
+const COLLAPSED_SIZE := Vector2(380, 90)  # a collapsed group: as wide as a node
+const DRAG_OUT_MARGIN := 60.0             # how far from its group a node must be dropped to leave it
+
+enum GroupItem { RENAME, COLLAPSE, TIDY_INSIDE, SELECT, UNGROUP, COLOR = 100 }
+
+var _frames := {}            # group name -> GraphFrame
+var _next_frame := 1         # for internal frame names: _f1, _f2, ...
+var group_menu: PopupMenu    # right-click on a group's box
+var group_color_menu: PopupMenu
+var _menu_frame: GraphFrame  # the group group_menu was opened for
+var name_dialog: ConfirmationDialog  # asks for a group name
+var name_edit: LineEdit
+var _after_name := Callable()
+
+
+func _build_group_ui() -> void:
+	group_menu = PopupMenu.new()
+	group_color_menu = PopupMenu.new()
+	for i in GROUP_COLORS.size():
+		group_color_menu.add_item(GROUP_COLOR_NAMES[i], GroupItem.COLOR + i)
+	group_color_menu.id_pressed.connect(_on_group_menu_item)
+	group_menu.id_pressed.connect(_on_group_menu_item)
+	add_child(group_menu)
+	name_dialog = ConfirmationDialog.new()
+	name_dialog.title = "Group name"
+	name_edit = LineEdit.new()
+	name_edit.custom_minimum_size = Vector2(320, 0)
+	name_edit.text_submitted.connect(func(_t: String):
+		name_dialog.hide()
+		_on_name_confirmed())
+	name_dialog.add_child(name_edit)
+	name_dialog.register_text_enter(name_edit)
+	name_dialog.confirmed.connect(_on_name_confirmed)
+	add_child(name_dialog)
+	graph.graph_elements_linked_to_frame_request.connect(_on_dropped_on_group)
+
+
+## Ask for a name, then call then(name).
+func _ask_group_name(title: String, start_text: String, then: Callable) -> void:
+	name_dialog.title = title
+	name_edit.text = start_text
+	_after_name = then
+	name_dialog.popup_centered()
+	name_edit.grab_focus.call_deferred()
+	name_edit.select_all.call_deferred()
+
+
+func _on_name_confirmed() -> void:
+	var text := name_edit.text.strip_edges().replace(CsvIO.LIST_SEPARATOR, "/")
+	var then := _after_name
+	_after_name = Callable()
+	if text != "" and then.is_valid():
+		then.call(text)
+
+
+# ---------------------------------------------------------------- membership
+
+func _group_of(node) -> String:
+	return str(node.get_meta("group", ""))
+
+
+func _group_nodes(group: String) -> Array:
+	return _dialogue_nodes().filter(func(n): return _group_of(n) == group)
+
+
+## The group's box, made when the first node joins.
+func _ensure_group(group: String, color_hex := "") -> GraphFrame:
+	if _frames.has(group):
+		return _frames[group]
+	var f := GraphFrame.new()
+	f.name = "_f%d" % _next_frame
+	_next_frame += 1
+	f.set_meta("group", group)
+	f.title = group
+	f.autoshrink_enabled = true
+	f.autoshrink_margin = 30
+	f.tint_color_enabled = true
+	_set_frame_color(f, color_hex if color_hex != "" else GROUP_COLORS[absi(group.hash()) % GROUP_COLORS.size()])
+	var fold := Button.new()
+	fold.text = "▾"
+	fold.flat = true
+	fold.focus_mode = Control.FOCUS_NONE
+	fold.tooltip_text = "Collapse / expand this group"
+	fold.pressed.connect(func():
+		_set_collapsed(f, not f.get_meta("collapsed", false))
+		_commit())
+	f.get_titlebar_hbox().add_child(fold)
+	f.set_meta("fold_button", fold)
+	f.position_offset_changed.connect(func():  # wires follow a folded block while it's dragged
+		if f.get_meta("collapsed", false):
+			_stack_hidden(f))
+	graph.add_child(f)
+	graph.move_child(f, 0)  # boxes behind the nodes
+	_frames[group] = f
+	Log.d("group", "Group '%s' made (%s)" % [group, f.name])
+	return f
+
+
+func _set_frame_color(f: GraphFrame, hex: String) -> void:
+	if not Color.html_is_valid(hex):
+		hex = GROUP_COLORS[0]
+	var c := Color.html(hex)
+	f.set_meta("color", hex)
+	f.tint_color = Color(c, 0.45)
+
+
+## Put a node in a group ("" = no group). Empty groups disappear.
+func _set_group(node, group: String, color_hex := "") -> void:
+	var old := _group_of(node)
+	if old == group:
+		return
+	if old != "" and _frames.has(old):
+		_set_collapsed(_frames[old], false)  # a node can't leave a folded box
+		_detach(node)
+	node.set_meta("group", group)
+	if group != "":
+		var f := _ensure_group(group, color_hex)
+		_set_collapsed(f, false)
+		graph.attach_graph_element_to_frame(node.name, f.name)
+	_remove_empty_groups()
+
+
+## Take a node out of its box (a node in a folded group is already out of it).
+func _detach(node) -> void:
+	if graph.get_element_frame(node.name) != null:
+		graph.detach_graph_element_from_frame(node.name)
+
+
+func _remove_empty_groups() -> void:
+	for group in _frames.keys():
+		if _group_nodes(group).is_empty():
+			var f: GraphFrame = _frames[group]
+			_frames.erase(group)
+			graph.remove_child(f)
+			f.queue_free()
+
+
+func _clear_groups() -> void:
+	for n in _dialogue_nodes():
+		if _group_of(n) != "":
+			_detach(n)
+			n.set_meta("group", "")
+	for f in _frames.values():
+		graph.remove_child(f)
+		f.queue_free()
+	_frames.clear()
+
+
+## Ctrl+G: put the selected nodes in a group (a new one, or one you name that exists).
+func _group_selected() -> void:
+	var nodes := _selected_nodes()
+	if nodes.is_empty():
+		_set_status("Select the nodes to group first")
+		return
+	var start := "Group %d" % (_frames.size() + 1)
+	_ask_group_name("Group %d node(s)" % nodes.size(), start, func(group: String):
+		for n in nodes:
+			if is_instance_valid(n):
+				_set_group(n, group)
+		_commit()
+		_set_status("%d node(s) in group '%s'" % [nodes.size(), group]))
+
+
+func _ungroup_selected() -> void:
+	var nodes := _selected_nodes().filter(func(n): return _group_of(n) != "")
+	for n in nodes:
+		_set_group(n, "")
+	if not nodes.is_empty():
+		_commit()
+		_set_status("%d node(s) taken out of their group" % nodes.size())
+
+
+## Nodes dragged onto a group's box join it (Godot asks when they're dropped there).
+func _on_dropped_on_group(elements: Array, frame: StringName) -> void:
+	var f := graph.get_node_or_null(NodePath(str(frame))) as GraphFrame
+	if f == null:
+		return
+	var count := 0
+	for e in elements:
+		var node = e if e is Node else graph.get_node_or_null(NodePath(str(e)))
+		if node is GraphNode:
+			_set_group(node, str(f.get_meta("group")))
+			count += 1
+	if count > 0:
+		_commit()
+		_set_status("%d node(s) added to '%s'" % [count, f.get_meta("group")])
+
+
+## After dragging: a grouped node dropped well away from the rest of its group leaves it.
+## Called when a drag ends, before the undo step is stored.
+func _check_dragged_out() -> void:
+	for n in _selected_nodes():
+		var group := _group_of(n)
+		if group == "" or not n.visible:
+			continue
+		var others := _group_nodes(group).filter(func(o): return not o.selected)
+		if others.is_empty():
+			continue  # the whole group was moved
+		var r := Rect2(others[0].position_offset, others[0].size)
+		for o in others:
+			r = r.merge(Rect2(o.position_offset, o.size))
+		if not Rect2(n.position_offset, n.size).intersects(r.grow(DRAG_OUT_MARGIN)):
+			_set_group(n, "")
+			_set_status("%s left group '%s'" % [n.get_id(), group])
+
+
+func _on_end_node_move() -> void:
+	_check_dragged_out()
+	for f in _frames.values():
+		if f.get_meta("collapsed", false):
+			_stack_hidden(f)
+	_commit()
+
+
+# ------------------------------------------------------------------- collapse
+
+## Fold a group into one small block (its nodes are hidden), or unfold it.
+## The nodes keep their places: where they were is remembered relative to the box,
+## so moving the folded block moves them too.
+func _set_collapsed(f: GraphFrame, collapsed: bool) -> void:
+	if f.get_meta("collapsed", false) == collapsed:
+		return
+	var group := str(f.get_meta("group"))
+	var nodes := _group_nodes(group)
+	var fold: Button = f.get_meta("fold_button")
+	if collapsed:
+		var at := f.position_offset
+		f.set_meta("collapsed_at", at)
+		f.autoshrink_enabled = false  # first, or the box refits around the nodes as they leave it
+		for n in nodes:
+			n.set_meta("expanded_pos", n.position_offset)
+			n.selected = false
+			n.visible = false
+			_detach(n)  # otherwise Godot keeps fitting (and moving) the box around the hidden nodes
+		f.position_offset = at
+		f.size = COLLAPSED_SIZE
+		f.title = "%s  (%d nodes)" % [group, nodes.size()]
+		fold.text = "▸"
+		_stack_hidden(f)
+	else:
+		var delta: Vector2 = f.position_offset - f.get_meta("collapsed_at", f.position_offset)
+		for n in nodes:
+			n.position_offset = n.get_meta("expanded_pos", n.position_offset) + delta
+			n.remove_meta("expanded_pos")
+			n.visible = true
+			graph.attach_graph_element_to_frame(n.name, f.name)
+		f.remove_meta("collapsed_at")
+		f.title = group
+		fold.text = "▾"
+		f.autoshrink_enabled = true
+	f.set_meta("collapsed", collapsed)
+	Log.d("group", "Group '%s' %s" % [group, "collapsed" if collapsed else "expanded"])
+
+
+## Park the hidden nodes of a folded group at the block, so their wires end there:
+## a node that wires from outside lead into sits on the block's left edge, the others
+## (which only lead out) on its right edge.
+func _stack_hidden(f: GraphFrame) -> void:
+	var members := _group_nodes(str(f.get_meta("group")))
+	var inside := {}
+	for n in members:
+		inside[str(n.name)] = true
+	var fed := {}
+	for c in graph.get_connection_list():
+		if inside.has(str(c["to_node"])) and not inside.has(str(c["from_node"])):
+			fed[str(c["to_node"])] = true
+	for n in members:
+		var x := 0.0 if fed.has(str(n.name)) else COLLAPSED_SIZE.x
+		n.position_offset = f.position_offset + Vector2(x, COLLAPSED_SIZE.y / 2.0)
+
+
+## Where a node really is: for a node in a folded group, where it will be when unfolded.
+func _node_pos(node) -> Vector2:
+	if not node.has_meta("expanded_pos"):
+		return node.position_offset
+	var f: GraphFrame = _frames.get(_group_of(node))
+	var delta := Vector2.ZERO
+	if f and f.has_meta("collapsed_at"):
+		delta = f.position_offset - f.get_meta("collapsed_at")
+	return node.get_meta("expanded_pos") + delta
+
+
+## Show a node that sits in a folded group (for Find, Problems and following wires).
+func _reveal(node) -> void:
+	var group := _group_of(node)
+	if not node.visible and _frames.has(group):
+		_set_collapsed(_frames[group], false)
+
+
+# ------------------------------------------------------------- the group menu
+
+func _frame_under_mouse() -> GraphFrame:
+	var mouse := get_global_mouse_position()
+	for f in _frames.values():
+		if f.get_global_rect().has_point(mouse):
+			return f
+	return null
+
+
+func _selected_frame() -> GraphFrame:
+	for f in _frames.values():
+		if f.selected:
+			return f
+	return null
+
+
+func _open_group_menu(f: GraphFrame) -> void:
+	_menu_frame = f
+	group_menu.clear()
+	var collapsed: bool = f.get_meta("collapsed", false)
+	group_menu.add_separator("Group: %s" % f.get_meta("group"))
+	group_menu.add_item("Rename...", GroupItem.RENAME)
+	group_menu.add_submenu_node_item("Colour", group_color_menu)
+	group_menu.add_item("Expand" if collapsed else "Collapse", GroupItem.COLLAPSE)
+	if not collapsed:
+		group_menu.add_item("Tidy inside    (select the box, Ctrl+T)", GroupItem.TIDY_INSIDE)
+		group_menu.add_item("Select its nodes", GroupItem.SELECT)
+	group_menu.add_separator()
+	group_menu.add_item("Ungroup (keep the nodes)", GroupItem.UNGROUP)
+	_popup_at_mouse(group_menu)
+
+
+func _on_group_menu_item(id: int) -> void:
+	var f := _menu_frame
+	if f == null or not is_instance_valid(f):
+		return
+	var group := str(f.get_meta("group"))
+	if id >= GroupItem.COLOR:
+		_set_frame_color(f, GROUP_COLORS[id - GroupItem.COLOR])
+		_commit()
+		return
+	match id:
+		GroupItem.RENAME:
+			_ask_group_name("Rename group", group, func(new_name: String):
+				if new_name == group or _frames.has(new_name):
+					_set_status("There is already a group called '%s'" % new_name)
+					return
+				_frames.erase(group)
+				_frames[new_name] = f
+				f.set_meta("group", new_name)
+				for n in _group_nodes(group):
+					n.set_meta("group", new_name)
+				f.title = new_name if not f.get_meta("collapsed", false) else "%s  (%d nodes)" % [new_name, _group_nodes(new_name).size()]
+				_commit())
+		GroupItem.COLLAPSE:
+			_set_collapsed(f, not f.get_meta("collapsed", false))
+			_commit()
+		GroupItem.TIDY_INSIDE:
+			_tidy_group(f)
+		GroupItem.SELECT:
+			_select_all(false)
+			for n in _group_nodes(group):
+				n.selected = true
+		GroupItem.UNGROUP:
+			_set_collapsed(f, false)
+			for n in _group_nodes(group):
+				_set_group(n, "")
+			_commit()
+			_set_status("Group '%s' removed; its nodes stay" % group)
+
+
+# ------------------------------------------------------------- saving / undo
+
+## The groups' colours and folded state (for undo and copy/paste).
+func _groups_data() -> Dictionary:
+	var out := {}
+	for group in _frames:
+		var f: GraphFrame = _frames[group]
+		out[group] = {"color": f.get_meta("color"), "collapsed": f.get_meta("collapsed", false)}
+	return out
+
+
+## After the nodes are built: fold the groups that were folded.
+func _apply_groups_data(groups: Dictionary) -> void:
+	for group in groups:
+		if _frames.has(group):
+			_set_frame_color(_frames[group], str(groups[group].get("color", "")))
+			if groups[group].get("collapsed", false):
+				_set_collapsed(_frames[group], true)
 
 
 # ============================================================================
@@ -1338,7 +1881,7 @@ func _snapshot() -> Dictionary:
 	var wires := []
 	for c in graph.get_connection_list():
 		wires.append([str(c["from_node"]), c["from_port"], str(c["to_node"]), c["to_port"]])
-	return {"nodes": nodes, "wires": wires, "next_id": _next_id, "next_internal": _next_internal}
+	return {"nodes": nodes, "wires": wires, "groups": _groups_data(), "next_id": _next_id, "next_internal": _next_internal}
 
 
 func _restore(snap: Dictionary) -> void:
@@ -1348,6 +1891,7 @@ func _restore(snap: Dictionary) -> void:
 		_build_node(n, n["id"], n["name"])
 	for w in snap["wires"]:
 		graph.connect_node(w[0], w[1], w[2], w[3])
+	_apply_groups_data(snap.get("groups", {}))
 	_next_id = snap["next_id"]
 	_next_internal = snap["next_internal"]
 
@@ -1594,7 +2138,7 @@ func _save_to(path: String) -> void:
 
 	var header := PackedStringArray(["id", "type"])
 	header.append_array(PackedStringArray(names))
-	header.append_array(PackedStringArray(["options", "conditions", "next", "x", "y"]))
+	header.append_array(PackedStringArray(["group", "group_color", "options", "conditions", "next", "x", "y"]))
 
 	# Where each exit leads, looked up once: "internal name:port" -> internal name of the target
 	var target_of := {}
@@ -1602,10 +2146,18 @@ func _save_to(path: String) -> void:
 		target_of["%s:%d" % [c["from_node"], c["from_port"]]] = str(c["to_node"])
 
 	var rows := []
+	var colour_written := {}  # a group's colour goes on its first row only, so it can't disagree
 	for node in nodes:
 		var row := [id_of[str(node.name)], node.get_type()]
 		for f in names:
 			row.append(node.get_field(f))
+		var group := _group_of(node)
+		row.append(group)
+		if group != "" and _frames.has(group) and not colour_written.has(group):
+			row.append(_frames[group].get_meta("color"))
+			colour_written[group] = true
+		else:
+			row.append("")
 		var options := PackedStringArray()
 		var conditions := PackedStringArray()
 		var nexts := PackedStringArray()
@@ -1616,8 +2168,9 @@ func _save_to(path: String) -> void:
 		row.append(CsvIO.join_list(options))      # a | inside a text is written as \|
 		row.append(CsvIO.join_list(conditions))
 		row.append(CsvIO.join_list(nexts))
-		row.append(str(roundi(node.position_offset.x)))
-		row.append(str(roundi(node.position_offset.y)))
+		var pos := _node_pos(node)  # (where it is when its group is unfolded)
+		row.append(str(roundi(pos.x)))
+		row.append(str(roundi(pos.y)))
 		rows.append(row)
 
 	var err := CsvIO.write_rows(path, header, rows)
@@ -1647,6 +2200,14 @@ func _load_from(path: String) -> void:
 	# 1) Recreate every node with its fields, position and options.
 	#    Each row is turned into the same data undo uses, so _build_node() makes both.
 	var names := Schema.field_names(fields)
+	# A group's colour is written once (on its first row); older files repeat it on every
+	# row. Either way the first colour found for a group name is the one used.
+	var group_colors := {}
+	for row in rows:
+		var g := str(row.get("group", "")).strip_edges()
+		var c := str(row.get("group_color", "")).strip_edges()
+		if g != "" and c != "" and not group_colors.has(g):
+			group_colors[g] = c
 	for row in rows:
 		var id: String = row.get("id", "")
 		var options: PackedStringArray = CsvIO.split_list(str(row.get("options", "")))
@@ -1655,6 +2216,8 @@ func _load_from(path: String) -> void:
 		var data := {
 			"pos": Vector2(float(row.get("x", "0")), float(row.get("y", "0"))),
 			"type": str(row.get("type", "")), "fields": {}, "options": [], "conditions": [],
+			"group": str(row.get("group", "")).strip_edges(),
+			"group_color": group_colors.get(str(row.get("group", "")).strip_edges(), ""),
 		}
 		for f in names:  # columns that aren't in the schema are ignored
 			if row.has(f):
@@ -1791,6 +2354,13 @@ const CONTROLS := [
 	["Duplicate", "Ctrl+D"],
 	["Delete selected", "Delete"],
 	["Delete one node", "Ctrl+right-click it"],
+	["Groups", ""],
+	["Group the selected nodes", "Ctrl+G (Node menu, or right-click a node)"],
+	["Add to / take out of a group", "Drag a node onto a group's box / drag it away from the group"],
+	["Take selected nodes out", "Ctrl+Shift+G"],
+	["Collapse / expand a group", "The ▾ button on its box, or right-click the box"],
+	["Rename, colour, ungroup", "Right-click the group's box"],
+	["Tidy inside one group", "Select its box (click the title), then Ctrl+T"],
 	["Wires", ""],
 	["Connect", "Drag from an output dot to an input dot"],
 	["Disconnect", "Drag a wire off its input dot"],

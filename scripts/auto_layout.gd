@@ -59,6 +59,32 @@ static func arrange(nodes: Array, edges: Array, style := "spacious") -> void:
 	_last_crossings = g.best_crossings
 
 
+## A stand-in that is laid out like a node: main.gd uses one for each group's box,
+## so a group stays together and keeps its own layout inside.
+class Block:
+	var name: String
+	var position_offset: Vector2
+	var size: Vector2
+	var ports := 1  # its exits, numbered top to bottom
+
+	func _init(p_name: String, pos: Vector2, p_size: Vector2) -> void:
+		name = p_name
+		position_offset = pos
+		size = p_size
+
+	func get_output_port_count() -> int:
+		return ports
+
+	func get_type() -> String:
+		return ""
+
+
+## Internal node names are _g1, _g2, ... in the order the nodes were made.
+static func made_index(internal_name: String) -> int:
+	var digits := internal_name.trim_prefix("_g")
+	return digits.to_int() if digits.is_valid_int() else 1 << 30
+
+
 ## Crossings between neighbouring columns that the last arrange() ended with (for logging).
 static var _last_crossings := 0
 
@@ -253,7 +279,7 @@ class _Graph:
 	func _port_frac(id: String, port: int) -> float:
 		if is_dummy.has(id):
 			return 0.0
-		var n: GraphNode = by_name[id]
+		var n = by_name[id]  # a GraphNode, or a Block (a group's box)
 		var count := maxi(n.get_output_port_count(), 1)
 		return (port + 1.0) / (count + 1.0) - 0.5
 

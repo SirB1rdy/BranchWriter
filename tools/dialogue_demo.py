@@ -22,7 +22,7 @@ import sys
 from collections import Counter, deque
 
 LIST_SEP = "|"
-SKIP = {"options", "conditions", "next", "x", "y"}
+SKIP = {"group_color", "options", "conditions", "next", "x", "y"}
 
 # ------------------------------------------------------------------ colours
 if os.name == "nt":

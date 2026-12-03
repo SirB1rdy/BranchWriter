@@ -34,5 +34,8 @@ speakers.json
 # Local developer tool for comparing Tidy layouts (kept out of the repo)
 scripts/tidy_check.gd
 scripts/tidy_check.gd.uid
+# ...and its check for groups
+scripts/group_check.gd
+scripts/group_check.gd.uid
 __pycache__/
 build/

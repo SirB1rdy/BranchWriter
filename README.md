@@ -84,6 +84,20 @@ this by setting its type to `combo` in `node_types.json`:)
   takes your list along.
 - A new name typed without pressing + still works; it's suggested in the rest of that dialogue.
 
+## Groups
+A group is a labelled, coloured box around nodes that belong together, like a hub conversation or a shop.
+
+- Select some nodes and press **Ctrl+G** (or **Node > Group selected...**, or right-click a node) and give
+  the group a name. Using the name of an existing group adds the nodes to it.
+- Drag the box by its title to move the whole group. Drag a node onto a box to add it; drag a node well
+  away from the rest of its group to take it out (or **Ctrl+Shift+G**).
+- The **▾** button on the box collapses the group into one small block (▸ expands it again).
+  Find, Show problems and clicking a wire unfold a group when they need to show a node inside it.
+- Right-click the box to rename it, change its colour, collapse it, tidy inside it, select its nodes, or
+  ungroup (the nodes stay).
+- **Tidy** keeps every group together as one block and leaves the layout inside it alone. To tidy the
+  inside of one group, click its title (so the box is selected) and press **Ctrl+T**.
+
 ## Your saves
 Open and Save start in the `saves/` folder next to `BranchWriter.exe`. Each folder you save
 dialogues in also gets a `speakers.json` with your speaker list (see Speakers). Copy the finished
@@ -122,8 +136,8 @@ with any text editor and restart the editor. If it's missing, the built-in defau
   included) when you finish typing its id or open a file.
 
 ## The CSV format
-One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then `options`, `conditions`,
-`next`, `x`, `y`.
+One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then `group`, `group_color`,
+`options`, `conditions`, `next`, `x`, `y`. (The example below has no groups, so those two columns are left out.)
 
 (From `examples/chapter1.csv`.)
 
@@ -136,7 +150,10 @@ One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then
 - `options`, `conditions` and `next` are lists in the same order, separated by `|`.
   The 2nd option ("Open the old door") only shows when `has_key` is true, and goes to `n5`.
 - An empty `next` means the dialogue ends there.
-- `type` is empty for Auto nodes. Files without a `type` or `conditions` column still open.
+- `type` is empty for Auto nodes. Files without a `type`, `conditions` or `group` column still open.
+- `group` is the name of the node's group (empty when it isn't in one). `group_color` is that group's
+  colour in the editor, written only on the group's first row so it can't disagree with itself.
+  Games can ignore both.
 - `x` and `y` are only for the editor's layout and are always the last two columns.
 - Inside `options`, `conditions` and `next`, a `|` that's part of the text is written as `\|` and a
   backslash as `\\` (e.g. `Left \| or right?`). The editor does this for you when saving; other backslashes are left as they are.

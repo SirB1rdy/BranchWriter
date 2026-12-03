@@ -28,7 +28,7 @@ extends RefCounted
 
 const DELIMITER := ","        # keep the same as in the editor's csv_io.gd
 const LIST_SEPARATOR := "|"   # a | inside an option text or condition is written as \|
-const SKIP_COLUMNS := ["options", "conditions", "next", "x", "y"]
+const SKIP_COLUMNS := ["group_color", "options", "conditions", "next", "x", "y"]
 
 
 static func load_csv(path: String) -> Dictionary:

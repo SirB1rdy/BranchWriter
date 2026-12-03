@@ -9,7 +9,7 @@ const FILE_NAME := "node_types.json"
 const Log = preload("res://scripts/debug_log.gd")
 
 ## Columns the editor always writes itself. Schema fields with these names are ignored.
-const RESERVED := ["id", "type", "options", "conditions", "next", "x", "y"]
+const RESERVED := ["id", "type", "group", "group_color", "options", "conditions", "next", "x", "y"]
 
 
 static func load_schema() -> Dictionary:
