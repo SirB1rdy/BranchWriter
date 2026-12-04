@@ -1,0 +1,403 @@
+extends Control
+class_name BWHelpTools
+## Help (Controls, README, About), Tools (Check and play a dialogue, Show problems) and the
+## welcome on the first launch.
+##
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
+## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+
+const Log = preload("res://scripts/debug_log.gd")
+
+var ed: BWEditor
+
+
+# ============================================================================
+# Help: About, Controls and README
+# ============================================================================
+
+const REPO_URL := "https://github.com/SirB1rdy/BranchWriter"
+const README_URL := REPO_URL + "#readme"
+
+## Help > About: what's new in this version (update it with each release).
+const WHATS_NEW := [
+	"Groups: a title bar to click (fold / open) and drag, room around the nodes, edges you can drag, and folded groups as one clear block",
+	"Folding and opening a group keeps the layout inside it",
+	"Click inside a group's box to select it",
+	"Loop wires stay out of group boxes and title bars, and side-by-side loops no longer overlap",
+	"Wires follow right away when nodes move",
+	"Make a node bigger and its text fields grow with it",
+	"Lock (Ctrl+L): Tidy leaves locked nodes and groups where they are and lays the rest out around them",
+]
+var about_dialog: AcceptDialog   # Help > About
+var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
+var controls_dialog: AcceptDialog  # Help > Controls
+
+
+## Help > Controls: a two-column table (what you want to do | how).
+const CONTROLS := [
+	["Canvas", ""],
+	["Canvas menu", "Right-click empty canvas"],
+	["New node at the mouse", "Space or N"],
+	["New connected node", "Drag a wire onto empty canvas"],
+	["Pan", "Middle-mouse drag"],
+	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
+	["Tidy layout", "Ctrl+T or the Tidy button"],
+	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
+	["List the problems", "Tools > Show problems; click one (or use the arrow keys) to jump to its node"],
+	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
+	["Nodes", ""],
+	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
+	["Select", "Click a node; Ctrl+click to add"],
+	["Box select", "Left-drag on empty canvas"],
+	["Select all", "Ctrl+A"],
+	["Find a node", "Ctrl+F: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
+	["Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"],
+	["Duplicate", "Ctrl+D"],
+	["Delete selected", "Delete"],
+	["Delete one node", "Ctrl+right-click it"],
+	["Make a node bigger", "Drag its bottom-right corner (the text boxes grow with it)"],
+	["Groups", ""],
+	["Group the selected nodes", "Ctrl+G (Node menu, or right-click a node)"],
+	["Add to / take out of a group", "Drag a node onto a group's box / drag it away from the group"],
+	["Take selected nodes out", "Ctrl+Shift+G"],
+	["Lock / unlock (Tidy leaves them alone)", "Ctrl+L on the selected nodes or group box (Node menu, right-click a node or a box)"],
+	["Select a group", "Click an empty spot inside its box"],
+	["Fold / open a group", "Click its title bar (dragging the bar moves the box), or right-click the box"],
+	["Make a group's box bigger", "Drag its left, right or bottom edge (or a corner)"],
+	["Rename, colour, ungroup", "Right-click the group's box"],
+	["Tidy inside one group", "Select its box (click an empty spot inside it), then Ctrl+T"],
+	["Wires", ""],
+	["Connect", "Drag from an output dot to an input dot"],
+	["Disconnect", "Drag a wire off its input dot"],
+	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
+	["Tidy style", "View > Tidy style: compact, or spacious and easier to read"],
+	["See a node's wires", "Select the node: its wires light up"],
+	["Files and undo", ""],
+	["New / Open", "Ctrl+N / Ctrl+O"],
+	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
+	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z (in a text box: that text only)"],
+	["Quit", "Ctrl+Q"],
+]
+
+
+func build_about_dialog() -> void:
+	about_dialog = AcceptDialog.new()
+	about_dialog.title = "About BranchWriter"
+	about_dialog.ok_button_text = "Close"
+	var buttons := about_dialog.get_ok_button().get_parent() as HBoxContainer
+	if buttons:
+		buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	about_text = RichTextLabel.new()
+	about_text.bbcode_enabled = true
+	about_text.fit_content = true
+	about_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	about_text.custom_minimum_size = Vector2(560, 0)
+	about_text.meta_clicked.connect(func(meta): OS.shell_open(str(meta)))  # the [url] links
+	about_text.meta_hover_started.connect(func(_m): about_text.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND)
+	about_text.meta_hover_ended.connect(func(_m): about_text.mouse_default_cursor_shape = Control.CURSOR_ARROW)
+	about_dialog.add_child(about_text)
+	add_child(about_dialog)
+
+
+## Help > About: version, what's new, the licence and which node_types.json is used.
+func show_about() -> void:
+	var lines := PackedStringArray([
+		"BranchWriter %s" % ProjectSettings.get_setting("application/config/version", ""),
+		"A flowchart editor for branching dialogue, saved as CSV.",
+		"",
+		"New in this version:",
+	])
+	for item in WHATS_NEW:
+		lines.append("  • " + item)
+	lines.append_array(PackedStringArray([
+		"",
+		"Free to use under the MIT License.",
+		"Code, releases and the README: [url=%s]%s[/url]" % [REPO_URL, REPO_URL],
+		"Made with Godot %s." % Engine.get_version_info()["string"],
+		"",
+		"Node types from: %s" % ed.schema_path.replace("[", "[lb]"),
+	]))
+	about_text.text = "\n".join(lines)
+	about_dialog.reset_size()  # fit the new text
+	about_dialog.popup_centered()
+
+
+func build_controls_dialog() -> void:
+	controls_dialog = AcceptDialog.new()
+	controls_dialog.title = "Controls"
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(700, 460)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# One row per control, every other row a bit lighter so it's clear which keys go with which line
+	var rows := VBoxContainer.new()
+	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rows.add_theme_constant_override("separation", 0)
+	scroll.add_child(rows)
+	controls_dialog.add_child(scroll)
+	var stripe := 0
+	for row in CONTROLS:
+		var header: bool = row[1] == ""
+		var panel := PanelContainer.new()
+		var style := StyleBoxFlat.new()
+		style.content_margin_left = 8
+		style.content_margin_right = 8
+		style.content_margin_top = 4
+		style.content_margin_bottom = 4
+		if header:
+			style.bg_color = Color(0, 0, 0, 0)
+			style.content_margin_top = 12 if stripe > 0 else 4
+			stripe = 0  # each section starts with a light row
+		else:
+			style.bg_color = Color(1, 1, 1, 0.06 if stripe % 2 == 0 else 0.0)
+			stripe += 1
+		panel.add_theme_stylebox_override("panel", style)
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 24)
+		panel.add_child(line)
+		var what := Label.new()
+		var how := Label.new()
+		what.text = row[0]
+		how.text = row[1]
+		# the same proportions on every row, so the two columns line up
+		for label in [what, how]:
+			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		what.size_flags_stretch_ratio = 2.0
+		how.size_flags_stretch_ratio = 3.0
+		if header:
+			what.add_theme_color_override("font_color", Color(0.65, 0.75, 1.0))
+		else:
+			what.modulate = Color(1, 1, 1, 0.75)
+		line.add_child(what)
+		line.add_child(how)
+		rows.add_child(panel)
+	add_child(controls_dialog)
+
+
+## Help > Open README: the README next to the .exe in your default app, or the GitHub page.
+func open_readme() -> void:
+	var path := ed.app_dir().path_join("README.md")
+	if FileAccess.file_exists(path):
+		OS.shell_open(path)
+	else:
+		OS.shell_open(README_URL)
+	Log.d("help", "Opening README: %s" % (path if FileAccess.file_exists(path) else README_URL))
+
+
+# ============================================================================
+# Tools: check and play a dialogue with the Python checker
+# ============================================================================
+
+const CHECKER_SCRIPT := "tools/dialogue_demo.py"  # next to the .exe (or in the project folder)
+
+
+## Tools > Check and play a dialogue: save first if needed (the checker reads the file), then pick a CSV.
+func start_checker() -> void:
+	# deferred: after "Save" in the unsaved question, a Save-as dialog may only just be closing
+	ed.files.confirm_unsaved(func(): ed.files.show_file_dialog.call_deferred("check"))
+
+
+## Run tools/dialogue_demo.py on a CSV in its own console window.
+## Done with a small .bat file, so the window stays open, finds Python as "py" or
+## "python", and explains what to do if Python isn't installed.
+func run_checker(csv_path: String) -> void:
+	var script_path := ed.app_dir().path_join(CHECKER_SCRIPT)
+	if not FileAccess.file_exists(script_path):
+		ed.set_status("Can't find %s next to BranchWriter" % CHECKER_SCRIPT)
+		Log.warn("checker", "Missing %s" % script_path)
+		return
+	if OS.get_name() != "Windows":
+		ed.set_status("Run it in a terminal: python3 \"%s\" \"%s\"" % [script_path, csv_path])
+		return
+	DirAccess.make_dir_recursive_absolute(OS.get_user_data_dir())
+	var bat := OS.get_user_data_dir().path_join("run_checker.bat")
+	var f := FileAccess.open(bat, FileAccess.WRITE)
+	if f == null:
+		ed.set_status("Could not start the checker (%s)" % error_string(FileAccess.get_open_error()))
+		return
+	var lines := [
+		"@echo off",
+		"chcp 65001 >nul",
+		"title BranchWriter - check and play %s" % csv_path.get_file(),
+		"set \"SCRIPT=%s\"" % script_path.replace("/", "\\"),
+		"set \"CSV=%s\"" % csv_path.replace("/", "\\"),
+		"where py >nul 2>nul || goto try_python",
+		"py \"%SCRIPT%\" \"%CSV%\"",
+		"goto done",
+		":try_python",
+		"where python >nul 2>nul || goto no_python",
+		"python \"%SCRIPT%\" \"%CSV%\"",
+		"goto done",
+		":no_python",
+		"echo Python 3 was not found. Install it from https://www.python.org/downloads/",
+		"echo (tick \"Add python.exe to PATH\"), then try again.",
+		":done",
+		"echo.",
+		"pause",
+	]
+	f.store_string("\r\n".join(PackedStringArray(lines)) + "\r\n")
+	f.close()
+	var err := OS.shell_open(bat)
+	if err != OK:
+		ed.set_status("Could not start the checker (%s)" % error_string(err))
+		return
+	ed.set_status("Checking %s in a new window" % csv_path.get_file())
+	Log.d("checker", "Started %s on %s" % [script_path, csv_path])
+
+
+# ============================================================================
+# Problems list: the Python checker's problems, click one to jump to its node
+# ============================================================================
+
+var problems_panel: PanelContainer
+var problems_title: Label
+var problems_list: ItemList
+
+
+func build_problems_panel(canvas: Control) -> void:
+	problems_panel = PanelContainer.new()
+	problems_panel.visible = false
+	problems_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	problems_panel.offset_left = -470
+	problems_panel.offset_right = -12
+	problems_panel.offset_top = 60  # under the Find bar
+	var box := VBoxContainer.new()
+	problems_panel.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	problems_title = Label.new()
+	problems_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(problems_title)
+	var again := Button.new()
+	again.text = "Check again"
+	again.tooltip_text = "Save and check the dialogue again"
+	again.focus_mode = Control.FOCUS_NONE
+	again.pressed.connect(start_problems)
+	head.add_child(again)
+	var close := Button.new()
+	close.text = "x"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(func(): problems_panel.visible = false)
+	head.add_child(close)
+	problems_list = ItemList.new()
+	problems_list.custom_minimum_size = Vector2(0, 260)
+	problems_list.item_selected.connect(_on_problem_selected)
+	box.add_child(problems_list)
+	canvas.add_child(problems_panel)
+
+
+## Tools > Show problems: the checker reads the saved file, so save first.
+func start_problems() -> void:
+	ed.files.confirm_unsaved(func():
+		if ed.current_file == "":
+			ed.set_status("Save the dialogue first, then show its problems")
+		else:
+			_show_problems.call_deferred())
+
+
+func _show_problems() -> void:
+	var script_path := ed.app_dir().path_join(CHECKER_SCRIPT)
+	if not FileAccess.file_exists(script_path):
+		ed.set_status("Can't find %s next to BranchWriter" % CHECKER_SCRIPT)
+		return
+	var output := []
+	var code := -1
+	for python in ["py", "python", "python3"]:  # whichever is installed
+		output = []
+		code = OS.execute(python, [script_path, ed.current_file, "--json"], output)
+		if code == 0:
+			break
+	var data = JSON.parse_string(output[0] if code == 0 and not output.is_empty() else "")
+	if not data is Dictionary:
+		ed.set_status("Couldn't run the checker: Python 3 is needed (python.org)")
+		Log.warn("problems", "Checker failed (exit code %d): %s" % [code, output])
+		return
+	problems_list.clear()
+	for p in data.get("problems", []):
+		var node_id := str(p.get("node", ""))
+		var text := ("%s: %s" % [node_id, p.get("message", "")]) if node_id != "" else str(p.get("message", ""))
+		var i := problems_list.add_item(text)
+		problems_list.set_item_metadata(i, node_id)
+		problems_list.set_item_tooltip(i, text)
+		if i % 2 == 0:  # every other line a bit lighter, like the Controls list
+			problems_list.set_item_custom_bg_color(i, Color(1, 1, 1, 0.06))
+	var count := problems_list.item_count
+	problems_title.text = "Problems in %s: %d" % [ed.current_file.get_file(), count]
+	if count == 0:
+		problems_list.add_item("No problems found")
+		problems_list.set_item_disabled(0, true)
+	problems_panel.visible = true
+	if count > 0:
+		problems_list.grab_focus()  # the arrow keys walk through the list
+	ed.set_status("%d problem(s) found" % count)
+
+
+func _on_problem_selected(index: int) -> void:
+	var node_id := str(problems_list.get_item_metadata(index))
+	for n in ed.dialogue_nodes():
+		if n.get_id() == node_id:
+			ed.wire_follow.jump_to_node(n, true)
+			return
+	if node_id != "":
+		ed.set_status("There is no node '%s' (any more)" % node_id)
+
+
+# ============================================================================
+# Welcome on the first launch
+# ============================================================================
+
+const EXAMPLE_FILE := "examples/showcase.csv"
+var welcome_dialog: ConfirmationDialog
+
+
+const WELCOME_TEXT := """[b]BranchWriter[/b] turns a branching conversation into a flowchart and saves it as one CSV file.
+
+[b]Nodes[/b]  Each box is one line of dialogue. Fill in the speaker and the text. Press [b]Space[/b] or [b]N[/b] for a new node.
+
+[b]Wires[/b]  Drag from a node's exit dot (right) to another node's entry dot (left) to say what comes next. Drop a wire on empty canvas to make a new node that's already connected.
+
+[b]Choices[/b]  Click [b]+ Add option[/b] to give the player choices, one exit each. Put a condition in the [i]if...[/i] box, like [code]gold >= 5[/code], to only show that option when it's true.
+
+[b]Node types[/b]  Right-click a node to make it a Start, Line, Choice or End node. Ids that start with [code]start_[/code] or [code]end_[/code] do this by themselves.
+
+[b]Handy keys[/b]  Ctrl+T tidies the layout, Ctrl+Z undoes, Ctrl+S saves. [b]Help > Controls[/b] lists every shortcut.
+
+[b]Testing[/b]  [b]Tools > Check and play a dialogue[/b] finds mistakes and lets you play the dialogue through (needs Python 3).
+
+Open the example to see all of this in one dialogue?"""
+
+
+## On the very first launch: show the welcome. Afterwards only via Help > Welcome.
+func show_welcome_once() -> void:
+	if ed.get_setting("welcome_shown", false):
+		return
+	ed.set_setting("welcome_shown", true)
+	Log.d("start", "First launch: showing the welcome")
+	show_welcome()
+
+
+func show_welcome() -> void:
+	if welcome_dialog == null:
+		welcome_dialog = ConfirmationDialog.new()
+		welcome_dialog.title = "Welcome to BranchWriter"
+		welcome_dialog.ok_button_text = "Open the example"
+		welcome_dialog.cancel_button_text = "Start blank"
+		var text := RichTextLabel.new()
+		text.bbcode_enabled = true
+		text.text = WELCOME_TEXT
+		text.fit_content = true
+		text.custom_minimum_size = Vector2(560, 0)
+		welcome_dialog.add_child(text)
+		welcome_dialog.confirmed.connect(_open_example)
+		welcome_dialog.canceled.connect(ed.files.on_new)  # also when the window is closed with X
+		add_child(welcome_dialog)
+	welcome_dialog.popup_centered()
+
+
+func _open_example() -> void:
+	var path := ed.app_dir().path_join(EXAMPLE_FILE)
+	if FileAccess.file_exists(path):
+		ed.files.load_from(path)
+	else:
+		ed.files.on_new()
+		ed.set_status("Can't find %s next to BranchWriter" % EXAMPLE_FILE)

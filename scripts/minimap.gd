@@ -54,7 +54,7 @@ func _state_hash() -> int:
 func _nodes() -> Array[GraphNode]:
 	var out: Array[GraphNode] = []
 	for child in graph.get_children():
-		if child is GraphNode and child.visible:  # (nodes in a folded group are hidden)
+		if child is GraphNode and child.visible and not child.has_meta("expanded_pos"):  # (not nodes in a folded group)
 			out.append(child)
 	return out
 

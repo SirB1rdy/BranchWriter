@@ -36,5 +36,7 @@ scripts/tidy_check.gd
 scripts/tidy_check.gd.uid
 scripts/group_check.gd
 scripts/group_check.gd.uid
+scripts/feature_check.gd
+scripts/feature_check.gd.uid
 __pycache__/
 build/

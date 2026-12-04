@@ -18,14 +18,20 @@ in Excel or Google Sheets.
 ## Building a dialogue
 Each box is a **node**: one line of dialogue (or a choice). Drag from a node's exit dot on the right to
 another node's entry dot on the left to say what comes next. Everything is in the menu bar (File, Edit,
-View, Node, Tools, Help); **Help > Controls** lists every mouse action and shortcut, and
-**Help > Open README** opens this file.
+View, Node, Tools, Help); **Help > Controls** lists every mouse action and shortcut,
+**Help > Open README** opens this file, and **Help > About** shows the version, what's new and a link
+to the GitHub page.
+
+**Node size:** drag a node's bottom-right corner to make it bigger. The text boxes grow with it, so a long
+line can be read without scrolling. The node keeps that size until you drag it again.
 
 Finding your way in a big chart: hover a wire to light it up and click it to jump to its other end;
 select a node to light up all its wires; **F** zooms to the selected nodes (or the whole chart), and
 **Ctrl+F** finds a node by id, speaker, text or option. A wire that goes back to an earlier node (like
 "Back" returning to a hub) is drawn around the nodes in between (through the nearest gap, or over or
-under them), so it never hides behind them; **View > Loop wires around nodes** switches back to plain curves.
+under them), so it never hides behind them. It also stays out of other groups' boxes and off their title
+bars (so they stay easy to click), and loop wires that run side by side each get their own lane instead of
+overlapping. **View > Loop wires around nodes** switches back to plain curves.
 
 **Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
 Save refuses them otherwise.
@@ -35,7 +41,7 @@ plain "next". Click **+ Add option** for a choice; each option gets its own outp
 and conditions may contain `|` (saved as `\|`, see the CSV format).
 
 **Conditions:** the second box on an option row ("if...") makes the option appear only when it is true,
-e.g. `has_key`, `gold >= 10`, `met_birdy and not angry`. Conditional options get a yellow tint.
+e.g. `has_key`, `gold >= 10`, `reputation >= 3 and not angry`. Conditional options get a yellow tint.
 Options *without* text but *with* conditions act as automatic branches: the game takes the first one
 whose condition is true. `and`/`or`/`not` and `&&`/`||`/`!` both work.
 
@@ -89,16 +95,26 @@ this by setting its type to `combo` in `node_types.json`:)
 ## Groups
 A group is a labelled, coloured box around nodes that belong together, like a hub conversation or a shop.
 
-- Select some nodes and press **Ctrl+G** (or **Node > Group selected...**, or right-click a node) and give
-  the group a name. Using the name of an existing group adds the nodes to it.
-- Drag the box by its title to move the whole group. Drag a node onto a box to add it; drag a node well
-  away from the rest of its group to take it out (or **Ctrl+Shift+G**).
-- The **▾** button on the box collapses the group into one small block (▸ expands it again).
-  Find, Show problems and clicking a wire unfold a group when they need to show a node inside it.
-- Right-click the box to rename it, change its colour, collapse it, tidy inside it, select its nodes, or
-  ungroup (the nodes stay).
-- **Tidy** keeps every group together as one block and leaves the layout inside it alone. To tidy the
-  inside of one group, click its title (so the box is selected) and press **Ctrl+T**.
+- **Make one:** select nodes and press **Ctrl+G** (or right-click a node), then name it. Using an existing
+  name adds the nodes to that group.
+- **Move:** drag the coloured title bar to move the whole group. Drag a node onto a box to add it, or well
+  away from its group to take it out (or **Ctrl+Shift+G**).
+- **Fold:** click the title bar to fold/unfold. Folded, the group is one block showing how many nodes are
+  inside; wires into the group end on its left side, wires out start on its right. Unfolded, every node is
+  back in place. Find, Show problems and clicking a wire unfold it when needed.
+- **Resize:** drag the box's left, right or bottom edge (or a corner). It never gets smaller than its nodes.
+- **More:** right-click the box to rename, recolour, fold, tidy inside, select its nodes or ungroup.
+- **Tidy** moves each group as one block and keeps its inside layout. To tidy inside one group, click an
+  empty spot in its box and press **Ctrl+T**.
+
+## Lock
+Select a node or group and press **Ctrl+L** to lock it; **Ctrl+L** again unlocks.
+Also in the Node menu and when you right-click a node or a box ("Lock group" locks all its nodes).
+- A locked node shows "locked" in its title bar. **Tidy** leaves it where it is and keeps every other
+  node clear of it (they move down their column instead). It can't be dragged either; turn off
+  **View > Locked nodes can't be dragged** to still move locked nodes by hand.
+- A group with a locked node stays where it is too, and Tidy keeps clear of its box. Tidy inside that group still arranges its unlocked nodes around the locked ones.
+- Locks are saved in the file (`locked` column).
 
 ## Your saves
 Open and Save start in the `saves/` folder next to `BranchWriter.exe`. Each folder you save
@@ -138,8 +154,10 @@ with any text editor and restart the editor. If it's missing, the built-in defau
   included) when you finish typing its id or open a file.
 
 ## The CSV format
-One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then `group`, `group_color`,
-`options`, `conditions`, `next`, `x`, `y`. (The example below has no groups, so those two columns are left out.)
+One row per node. Columns: `id`, `type`, the fields from `node_types.json`, `options`, `conditions` and
+`next`: that's the dialogue. After `next` come the columns only the editor uses: `group`, `group_color`,
+`group_box`, `locked`, `x`, `y`. **File > Export clean CSV...** writes the file without them, and that's
+the file to give your game. (The example below has no groups or locks, so it leaves those four out.)
 
 (From `examples/chapter1.csv`.)
 
@@ -154,11 +172,17 @@ One row per node. Columns: `id`, `type`, the fields from `node_types.json`, then
 - An empty `next` means the dialogue ends there.
 - `type` is empty for Auto nodes. Files without a `type`, `conditions` or `group` column still open.
 - `group` is the name of the node's group (empty when it isn't in one). `group_color` is that group's
-  colour in the editor, written only on the group's first row so it can't disagree with itself.
-  Games can ignore both.
+  colour in the editor, and `group_box` how far its box was dragged bigger (`left|right|bottom`, empty
+  when it wasn't). Both are written only on the group's first row, so they can't disagree with themselves.
+  Export clean leaves all three out.
+- `locked` is `1` for a locked node (see Lock) and empty otherwise.
 - `x` and `y` are only for the editor's layout and are always the last two columns.
-- **File > Export clean CSV...** saves a copy without `group`, `group_color`, `x` and `y`, for handing to
-  the game or to other people. Opening a file without `x`/`y` tidies it automatically.
+- **File > Export clean CSV...** saves a copy that stops at `next`, for handing to the game or to other
+  people. Opening a file without `x`/`y` tidies it automatically.
+- The game reader (`dialogue_data.gd`) and the checker read up to `next` and ignore anything after it,
+  so they also work on a full save.
+- Text may contain commas, quotes and line breaks: such a cell is saved in double quotes (the CSV
+  standard), and every reader here, Excel and Google Sheets handle that.
 - Inside `options`, `conditions` and `next`, a `|` that's part of the text is written as `\|` and a
   backslash as `\\` (e.g. `Left \| or right?`). The editor does this for you when saving; other backslashes are left as they are.
 
@@ -196,10 +220,6 @@ condition passed. Commands: a number picks an option, Enter continues, `v` shows
 `s gold=12` sets one, `r` re-shows the node (to re-check options), `b` goes back, `q` quits.
 Conditions are checked the way the game does: `and`, `or`, `not`, comparisons, `true`/`false`;
 an unknown variable counts as false.
-
-## Opening the CSV in Excel
-The files are UTF-8 with commas. If Excel puts everything in one column, open the file with
-**Data > From Text/CSV** and choose comma as the delimiter. Google Sheets and LibreOffice open them directly.
 
 ## License
 MIT, see [LICENSE](LICENSE).

@@ -1,0 +1,315 @@
+extends Control
+class_name BWFiles
+## Files: new, open, save, Save as and Export clean CSV, plus the * for unsaved changes and
+## asking before they're lost.
+##
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
+## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+
+const Schema = preload("res://scripts/schema.gd")
+const CsvIO = preload("res://scripts/csv_io.gd")
+const ValueLists = preload("res://scripts/value_lists.gd")
+const Log = preload("res://scripts/debug_log.gd")
+
+## Columns only the editor uses. They come after "next", and Export clean leaves them out.
+const EDITOR_COLUMNS := ["group", "group_color", "group_box", "locked", "x", "y"]
+
+var ed: BWEditor
+
+
+# ============================================================================
+# Files: new, open, save
+# ============================================================================
+
+var file_dialog: FileDialog
+var _dialog_mode := ""           # "open", "save" or "check"
+
+
+func on_new() -> void:
+	Log.d("file", "New dialogue")
+	ed.clear_graph()
+	ed.current_file = ""
+	ed.lists.clear_learned()
+	ed.lists.use_folder(ValueLists.default_saves_dir())
+	ed.reset_history()
+	ed.set_status("New dialogue")
+
+
+func on_save() -> void:
+	if ed.current_file == "":
+		show_file_dialog("save")
+	else:
+		save_to(ed.current_file)
+
+
+func show_file_dialog(mode: String) -> void:
+	_dialog_mode = mode
+	if mode == "open":
+		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		file_dialog.title = "Open dialogue CSV"
+	elif mode == "check":
+		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		file_dialog.title = "Pick a dialogue to check and play"
+		if ed.current_file != "":
+			file_dialog.current_path = ed.current_file  # suggest the open dialogue
+	elif mode == "export":
+		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		file_dialog.title = "Export clean CSV (no positions or groups)"
+		if ed.current_file != "":
+			file_dialog.current_path = ed.current_file.get_basename() + "_clean.csv"
+	else:
+		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		file_dialog.title = "Save dialogue CSV"
+	file_dialog.popup_centered_ratio(0.6)
+
+
+func on_file_selected(path: String) -> void:
+	Log.d("file", "File picked (%s): %s" % [_dialog_mode, path])
+	if _dialog_mode == "open":
+		load_from(path)
+	elif _dialog_mode == "check":
+		ed.help_tools.run_checker(path)
+	elif _dialog_mode == "export":
+		if path.get_extension().to_lower() != "csv":
+			path += ".csv"
+		save_to(path, true)
+	else:
+		if path.get_extension().to_lower() != "csv":
+			path += ".csv"
+		save_to(path)
+		if after_save.is_valid() and not dirty:  # e.g. "Save" in the unsaved-changes question
+			var then := after_save
+			after_save = Callable()
+			then.call()
+
+
+## Write the dialogue to `path`. With `clean` it writes a copy for the game: no x, y,
+## or group columns, and the open file (and its unsaved state) stays the same.
+func save_to(path: String, clean := false) -> void:
+	Log.d("file", "%s to %s" % ["Exporting clean copy" if clean else "Saving", path])
+	var names := Schema.field_names(ed.fields)
+	var nodes := ed.dialogue_nodes()
+
+	# Check ids first: the game uses them as keys, so they must be unique.
+	var id_of := {}      # internal name -> id
+	var seen := {}
+	for node in nodes:
+		var id: String = node.get_id()
+		if id == "" or seen.has(id) or id.contains(CsvIO.LIST_SEPARATOR):
+			Log.warn("file", "Save blocked by id '%s'" % id)
+			ed.set_status("Not saved: id '%s' is empty, used twice, or contains '%s'" % [id, CsvIO.LIST_SEPARATOR])
+			node.selected = true
+			return
+		seen[id] = true
+		id_of[str(node.name)] = id
+
+	# The dialogue itself comes first and ends with "next"; the editor-only columns come after
+	# it, so Export clean is the same file with those last columns cut off.
+	var header := PackedStringArray(["id", "type"])
+	header.append_array(PackedStringArray(names))
+	header.append_array(PackedStringArray(["options", "conditions", "next"]))
+	if not clean:
+		header.append_array(PackedStringArray(EDITOR_COLUMNS))
+
+	# Where each exit leads, looked up once: "internal name:port" -> internal name of the target
+	var target_of := {}
+	for c in ed.graph.get_connection_list():
+		target_of["%s:%d" % [c["from_node"], c["from_port"]]] = str(c["to_node"])
+
+	var rows := []
+	var colour_written := {}  # a group's colour and box go on its first row only, so they can't disagree
+	for node in nodes:
+		var row := [id_of[str(node.name)], node.get_type()]
+		for f in names:
+			row.append(node.get_field(f))
+		var options := PackedStringArray()
+		var conditions := PackedStringArray()
+		var nexts := PackedStringArray()
+		for port in (0 if node.outputs_hidden() else node.output_count()):  # no exits for e.g. End
+			options.append(node.get_output_label(port))
+			conditions.append(node.get_output_condition(port))
+			nexts.append(id_of.get(target_of.get("%s:%d" % [node.name, port], ""), ""))
+		row.append(CsvIO.join_list(options))      # a | inside a text is written as \|
+		row.append(CsvIO.join_list(conditions))
+		row.append(CsvIO.join_list(nexts))
+		if not clean:  # the editor-only columns, in the order of EDITOR_COLUMNS
+			var group := ed.grouping.group_of(node)
+			row.append(group)
+			if group != "" and ed.grouping.boxes.has(group) and not colour_written.has(group):
+				row.append(ed.grouping.boxes[group].get_meta("color"))
+				row.append(ed.grouping.box_text(ed.grouping.boxes[group]))
+				colour_written[group] = true
+			else:
+				row.append("")
+				row.append("")
+			row.append("1" if ed.locks.is_locked(node) else "")
+			var pos := ed.grouping.node_pos(node)  # (where it is when its group is unfolded)
+			row.append(str(roundi(pos.x)))
+			row.append(str(roundi(pos.y)))
+		rows.append(row)
+
+	var err := CsvIO.write_rows(path, header, rows)
+	if err != OK:
+		ed.set_status("Could not %s: %s" % ["export" if clean else "save", error_string(err)])
+		return
+	if clean:
+		ed.set_status("Exported a clean copy (%d nodes) to %s" % [rows.size(), path.get_file()])
+		return
+	ed.current_file = path
+	set_dirty(false)
+	ed.lists.use_folder(path.get_base_dir(), true)  # keep the speaker list next to the save
+	ed.set_status("Saved %d nodes to %s" % [rows.size(), path.get_file()])
+	Log.d("file", "Saved %d rows, columns: %s" % [rows.size(), ", ".join(header)])
+
+
+func load_from(path: String) -> void:
+	Log.d("file", "Opening %s" % path)
+	var rows := CsvIO.read_rows(path)
+	if rows.is_empty():
+		ed.set_status("Nothing to open in %s" % path.get_file())
+		return
+
+	ed.clear_graph()
+	ed.lists.clear_learned()
+	ed.lists.use_folder(path.get_base_dir())  # the speaker list that belongs with this file
+	var node_by_id := {}
+	var highest := 0
+
+	# 1) Recreate every node with its fields, position and options.
+	#    Each row is turned into the same data undo uses, so build_node() makes both.
+	var names := Schema.field_names(ed.fields)
+	# A group's colour is written once (on its first row); older files repeat it on every
+	# row. Either way the first colour found for a group name is the one used.
+	var group_colors := {}
+	var group_boxes := {}  # how far each group's box was dragged bigger (first one found)
+	for row in rows:
+		var g := str(row.get("group", "")).strip_edges()
+		var c := str(row.get("group_color", "")).strip_edges()
+		if g != "" and c != "" and not group_colors.has(g):
+			group_colors[g] = c
+		var box := str(row.get("group_box", "")).strip_edges()
+		if g != "" and box != "" and not group_boxes.has(g):
+			group_boxes[g] = box
+	for row in rows:
+		var id: String = row.get("id", "")
+		var options: PackedStringArray = CsvIO.split_list(str(row.get("options", "")))
+		var conditions: PackedStringArray = CsvIO.split_list(str(row.get("conditions", "")))
+		var nexts: PackedStringArray = CsvIO.split_list(str(row.get("next", "")))
+		var data := {
+			"pos": Vector2(float(row.get("x", "0")), float(row.get("y", "0"))),
+			"type": str(row.get("type", "")), "fields": {}, "options": [], "conditions": [],
+			"group": str(row.get("group", "")).strip_edges(),
+			"group_color": group_colors.get(str(row.get("group", "")).strip_edges(), ""),
+			"locked": str(row.get("locked", "")).strip_edges().to_lower() in ["1", "true", "yes", "x"],
+		}
+		for f in names:  # columns that aren't in the schema are ignored
+			if row.has(f):
+				data["fields"][f] = row[f]
+				ed.lists.learn(f, row[f])  # so combo fields suggest names used in this file
+		for port in maxi(options.size(), maxi(conditions.size(), nexts.size())):
+			data["options"].append(options[port] if port < options.size() else "")
+			data["conditions"].append(conditions[port] if port < conditions.size() else "")
+		var node = ed.build_node(data, id)
+		if node.get_type() == "" and node.type_from_rules() != "":
+			node.set_type(node.type_from_rules())  # e.g. an Auto node with "end" in its id becomes End
+		node_by_id[id] = node
+		if id.begins_with("n") and id.substr(1).is_valid_int():
+			highest = maxi(highest, id.substr(1).to_int())
+	ed.next_id = highest + 1
+
+	# 2) Draw the wires using the "next" column.
+	var missing := 0
+	for row in rows:
+		var from_node = node_by_id[row.get("id", "")]
+		var nexts: PackedStringArray = CsvIO.split_list(str(row.get("next", "")))
+		for port in nexts.size():
+			var target := nexts[port].strip_edges()
+			if target == "":
+				continue
+			if node_by_id.has(target) and node_by_id[target].input_hidden():
+				Log.warn("file", "'%s' leads into '%s', which can't have anything leading into it (its type hides input); wire skipped" % [row.get("id", ""), target])
+			elif node_by_id.has(target):
+				ed.graph.connect_node(from_node.name, port, node_by_id[target].name, 0)
+			else:
+				missing += 1
+				Log.warn("file", "Node '%s' points to unknown id '%s'" % [row.get("id", ""), target])
+
+	for g in group_boxes:
+		if ed.grouping.boxes.has(g):
+			ed.grouping.boxes[g].set_meta("extra", ed.grouping.box_from_text(group_boxes[g]))
+	ed.grouping.fit_frames()
+
+	# A file without positions (e.g. a clean export): lay it out instead of stacking it at 0,0.
+	var placed := not rows.is_empty() and rows[0].has("x") and rows[0].has("y")
+	if not placed:
+		var targets := ed.tidying.tidy_positions(ed.dialogue_nodes())
+		for item in targets:
+			item.position_offset = targets[item]
+
+	ed.current_file = path
+	ed.reset_history()
+	var msg := "Opened %s (%d nodes)" % [path.get_file(), rows.size()]
+	if not placed:
+		msg += ", no positions in the file so it was tidied"
+	if missing > 0:
+		msg += ", %d links point to ids that don't exist" % missing
+	ed.set_status(msg)
+	Log.d("file", msg)
+	Log.d("file", "Columns in file: %s" % ", ".join(PackedStringArray(rows[0].keys())))
+
+
+# ============================================================================
+# Unsaved changes: the * in the title, and asking before they are lost
+# ============================================================================
+
+var save_button: Button
+var unsaved_dialog: ConfirmationDialog
+var dirty := false                  # unsaved changes since the last save/open/new
+var _after_unsaved := Callable()     # what to do after the unsaved-changes question
+var after_save := Callable()        # what to do after a Save-as dialog finishes
+
+
+func set_dirty(value: bool) -> void:
+	dirty = value
+	if save_button:
+		save_button.text = "Save *" if dirty else "Save"
+	var file_name := ed.current_file.get_file() if ed.current_file != "" else "Untitled"
+	get_window().title = "%s%s - BranchWriter" % [file_name, " *" if dirty else ""]
+
+
+## Run `then` right away if everything is saved; otherwise ask Save / Don't save / Cancel first.
+func confirm_unsaved(then: Callable) -> void:
+	if not ed.edit_timer.is_stopped():
+		ed.commit()  # count typing that hasn't become an undo step yet
+	if not dirty:
+		then.call()
+		return
+	_after_unsaved = then
+	var file_name := ed.current_file.get_file() if ed.current_file != "" else "This dialogue"
+	unsaved_dialog.dialog_text = "%s has unsaved changes.\nSave them first?" % file_name
+	Log.d("file", "Asking about unsaved changes")
+	unsaved_dialog.popup_centered()
+
+
+func on_unsaved_save() -> void:
+	var then := _after_unsaved
+	_after_unsaved = Callable()
+	if ed.current_file == "":
+		after_save = then  # continue once the Save-as dialog has saved
+		show_file_dialog("save")
+	else:
+		save_to(ed.current_file)
+		if not dirty and then.is_valid():
+			then.call()
+
+
+func on_unsaved_custom_action(action: StringName) -> void:
+	if action != "discard":
+		return
+	unsaved_dialog.hide()
+	Log.d("file", "Unsaved changes discarded")
+	var then := _after_unsaved
+	_after_unsaved = Callable()
+	if then.is_valid():
+		then.call()
+

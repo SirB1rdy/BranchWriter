@@ -10,7 +10,8 @@ extends RefCounted
 ##   { "id": "n2", "speaker": "...", "text": "...", "prompt": "...",
 ##     "options": [ {"text": "Look around", "condition": "", "next": "n3"},
 ##                  {"text": "Open the door", "condition": "has_key", "next": "n5"} ] }
-## The x and y columns are left out.
+## Expects a file from Export clean: id, type, your fields, then options, conditions, next.
+## A full save works too: everything after the "next" column is editor data and is ignored.
 ##
 ## Example:
 ##   var nodes := DialogueData.load_csv("res://dialogue/chapter1.csv")
@@ -28,7 +29,6 @@ extends RefCounted
 
 const DELIMITER := ","        # keep the same as in the editor's csv_io.gd
 const LIST_SEPARATOR := "|"   # a | inside an option text or condition is written as \|
-const SKIP_COLUMNS := ["group_color", "options", "conditions", "next", "x", "y"]
 
 
 static func load_csv(path: String) -> Dictionary:
@@ -36,7 +36,7 @@ static func load_csv(path: String) -> Dictionary:
 	for row in _read(path):
 		var node := {}
 		for key in row:
-			if not key in SKIP_COLUMNS:
+			if not key in ["options", "conditions", "next"]:
 				node[key] = row[key]
 		var texts := split_list(row.get("options", ""))
 		var conds := split_list(row.get("conditions", ""))
@@ -116,6 +116,10 @@ static func _read(path: String) -> Array[Dictionary]:
 	var header := f.get_csv_line(DELIMITER)
 	if header.size() > 0:
 		header[0] = header[0].trim_prefix(char(0xFEFF))
+	# The dialogue ends with the "next" column; anything after it is only for the editor.
+	var last := header.find("next")
+	if last != -1:
+		header = header.slice(0, last + 1)
 	while not f.eof_reached():
 		var line := f.get_csv_line(DELIMITER)
 		if line.size() == 1 and line[0].strip_edges() == "":
