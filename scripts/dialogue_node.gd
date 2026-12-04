@@ -22,7 +22,7 @@ signal id_finished
 const ComboField = preload("res://scripts/combo_field.gd")
 const Log = preload("res://scripts/debug_log.gd")
 const PORT_COLOR := Color(0.85, 0.85, 0.85)
-const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  met_birdy and not angry\nLeave empty to always show it."
+const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  reputation >= 3 and not angry\nLeave empty to always show it."
 
 var _id_edit: LineEdit
 var _editors := {}               # field name -> the Control that edits it
@@ -35,6 +35,7 @@ var _lists  # value_lists.gd: pick-lists for combo fields
 var _types := {}                 # node types from node_types.json: name -> {color, hide}
 var _node_type := ""             # "" = Auto (coloured by color_rules)
 var _field_boxes := {}           # field name -> the row (label + editor), so it can be hidden
+var _dragged_height := 0.0       # how tall you made the node by dragging its corner (0 = fit)
 
 
 func setup(internal_name: String, id: String, fields: Array, color_hex: String, color_rules: Array = [], lists = null, types: Dictionary = {}) -> void:
@@ -43,7 +44,9 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	name = internal_name
 	title = id
 	resizable = true
-	resize_request.connect(func(new_size: Vector2): size = new_size)
+	resize_request.connect(func(new_size: Vector2):
+		_dragged_height = new_size.y  # remembered, so the node doesn't snap back when it changes
+		size = new_size)
 	custom_minimum_size = Vector2(380, 0)
 	_make_opaque()
 	_fallback_color = color_hex
@@ -129,6 +132,10 @@ func _add_field(field: Dictionary) -> void:
 			var te := TextEdit.new()
 			te.custom_minimum_size = Vector2(0, 70)
 			te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+			# A node made bigger by dragging gives the extra room to its text boxes, so
+			# you don't have to scroll when there's space to show it all.
+			te.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			editor = te
 		"enum":
 			var ob := OptionButton.new()
@@ -318,7 +325,7 @@ func set_type(type_name: String) -> void:
 	_refresh_slots()
 	_current_color = ""  # force a recolour
 	_update_color()
-	size = Vector2(size.x, 0)  # shrink to fit
+	size = Vector2(size.x, _dragged_height)  # shrink to fit (or to the height you dragged it to)
 	Log.d("type", "%s is now type '%s' (hidden_fields: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden_fields])
 
 
