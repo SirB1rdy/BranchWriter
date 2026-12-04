@@ -22,6 +22,7 @@ signal id_finished
 const ComboField = preload("res://scripts/combo_field.gd")
 const Log = preload("res://scripts/debug_log.gd")
 const PORT_COLOR := Color(0.85, 0.85, 0.85)
+const OPTION_STRIPE := Color(1, 1, 1, 0.06)  # every other option row, so it's clear which dot is whose
 const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  reputation >= 3 and not angry\nLeave empty to always show it."
 
 var _id_edit: LineEdit
@@ -240,6 +241,7 @@ func add_output() -> void:
 	_watch(text_edit)
 	_watch(cond_edit)
 
+	row.draw.connect(_draw_option_stripe.bind(row))
 	add_child(row)
 	move_child(row, _add_button.get_index())  # keep the button last
 	_output_rows.append(row)
@@ -402,6 +404,18 @@ func _refresh_slots() -> void:
 		set_slot(row.get_index(), false, 0, PORT_COLOR, not hide_outputs, 0, PORT_COLOR)
 		# the remove button is greyed out when this is the only exit
 		(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
+		row.queue_redraw()  # which rows are striped depends on their order
+
+
+## With several options, every other option row gets a lighter band across the whole
+## node, up to its exit dot, so it's easy to see which wire belongs to which option.
+func _draw_option_stripe(row: Control) -> void:
+	var port := _output_rows.find(row)
+	if port == -1 or port % 2 == 1 or _output_rows.size() < 2 or outputs_hidden():
+		return
+	var gap := float(get_theme_constant("separation"))
+	# the row draws it under its text boxes, stretched from the node's left edge to its right edge
+	row.draw_rect(Rect2(Vector2(-row.position.x, -gap / 2.0), Vector2(size.x, row.size.y + gap)), OPTION_STRIPE)
 
 
 ## Godot's default node background is see-through, so wires behind a node show through
