@@ -24,9 +24,9 @@ const WHATS_NEW := [
 	"Folding and opening a group keeps the layout inside it",
 	"Click inside a group's box to select it",
 	"Loop wires stay out of group boxes and title bars, and side-by-side loops no longer overlap",
-	"Wires follow right away when nodes move",
-	"Make a node bigger and its text fields grow with it",
+	"Scale a node and its fields grow to fill it",
 	"Lock (Ctrl+L): Tidy leaves locked nodes and groups where they are and lays the rest out around them",
+	"Improved UI readability: striped rows in Help > Controls, Show problems and a node's options",
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
