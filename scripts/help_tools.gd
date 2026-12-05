@@ -3,8 +3,9 @@ class_name BWHelpTools
 ## Help (Controls, README, About), Tools (Check and play a dialogue, Show problems) and the
 ## welcome on the first launch.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
-## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
+## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
+## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
 
 const Log = preload("res://scripts/debug_log.gd")
 
@@ -44,6 +45,10 @@ const CONTROLS := [
 	["Tidy layout", "Ctrl+T or the Tidy button"],
 	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
 	["List the problems", "Tools > Show problems; click one (or use the arrow keys) to jump to its node"],
+	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
+	["Variables", "View > Variables panel: click a use to jump to it; Rename... changes it everywhere"],
+	["Dock or move a panel", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
+	["Resize a panel", "Drag its edges (a sidebar's inner edge makes the sidebar wider)"],
 	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
 	["Nodes", ""],
 	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
@@ -51,6 +56,7 @@ const CONTROLS := [
 	["Box select", "Left-drag on empty canvas"],
 	["Select all", "Ctrl+A"],
 	["Find a node", "Ctrl+F: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
+	["Find and replace", "Ctrl+H: Replace = the shown node, All = every found node (ids stay as they are)"],
 	["Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"],
 	["Duplicate", "Ctrl+D"],
 	["Delete selected", "Delete"],
@@ -69,12 +75,15 @@ const CONTROLS := [
 	["Wires", ""],
 	["Connect", "Drag from an output dot to an input dot"],
 	["Disconnect", "Drag a wire off its input dot"],
+	["Delete a wire", "Ctrl+right-click it, or right-click it for its menu (go to either end, delete)"],
 	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
 	["Tidy style", "View > Tidy style: compact, or spacious and easier to read"],
 	["See a node's wires", "Select the node: its wires light up"],
 	["Files and undo", ""],
 	["New / Open", "Ctrl+N / Ctrl+O"],
 	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
+	["Export", "File > Export: Clean CSV, Clean JSON (for the game) or Full JSON (everything)"],
+	["Import a JSON", "File > Import JSON; it asks where to save it as a CSV"],
 	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z (in a text box: that text only)"],
 	["Quit", "Ctrl+Q"],
 ]
@@ -256,11 +265,8 @@ var problems_list: ItemList
 
 func build_problems_panel(canvas: Control) -> void:
 	problems_panel = PanelContainer.new()
+	ed.solid_panel(problems_panel)
 	problems_panel.visible = false
-	problems_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	problems_panel.offset_left = -470
-	problems_panel.offset_right = -12
-	problems_panel.offset_top = 60  # under the Find bar
 	var box := VBoxContainer.new()
 	problems_panel.add_child(box)
 	var head := HBoxContainer.new()
@@ -270,7 +276,7 @@ func build_problems_panel(canvas: Control) -> void:
 	head.add_child(problems_title)
 	var again := Button.new()
 	again.text = "Check again"
-	again.tooltip_text = "Save and check the dialogue again"
+	again.tooltip_text = "Check the dialogue again (the list also updates by itself while you work)"
 	again.focus_mode = Control.FOCUS_NONE
 	again.pressed.connect(start_problems)
 	head.add_child(again)
@@ -280,66 +286,50 @@ func build_problems_panel(canvas: Control) -> void:
 	close.pressed.connect(func(): problems_panel.visible = false)
 	head.add_child(close)
 	problems_list = ItemList.new()
-	problems_list.custom_minimum_size = Vector2(0, 260)
+	problems_list.custom_minimum_size = Vector2(0, 40)
+	problems_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	problems_list.item_selected.connect(_on_problem_selected)
 	box.add_child(problems_list)
 	canvas.add_child(problems_panel)
+	ed.panels.add_panel("problems", problems_panel, head, {"mode": "dock", "side": "right", "slot": "top"})
 
 
-## Tools > Show problems: the checker reads the saved file, so save first.
+## Tools > Show problems: every problem in the chart, checked in the editor (checks.gd),
+## so it works without saving and without Python. The list updates while you work.
 func start_problems() -> void:
-	ed.files.confirm_unsaved(func():
-		if ed.current_file == "":
-			ed.set_status("Save the dialogue first, then show its problems")
-		else:
-			_show_problems.call_deferred())
+	show_problems()
+	problems_panel.visible = true
+	if problems_list.item_count > 0 and not problems_list.is_item_disabled(0):
+		problems_list.grab_focus()  # the arrow keys walk through the list
+	ed.set_status("%d problem(s) found" % _problem_count)
 
 
-func _show_problems() -> void:
-	var script_path := ed.app_dir().path_join(CHECKER_SCRIPT)
-	if not FileAccess.file_exists(script_path):
-		ed.set_status("Can't find %s next to BranchWriter" % CHECKER_SCRIPT)
-		return
-	var output := []
-	var code := -1
-	for python in ["py", "python", "python3"]:  # whichever is installed
-		output = []
-		code = OS.execute(python, [script_path, ed.current_file, "--json"], output)
-		if code == 0:
-			break
-	var data = JSON.parse_string(output[0] if code == 0 and not output.is_empty() else "")
-	if not data is Dictionary:
-		ed.set_status("Couldn't run the checker: Python 3 is needed (python.org)")
-		Log.warn("problems", "Checker failed (exit code %d): %s" % [code, output])
-		return
+var _problem_count := 0
+
+func show_problems() -> void:
+	var problems: Array = ed.checks.problems()
+	_problem_count = problems.size()
 	problems_list.clear()
-	for p in data.get("problems", []):
-		var node_id := str(p.get("node", ""))
-		var text := ("%s: %s" % [node_id, p.get("message", "")]) if node_id != "" else str(p.get("message", ""))
+	for p in problems:
+		var text := "%s: %s" % [p["id"], p["message"]] if p["id"] != "" else str(p["message"])
 		var i := problems_list.add_item(text)
-		problems_list.set_item_metadata(i, node_id)
+		problems_list.set_item_metadata(i, p["node"])
 		problems_list.set_item_tooltip(i, text)
 		if i % 2 == 0:  # every other line a bit lighter, like the Controls list
 			problems_list.set_item_custom_bg_color(i, Color(1, 1, 1, 0.06))
-	var count := problems_list.item_count
-	problems_title.text = "Problems in %s: %d" % [ed.current_file.get_file(), count]
-	if count == 0:
+	var file_name := ed.current_file.get_file() if ed.current_file != "" else "this dialogue"
+	problems_title.text = "Problems in %s: %d" % [file_name, _problem_count]
+	if _problem_count == 0:
 		problems_list.add_item("No problems found")
 		problems_list.set_item_disabled(0, true)
-	problems_panel.visible = true
-	if count > 0:
-		problems_list.grab_focus()  # the arrow keys walk through the list
-	ed.set_status("%d problem(s) found" % count)
 
 
 func _on_problem_selected(index: int) -> void:
-	var node_id := str(problems_list.get_item_metadata(index))
-	for n in ed.dialogue_nodes():
-		if n.get_id() == node_id:
-			ed.wire_follow.jump_to_node(n, true)
-			return
-	if node_id != "":
-		ed.set_status("There is no node '%s' (any more)" % node_id)
+	var node = problems_list.get_item_metadata(index)
+	if node != null and is_instance_valid(node):
+		ed.wire_follow.jump_to_node(node, true)
+	else:
+		ed.set_status("That node isn't there any more")
 
 
 # ============================================================================

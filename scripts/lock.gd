@@ -5,8 +5,9 @@ class_name BWLock
 ## Locking a group locks all its nodes. Saved in the "locked" column ("1"), which Export
 ## clean leaves out.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
-## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
+## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
+## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
 
 var ed: BWEditor
 

@@ -295,6 +295,29 @@ func _lane_options(a: Vector2, b: Vector2) -> Array:
 	return options
 
 
+## The wire nearest to `local_point` (in the canvas), within `max_distance` pixels, or {}.
+## Godot's own get_closest_connection_at_point() only looks inside the box between a
+## wire's two ends, so it misses loop wires that run around the nodes in between; this
+## measures the wire as it's drawn.
+func closest_wire(local_point: Vector2, max_distance: float) -> Dictionary:
+	var p := local_point + scroll_offset
+	var best := {}
+	var best_distance := max_distance
+	for c in get_connection_list():
+		var a := get_node_or_null(NodePath(str(c["from_node"]))) as GraphNode
+		var b := get_node_or_null(NodePath(str(c["to_node"]))) as GraphNode
+		if a == null or b == null:
+			continue
+		var pts := _get_connection_line((a.position_offset + out_dot(a, c["from_port"])) * zoom,
+				(b.position_offset + in_dot(b, c["to_port"])) * zoom)
+		for i in pts.size() - 1:
+			var d := p.distance_to(Geometry2D.get_closest_point_to_segment(p, pts[i], pts[i + 1]))
+			if d < best_distance:
+				best_distance = d
+				best = c
+	return best
+
+
 ## Where a node's exit dot is (relative to the node). A hidden node (in a folded group)
 ## has no dots, and Godot then draws its wires from the node's corner, so that's
 ## returned too (without Godot's "index out of bounds" error).

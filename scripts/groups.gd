@@ -4,8 +4,9 @@ class_name BWGroups
 ## bar (click: fold / open, drag: move), folding it into one block, dragging its edges to
 ## make it bigger, Tidy inside one group, the group menu, and what's saved for it.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
-## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
+## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
+## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
 
 const CsvIO = preload("res://scripts/csv_io.gd")
 const Log = preload("res://scripts/debug_log.gd")

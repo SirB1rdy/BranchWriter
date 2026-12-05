@@ -3,8 +3,9 @@ class_name BWWireFollow
 ## Finding your way: wires light up when you hover them or select a node, clicking a wire
 ## jumps to its other end, F zooms to the selection, and Ctrl+F finds nodes.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
-## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
+## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
+## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
 
 const Schema = preload("res://scripts/schema.gd")
 
@@ -39,7 +40,7 @@ func setup_wire_highlight() -> void:
 
 ## Light up the wire under the mouse, and say in the status bar where it goes.
 func hover_wire_at(local_pos: Vector2) -> void:
-	var c := {} if not local_pos.is_finite() else ed.graph.get_closest_connection_at_point(local_pos, WIRE_HOVER_DISTANCE)
+	var c := {} if not local_pos.is_finite() else ed.graph.closest_wire(local_pos, WIRE_HOVER_DISTANCE)
 	if _same_wire(c, hover_wire):
 		return
 	hover_wire = c
@@ -103,7 +104,7 @@ func catch_wire_click(event: InputEventMouse) -> void:
 		if event.pressed:
 			if not ed.mouse_over_graph() or ed.node_under_mouse() != null or ed.grouping.over_group_title():
 				return
-			var c := ed.graph.get_closest_connection_at_point(ed.graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
+			var c := ed.graph.closest_wire(ed.graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
 			if c.is_empty():
 				return
 			_wire_press = event.duplicate()
@@ -121,6 +122,73 @@ func catch_wire_click(event: InputEventMouse) -> void:
 			_wire_press = null
 			_replaying_press = true
 			Input.parse_input_event(press)  # comes back through _input once, then on to Godot
+
+
+# ----------------------------------------------------------------- wire menu
+# Right-click a wire: go to either end, or delete it. Ctrl+right-click deletes it right away.
+
+var wire_menu: PopupMenu
+var _menu_wire := {}
+enum WireItem { GO_FROM, GO_TO, DELETE }
+
+
+func build_wire_menu() -> void:
+	wire_menu = PopupMenu.new()
+	wire_menu.id_pressed.connect(_on_wire_menu)
+	add_child(wire_menu)
+
+
+## The wire under the mouse ({} = none): over the canvas, not over a node or a group's
+## title bar.
+func wire_under_mouse() -> Dictionary:
+	if not ed.mouse_over_graph() or ed.node_under_mouse() != null or ed.grouping.over_group_title():
+		return {}
+	return ed.graph.closest_wire(ed.graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
+
+
+func _node_of(node_name) -> Node:
+	return ed.graph.get_node_or_null(NodePath(str(node_name)))
+
+
+func open_wire_menu(c: Dictionary) -> void:
+	var a = _node_of(c["from_node"])
+	var b = _node_of(c["to_node"])
+	if a == null or b == null:
+		return
+	_menu_wire = c
+	wire_menu.clear()
+	wire_menu.add_item("Go to %s (where it starts)" % a.get_id(), WireItem.GO_FROM)
+	wire_menu.add_item("Go to %s (where it goes)" % b.get_id(), WireItem.GO_TO)
+	wire_menu.add_separator()
+	wire_menu.add_item("Delete wire        Ctrl+right-click", WireItem.DELETE)
+	ed.popup_at_mouse(wire_menu)
+
+
+func _on_wire_menu(id: int) -> void:
+	var c := _menu_wire
+	_menu_wire = {}
+	match id:
+		WireItem.GO_FROM, WireItem.GO_TO:
+			var target = _node_of(c["from_node"] if id == WireItem.GO_FROM else c["to_node"])
+			if target != null:
+				pinned_wire = c
+				_pinned_node = target
+				jump_to_node(target)
+		WireItem.DELETE:
+			delete_wire(c)
+
+
+## Remove one wire (an undo step).
+func delete_wire(c: Dictionary) -> void:
+	var a = _node_of(c["from_node"])
+	var b = _node_of(c["to_node"])
+	ed.graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+	pinned_wire = {}
+	hover_wire = {}
+	refresh_lit_wires()
+	ed.commit()
+	if a != null and b != null:
+		ed.set_status("Deleted the wire from %s to %s" % [a.get_id(), b.get_id()])
 
 
 ## Click on a wire: glide to the other end and select that node.
@@ -187,25 +255,32 @@ func _glide_to(canvas_point: Vector2) -> void:
 
 
 # ============================================================================
-# Find (Ctrl+F): nodes by id or by any text in them
+# Find (Ctrl+F): nodes by id or by any text in them. Replace (Ctrl+H) changes the text
+# in the found nodes: their fields, option texts and conditions (not their ids).
 # ============================================================================
 
 var find_bar: PanelContainer
 var find_edit: LineEdit
 var find_count: Label
+var replace_row: HBoxContainer
+var replace_edit: LineEdit
+var replace_toggle: Button
 var _find_matches := []
 var _find_index := -1
 
 
 func build_find_bar(canvas: Control) -> void:
 	find_bar = PanelContainer.new()
+	ed.solid_panel(find_bar)
 	find_bar.visible = false
 	find_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	find_bar.offset_left = -470
 	find_bar.offset_right = -12
 	find_bar.offset_top = 12
+	var rows := VBoxContainer.new()
+	find_bar.add_child(rows)
 	var row := HBoxContainer.new()
-	find_bar.add_child(row)
+	rows.add_child(row)
 	find_edit = LineEdit.new()
 	find_edit.placeholder_text = "Find a node by id, speaker, text or option..."
 	find_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -226,17 +301,51 @@ func build_find_bar(canvas: Control) -> void:
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.pressed.connect(_find_step.bind(b[2]))
 		row.add_child(btn)
+	replace_toggle = Button.new()
+	replace_toggle.text = "Replace"
+	replace_toggle.tooltip_text = "Show or hide Replace (Ctrl+H)"
+	replace_toggle.toggle_mode = true
+	replace_toggle.focus_mode = Control.FOCUS_NONE
+	replace_toggle.toggled.connect(func(on: bool): replace_row.visible = on)
+	row.add_child(replace_toggle)
 	var close := Button.new()
 	close.text = "x"
 	close.tooltip_text = "Close (Esc)"
 	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(_close_find)
 	row.add_child(close)
+
+	replace_row = HBoxContainer.new()
+	replace_row.visible = false
+	rows.add_child(replace_row)
+	replace_edit = LineEdit.new()
+	replace_edit.placeholder_text = "Replace with..."
+	replace_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if "keep_editing_on_text_submit" in replace_edit:
+		replace_edit.set("keep_editing_on_text_submit", true)
+	replace_edit.text_submitted.connect(func(_t: String): replace_current())
+	replace_edit.gui_input.connect(_on_find_key)
+	replace_row.add_child(replace_edit)
+	var one := Button.new()
+	one.text = "Replace"
+	one.tooltip_text = "Replace in the shown node and go to the next (Enter)"
+	one.focus_mode = Control.FOCUS_NONE
+	one.pressed.connect(replace_current)
+	replace_row.add_child(one)
+	var all := Button.new()
+	all.text = "All"
+	all.tooltip_text = "Replace in every found node (one undo step)"
+	all.focus_mode = Control.FOCUS_NONE
+	all.pressed.connect(replace_all)
+	replace_row.add_child(all)
 	canvas.add_child(find_bar)
 
 
-func open_find() -> void:
+## Ctrl+F opens Find; Ctrl+H opens it with Replace.
+func open_find(with_replace := false) -> void:
 	find_bar.visible = true
+	if with_replace:
+		replace_toggle.button_pressed = true
 	find_edit.grab_focus()
 	find_edit.select_all()
 	_find_update()
@@ -253,6 +362,7 @@ func _on_find_key(event: InputEvent) -> void:
 		return
 	if k.keycode == KEY_ESCAPE:
 		_close_find()
+		replace_edit.release_focus()
 	elif (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER) and k.shift_pressed:
 		_find_step(-1)
 	elif k.keycode == KEY_DOWN:
@@ -264,20 +374,35 @@ func _on_find_key(event: InputEvent) -> void:
 	find_edit.accept_event()
 
 
+## The chart changed while Find is open (undo, redo, a replace...): search again, so the
+## count is right and a word that came back is found again, without moving the view.
+func refresh_find() -> void:
+	var index := _find_index
+	_find_matches = _find_nodes()
+	_find_index = clampi(index, 0, _find_matches.size() - 1) if not _find_matches.is_empty() else -1
+	_find_show(false)
+
+
 ## New search text: list the matching nodes (left to right) and jump to the first.
 func _find_update() -> void:
+	_find_matches = _find_nodes()
+	_find_index = 0 if not _find_matches.is_empty() else -1
+	_find_show()
+
+
+## The nodes that contain the search text, left to right.
+func _find_nodes() -> Array:
 	var text := find_edit.text.strip_edges().to_lower()
-	_find_matches = []
+	var found := []
 	if text != "":
 		var names := Schema.field_names(ed.fields)
 		for n in ed.dialogue_nodes():
 			if _node_text(n, names).contains(text):
-				_find_matches.append(n)
-		_find_matches.sort_custom(func(a, b):
+				found.append(n)
+		found.sort_custom(func(a, b):
 			return a.position_offset.x < b.position_offset.x \
 					or (a.position_offset.x == b.position_offset.x and a.position_offset.y < b.position_offset.y))
-	_find_index = 0 if not _find_matches.is_empty() else -1
-	_find_show()
+	return found
 
 
 ## Everything searchable in a node, in lower case: id, fields, option texts and conditions.
@@ -298,7 +423,7 @@ func _find_step(direction: int) -> void:
 	_find_show()
 
 
-func _find_show() -> void:
+func _find_show(jump := true) -> void:
 	if find_edit.text.strip_edges() == "":
 		find_count.text = ""
 	elif _find_matches.is_empty():
@@ -306,5 +431,78 @@ func _find_show() -> void:
 	else:
 		find_count.text = "%d of %d" % [_find_index + 1, _find_matches.size()]
 		var node = _find_matches[_find_index]
-		if is_instance_valid(node):
+		if jump and is_instance_valid(node):
 			jump_to_node(node, true)
+
+
+# ----------------------------------------------------------------- replace
+
+## The fields Replace may change: the text ones (not dropdowns, tick boxes or numbers).
+func _text_fields() -> Array:
+	return ed.fields.filter(func(f): return str(f.get("type", "string")) in ["string", "multiline", "combo"]) \
+			.map(func(f): return str(f.get("name", "")))
+
+
+## Replace `what` (any case) by `with` in one node's text fields, option texts and
+## conditions. Returns how many times.
+func _replace_in(node, what: String, with: String) -> int:
+	var count := 0
+	for f in _text_fields():
+		var value: String = node.get_field(f)
+		var c := value.countn(what)
+		if c > 0:
+			node.set_field(f, value.replacen(what, with))
+			count += c
+	for port in node.output_count():
+		var label: String = node.get_output_label(port)
+		var c := label.countn(what)
+		if c > 0:
+			node.set_output_label(port, label.replacen(what, with))
+			count += c
+		var cond: String = node.get_output_condition(port)
+		c = cond.countn(what)
+		if c > 0:
+			node.set_output_condition(port, cond.replacen(what, with))
+			count += c
+	return count
+
+
+## Replace in the node that's shown now, then show the next match.
+func replace_current() -> void:
+	var what := find_edit.text.strip_edges()
+	if what == "" or _find_matches.is_empty():
+		ed.set_status("Nothing found to replace")
+		return
+	var index := _find_index
+	var node = _find_matches[index]
+	var count := _replace_in(node, what, replace_edit.text)
+	if count == 0:
+		ed.set_status("Only the id of %s matches; ids aren't replaced" % node.get_id())
+		_find_step(1)
+		return
+	ed.commit()
+	ed.set_status("Replaced %d time(s) in %s" % [count, node.get_id()])
+	_find_update()
+	if not _find_matches.is_empty():  # the next match is now at the same place in the list
+		_find_index = mini(index, _find_matches.size() - 1)
+		_find_show()
+
+
+## Replace in every node that's found, as one undo step.
+func replace_all() -> void:
+	var what := find_edit.text.strip_edges()
+	if what == "" or _find_matches.is_empty():
+		ed.set_status("Nothing found to replace")
+		return
+	var count := 0
+	var nodes := 0
+	for node in _find_matches:
+		var c := _replace_in(node, what, replace_edit.text)
+		count += c
+		nodes += 1 if c > 0 else 0
+	if count == 0:
+		ed.set_status("Only ids match; ids aren't replaced")
+		return
+	ed.commit()
+	ed.set_status("Replaced %d time(s) in %d node(s)" % [count, nodes])
+	_find_update()
