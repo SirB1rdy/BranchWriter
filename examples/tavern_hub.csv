@@ -1,0 +1,10 @@
+﻿id,type,speaker,text,prompt,options,conditions,next,group,group_color,group_box,locked,x,y
+tavern_start,Start,Narrator,Rain drums on the roof of the Crooked Kettle.,,,,tavern_hub,,,,1,0,0
+tavern_hub,Choice,Narrator,The tavern is warm and loud.,Who do you talk to?,The barkeep|The bard by the fire|Leave,||,bar_hello|bard_hello|end_leave,,,,,480,-40
+bar_hello,Choice,Barkeep,What'll it be?,Order something?,An ale [2 gold]|Any news?|Back,gold >= 2||,bar_ale|bar_news|tavern_hub,Barkeep,#c8813a,,,1000,-760
+bar_ale,Line,Barkeep,One ale. Don't spill it on the bard.,,,,tavern_hub,Barkeep,,,,1480,-900
+bar_news,Line,Barkeep,They say the old mill is haunted. I say it's rats.,,,,tavern_hub,Barkeep,,,,1480,-560
+bard_hello,Choice,Bard,"Care for a song, traveller?",What do you say?,"Yes, play something|Heard anything about the mill?|Not now",|heard_mill_story|,bard_song|bard_rumour|tavern_hub,Bard,#7a5cc8,,,1000,380
+bard_song,Line,Bard,A slow song about a ship that never came home.,,,,tavern_hub,Bard,,,,1480,300
+bard_rumour,Line,Bard,"The barkeep's ""rats"" wear boots, friend.",,,,tavern_hub,Bard,,,,1480,640
+end_leave,End,Narrator,You pull up your hood and step back into the rain.,,,,,,,,,2060,-20
