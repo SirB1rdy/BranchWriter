@@ -94,7 +94,9 @@ for option in DialogueData.visible_options(node, vars):              # only opti
     print(option["text"], " -> ", option["next"])
 ```
 Each node has its columns (`id`, `type`, `speaker`, `text`, `prompt`, ...) and `options`: a list of
-`{text, condition, next}`. `x`/`y` are left out. Escaped separators (`\|` for a `|` inside an option
+`{text, condition, next}`. Give the game the file from **File > Export clean CSV...**, which stops at
+the `next` column. A full save works too: everything after `next` (`group`, `x`, `y` and the other
+editor columns) is ignored. Escaped separators (`\|` for a `|` inside an option
 text or condition, `\\` for a backslash) are already undone; `DialogueData.split_list()` does that if
 you read cells yourself. `DialogueData.is_choice(node)` tells you whether
 the player has to pick, or the dialogue just continues. An empty `next` means the dialogue ends.

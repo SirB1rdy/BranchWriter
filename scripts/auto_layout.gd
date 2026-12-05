@@ -43,23 +43,30 @@ const LEGACY_COLUMN_GAP := 100.0
 ## style: "compact" or "spacious" (see STYLES).
 ## The result only depends on the nodes and wires, not on where the nodes are now,
 ## so tidying twice gives the same layout.
-static func arrange(nodes: Array, edges: Array, style := "spacious") -> void:
+## pins: node name -> position, for nodes that are already placed (locked nodes). They are
+## part of the layout like any other node (their wires count, they get a column and a place
+## in it), but they stay exactly where they are; the rest is laid out around them. With
+## pins, the layout comes out in the pins' own coordinates (their columns are moved to
+## where they are), so nothing has to be shifted afterwards.
+static func arrange(nodes: Array, edges: Array, style := "spacious", pins: Dictionary = {}) -> void:
 	if USE_LEGACY:
 		arrange_legacy(nodes, edges)
 		return
 	if nodes.is_empty():
 		return
 	var g := _Graph.new(nodes, edges, STYLES.get(style, STYLES["spacious"]))
+	g.pins = pins
 	g.find_loops()
 	g.assign_columns()
 	g.add_placeholders()
 	g.initial_order()
 	g.reduce_crossings()
+	g.order_pins()
 	g.place()
 	_last_crossings = g.best_crossings
 
 
-## A stand-in that is laid out like a node: main.gd uses one for each group's box,
+## A stand-in that is laid out like a node: tidy.gd uses one for each group's box,
 ## so a group stays together and keeps its own layout inside.
 class Block:
 	var name: String
@@ -105,6 +112,8 @@ class _Graph:
 	var is_dummy := {}             # id -> true for placeholders
 	var y := {}                    # id -> top y
 	var best_crossings := 0
+	var pins := {}                 # id -> fixed position (see arrange())
+	var col_x: Array[float] = []   # left edge of each column
 	var row_gap: float
 	var branch_gap: float
 	var lane: float
@@ -395,6 +404,53 @@ class _Graph:
 			out.append(col.duplicate())
 		return out
 
+	# Pinned nodes keep their top-to-bottom order from where they are: in each column they
+	# swap places among themselves (the free nodes around them stay as ordered).
+	func order_pins() -> void:
+		if pins.is_empty():
+			return
+		for c in columns.size():
+			var col: Array = columns[c]
+			var slots := []
+			var pinned := []
+			for i in col.size():
+				if pins.has(col[i]):
+					slots.append(i)
+					pinned.append(col[i])
+			pinned.sort_custom(func(p, q): return pins[p].y < pins[q].y)
+			for k in slots.size():
+				col[slots[k]] = pinned[k]
+			_update_pos(c)
+
+	# Put a column's pinned nodes back where they are and make room for the free ones:
+	# above the first pinned node they stack upwards from it; further down each keeps clear
+	# of the one above, and one that would land on a pinned node goes below it.
+	func _settle_pins(c: int) -> void:
+		var col: Array = columns[c]
+		var first := -1
+		for i in col.size():
+			if pins.has(col[i]):
+				y[col[i]] = pins[col[i]].y
+				if first < 0:
+					first = i
+		if first < 0:
+			return
+		for i in range(first - 1, -1, -1):
+			y[col[i]] = minf(y[col[i]], y[col[i + 1]] - _gap(col[i], col[i + 1]) - _height(col[i]))
+		var bottom: float = y[col[first]] + _height(col[first])
+		for i in range(first + 1, col.size()):
+			var v: String = col[i]
+			if pins.has(v):
+				bottom = maxf(bottom, y[v] + _height(v))
+				continue
+			var top: float = maxf(y[v], bottom + _gap(col[i - 1], v))
+			for j in range(i + 1, col.size()):
+				var u: String = col[j]
+				if pins.has(u) and top < y[u] + _height(u) + _gap(v, u) and top + _height(v) + _gap(v, u) > y[u]:
+					top = y[u] + _height(u) + _gap(u, v)
+			y[v] = top
+			bottom = maxf(bottom, top + _height(v))
+
 	# 5. Heights and columns.
 	func _height(id: String) -> float:
 		return lane if is_dummy.has(id) else by_name[id].size.y
@@ -429,13 +485,53 @@ class _Graph:
 	func place() -> void:
 		for v in down:
 			down[v].sort_custom(func(p, q): return p[1] < q[1] or (p[1] == q[1] and pos.get(p[0], 0) < pos.get(q[0], 0)))
+		# Columns left to right, worked out first; wider gaps where many wires cross between
+		# two columns. A column with pinned nodes is moved to where they are, and the columns
+		# after it keep their spacing from there.
+		col_x.clear()
+		var x := 0.0
+		var widths := []
+		for c in columns.size():
+			var width := 0.0
+			for v in columns[c]:
+				if not is_dummy.has(v):
+					width = maxf(width, by_name[v].size.x)
+			col_x.append(x)
+			widths.append(width)
+			var links := 0
+			for v in columns[c]:
+				links += down[v].size()
+			x += width + column_gap + COLUMN_GAP_PER_WIRE * mini(links, 10)
+		var base_y := 0.0
+		if not pins.is_empty():
+			var shifts := []
+			for c in columns.size():
+				var target := INF
+				for v in columns[c]:
+					if pins.has(v):
+						target = minf(target, pins[v].x)
+				shifts.append(target - col_x[c] if target != INF else INF)
+			var shift: float = INF
+			for d in shifts:
+				if d != INF:
+					shift = d
+					break
+			for c in columns.size():
+				if shifts[c] != INF:
+					shift = shifts[c]
+				col_x[c] += shift
+			base_y = INF
+			for v in pins:
+				base_y = minf(base_y, pins[v].y)
 		# start: every column stacked from the top
-		for col in columns:
-			var top := 0.0
+		for c in columns.size():
+			var col: Array = columns[c]
+			var top := base_y
 			for i in col.size():
 				y[col[i]] = top
 				if i < col.size() - 1:
 					top += _height(col[i]) + _gap(col[i], col[i + 1])
+			_settle_pins(c)
 		# then move nodes level with their neighbours, sweeping right and left
 		for p in PLACE_PASSES:
 			var going_right := p % 2 == 0
@@ -457,21 +553,16 @@ class _Graph:
 							sum += _middle(down[v][k][0]) - _fan_offset(v, k)
 							n += 1
 					want[v] = (sum / n - _height(v) / 2.0) if n > 0 else y[v]
+					if pins.has(v):
+						want[v] = pins[v].y
 				_fit_column(columns[c], want)
-		# columns left to right; wider gaps where many wires cross between two columns
-		var x := 0.0
+				_settle_pins(c)
 		for c in columns.size():
-			var width := 0.0
 			for v in columns[c]:
-				if not is_dummy.has(v):
-					width = maxf(width, by_name[v].size.x)
-			for v in columns[c]:
-				if not is_dummy.has(v):
-					by_name[v].position_offset = Vector2(x, roundf(y[v]))
-			var links := 0
-			for v in columns[c]:
-				links += down[v].size()
-			x += width + column_gap + COLUMN_GAP_PER_WIRE * mini(links, 10)
+				if pins.has(v):
+					by_name[v].position_offset = pins[v]
+				elif not is_dummy.has(v):
+					by_name[v].position_offset = Vector2(col_x[c], roundf(y[v]))
 
 	# Place one column as close as possible to the wanted heights, keeping the order and
 	# the gaps (weighted "pool adjacent violators": nodes that want to overlap share the
@@ -485,7 +576,7 @@ class _Graph:
 				off += _height(col[i]) + _gap(col[i], col[i + 1])
 		var blocks := []  # [weighted sum, weight, count]
 		for i in col.size():
-			var w := DUMMY_WEIGHT if is_dummy.has(col[i]) else 1.0
+			var w := DUMMY_WEIGHT if is_dummy.has(col[i]) else (1000000.0 if pins.has(col[i]) else 1.0)
 			blocks.append([w * (want[col[i]] - offsets[i]), w, 1])
 			while blocks.size() > 1:
 				var b: Array = blocks[-1]

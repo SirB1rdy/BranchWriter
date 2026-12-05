@@ -4,41 +4,87 @@ extends GraphEdit
 ## ends instead of as a curve straight through them: out to the right, up or down to
 ## the nearest free gap between the nodes (or over the top / under the bottom when
 ## there's none), across, and into its entry from the left. Forward wires stay curves.
-## Loops that share a gap get their own lanes. View > Loop wires around nodes turns it off.
+## Loops that share a gap get their own lanes, and their up/down runs beside a column get
+## their own tracks. A group's box counts as one big obstacle unless one of the wire's
+## ends is inside it, and its title bar always does. View > Loop wires around nodes turns it off.
+##
+## Wires of a folded group (a GraphFrame with meta "collapsed"; its nodes are parked out of sight) are
+## drawn to the block instead of to the hidden nodes: into its left edge, out of its
+## right edge. Wires between two nodes of the same folded group aren't drawn.
 
 const LOOP_OUT := 24.0      # how far a loop wire runs out sideways before it turns
 const LOOP_CLEAR := 36.0    # space above the highest / below the lowest node
 const LOOP_MARGIN := 14.0   # space kept between a lane and a node
-const LOOP_LANE := 16.0     # space between two lanes
+const LOOP_LANE := 16.0     # space between two lanes (also between side-by-side vertical runs)
+const LOOP_STACK := 4       # at most this many vertical runs side by side; more share the outer one
 const LOOP_CORNER := 12.0   # corner rounding
 const CURVE_STAGES := 5     # same as Godot's own curved wires
 var loops_over := true
 
-var _lanes := {}            # wire key -> y of its lane (graph space, zoom 1)
+const FOLDED_WIRE_Y := 0.72  # where wires meet a folded block, as a part of its height
+
+var _lanes := {}            # wire key -> {"y": its lane, "ox": x of its run at the exit, "ix": at the entry} (zoom 1)
 var _lanes_frame := -1
+var _obstacles: Array[Rect2] = []  # nodes, group boxes and folded blocks (zoom 1), rebuilt with the lanes
+var _is_box: Array[bool] = []      # for each obstacle: is it an open group's box?
+var _last_layout := 0              # fingerprint of where every node and box is, see _process()
+var _out_ends := {}         # point key of an exit of a hidden node -> [point on the block's right edge, block]
+var _in_ends := {}          # point key of an entry of a hidden node -> [point on the block's left edge, block]
 
 
 ## Redraw every wire. Godot only redraws the wires of nodes that moved, but a loop's
 ## lane depends on every node it passes over.
 func refresh_wires() -> void:
 	_lanes_frame = -1
-	connection_lines_curvature = connection_lines_curvature  # setting it makes Godot redo all wires
+	# Changing the curvature makes Godot redo every wire. Two real changes, because setting
+	# the same value may be skipped.
+	var c := connection_lines_curvature
+	connection_lines_curvature = c + 0.001
+	connection_lines_curvature = c
+
+
+## When any node or box moved or changed size (dragging, Tidy, folding, a box following
+## its nodes...), redo all wires straight away: a loop's route depends on everything it
+## passes, and Godot only redraws the wires of the nodes that moved.
+func _process(_delta: float) -> void:
+	var layout := []
+	for child in get_children():
+		if child is GraphElement:
+			layout.append(child.position_offset)
+			layout.append(child.size)
+			layout.append(child.visible)
+	var fingerprint := hash(layout)
+	if fingerprint != _last_layout:
+		_last_layout = fingerprint
+		refresh_wires()
 
 
 ## Godot asks this for the points of every wire (drawing, clicking on it, box select).
 ## The positions are graph positions times the zoom.
 func _get_connection_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
-	if not loops_over or to_position.x > from_position.x - 1.0:
-		return _curve(from_position, to_position)
 	var z := zoom if zoom > 0.0 else 1.0
 	var a := from_position / z
 	var b := to_position / z
 	if _lanes_frame != Engine.get_process_frames():
 		_build_lanes()
-	var lane_y: float = _lanes.get(_key(a, b), _best_lane(a, b)["y"])
+	# A wire of a folded group goes to / from the block.
+	var out_end: Array = _out_ends.get(_pt_key(a), [])
+	var in_end: Array = _in_ends.get(_pt_key(b), [])
+	if not out_end.is_empty() and not in_end.is_empty() and out_end[1] == in_end[1]:
+		return PackedVector2Array([from_position, from_position])  # inside one folded block: not drawn
+	if not out_end.is_empty():
+		a = out_end[0]
+	if not in_end.is_empty():
+		b = in_end[0]
+	if not loops_over or b.x > a.x - 1.0:
+		return _curve(a * z, b * z)
+	var lane: Dictionary = _lanes.get(_key(a, b), {})
+	var lane_y: float = lane.get("y", _best_lane(a, b)["y"])
+	var ox: float = lane.get("ox", a.x + LOOP_OUT)
+	var ix: float = lane.get("ix", b.x - LOOP_OUT)
 	var corners := PackedVector2Array([
-		a, Vector2(a.x + LOOP_OUT, a.y), Vector2(a.x + LOOP_OUT, lane_y),
-		Vector2(b.x - LOOP_OUT, lane_y), Vector2(b.x - LOOP_OUT, b.y), b,
+		a, Vector2(ox, a.y), Vector2(ox, lane_y),
+		Vector2(ix, lane_y), Vector2(ix, b.y), b,
 	])
 	var out := _rounded(corners)
 	for i in out.size():
@@ -63,14 +109,45 @@ func _curve(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
 func _build_lanes() -> void:
 	_lanes_frame = Engine.get_process_frames()
 	_lanes.clear()
+	_out_ends.clear()
+	_in_ends.clear()
+	_obstacles.clear()
+	_is_box.clear()
+	for child in get_children():
+		if child is GraphElement and child.visible and not child.has_meta("expanded_pos"):  # (not nodes in a folded group)
+			_obstacles.append(Rect2(child.position_offset, child.size))
+			var open_box: bool = child is GraphFrame and not child.get_meta("collapsed", false)
+			_is_box.append(open_box)
+			if open_box:
+				# Its title bar is always in the way, also for wires inside the group, so
+				# loop wires never run over it (you click there to fold and to drag the box).
+				var bar_h: float = child.get_titlebar_hbox().get_combined_minimum_size().y + 12.0
+				_obstacles.append(Rect2(child.position_offset, Vector2(child.size.x, bar_h)))
+				_is_box.append(false)
+	var folded := {}  # group name -> its folded block
+	for child in get_children():
+		if child is GraphFrame and child.get_meta("collapsed", false):
+			folded[str(child.get_meta("group", ""))] = child
 	var loops := []
 	for c in get_connection_list():
 		var from_node := get_node_or_null(NodePath(str(c["from_node"]))) as GraphNode
 		var to_node := get_node_or_null(NodePath(str(c["to_node"]))) as GraphNode
 		if from_node == null or to_node == null:
 			continue
-		var a := from_node.position_offset + from_node.get_output_port_position(c["from_port"])
-		var b := to_node.position_offset + to_node.get_input_port_position(c["to_port"])
+		var a := from_node.position_offset + out_dot(from_node, c["from_port"])
+		var b := to_node.position_offset + in_dot(to_node, c["to_port"])
+		var from_block: GraphFrame = _folded_block(from_node, folded)
+		var to_block: GraphFrame = _folded_block(to_node, folded)
+		if from_block != null:
+			var edge := from_block.position_offset + Vector2(from_block.size.x, from_block.size.y * FOLDED_WIRE_Y)
+			_out_ends[_pt_key(a)] = [edge, from_block]
+			a = edge
+		if to_block != null:
+			var edge := _block_left(to_block)
+			_in_ends[_pt_key(b)] = [edge, to_block]
+			b = edge
+		if from_block != null and from_block == to_block:
+			continue
 		if b.x > a.x - 1.0:
 			continue
 		loops.append({"a": a, "b": b, "x0": b.x - LOOP_OUT, "x1": a.x + LOOP_OUT})
@@ -81,44 +158,123 @@ func _build_lanes() -> void:
 		return wp < wq if not is_equal_approx(wp, wq) else p["a"].y < q["a"].y)
 	var placed := []
 	for w in loops:
-		var best := _best_lane(w["a"], w["b"])
-		var y: float = best["y"]
-		for k in 12:  # 0, +1, -1, +2, -2, ... lanes away from the best spot
-			var step := int((k + 1) / 2.0) * (1 if k % 2 == 1 else -1)
-			var t: float = best["y"] + step * LOOP_LANE
-			if t <= best["lo"] or t >= best["hi"]:
-				continue
-			var free := true
-			for p in placed:
-				if p["x0"] < w["x1"] and w["x0"] < p["x1"] and absf(p["y"] - t) < LOOP_LANE * 0.9:
-					free = false
+		# Try the routes from best to worst; in each, the spots 0, +1, -1, +2, -2, ...
+		# lanes away from its middle. The first spot no other loop uses wins, so two
+		# loops only share a line when there's no room anywhere.
+		var options := _lane_options(w["a"], w["b"])
+		var y: float = options[0]["y"]
+		var found := false
+		for o in options:
+			for k in 12:
+				var step := int((k + 1) / 2.0) * (1 if k % 2 == 1 else -1)
+				var t: float = o["y"] + step * LOOP_LANE
+				if t < o["lo"] + LOOP_LANE * 0.5 or t > o["hi"] - LOOP_LANE * 0.5:
+					continue
+				var free := true
+				for p in placed:
+					if p["x0"] < w["x1"] and w["x0"] < p["x1"] and absf(p["y"] - t) < LOOP_LANE * 0.9:
+						free = false
+						break
+				if free:
+					y = t
+					found = true
 					break
-			if free:
-				y = t
+			if found:
 				break
 		w["y"] = y
 		placed.append(w)
-		_lanes[_key(w["a"], w["b"])] = y
+	_stack_vertical_runs(placed)
+	for w in placed:
+		w["ox"] = _clear_track(w["ox"], 1.0, w["a"], w["y"])
+		w["ix"] = _clear_track(w["ix"], -1.0, w["b"], w["y"])
+	for w in placed:
+		_lanes[_key(w["a"], w["b"])] = {"y": w["y"], "ox": w["ox"], "ix": w["ix"]}
+
+
+## Loops that go up (or down) beside the same column run side by side instead of on top
+## of each other: the one with the outer lane gets the outer track, so they nest without
+## crossing (like the lanes do).
+func _stack_vertical_runs(loops: Array) -> void:
+	var sides := {}  # "in|x|up" / "out|x|up" -> the loops turning there
+	for w in loops:
+		w["ox"] = w["a"].x + LOOP_OUT
+		w["ix"] = w["b"].x - LOOP_OUT
+		for entry in [true, false]:
+			var end: Vector2 = w["b"] if entry else w["a"]
+			var key := "%s|%d|%s" % ["in" if entry else "out", roundi(end.x), w["y"] < end.y]
+			if not sides.has(key):
+				sides[key] = []
+			sides[key].append(w)
+	for key in sides:
+		var list: Array = sides[key]
+		var entry: bool = key.begins_with("in")
+		var up: bool = key.ends_with("true")
+		# Innermost first: the lane nearest the nodes (lowest of the ones above, highest below).
+		list.sort_custom(func(p, q): return p["y"] > q["y"] if up else p["y"] < q["y"])
+		for i in list.size():
+			var off := LOOP_OUT + mini(i, LOOP_STACK - 1) * LOOP_LANE
+			if entry:
+				list[i]["ix"] = list[i]["b"].x - off
+			else:
+				list[i]["ox"] = list[i]["a"].x + off
+
+
+## Move a loop's up/down run sideways (dir 1: right, at the exit; -1: left, at the entry)
+## until it, and the short piece from the wire's end to it, don't touch a node or a box.
+## When the short piece itself would hit something, the run stays where it was.
+func _clear_track(x: float, dir: float, end: Vector2, lane_y: float) -> float:
+	var start := x
+	var y0 := minf(end.y, lane_y)
+	var y1 := maxf(end.y, lane_y)
+	for i in 12:
+		var run := Rect2(x - 1.0, y0, 2.0, y1 - y0)
+		var piece := Rect2(minf(end.x, x), end.y - 1.0, absf(x - end.x), 2.0)
+		var hit := Rect2()
+		for r in _obstacles:
+			if _holds(r, end):
+				continue
+			var wall := r.grow(LOOP_MARGIN * 0.5)
+			if wall.intersects(piece):
+				return start
+			if wall.intersects(run):
+				hit = wall
+				break
+		if hit.size == Vector2.ZERO:
+			return x
+		x = hit.end.x + LOOP_LANE if dir > 0.0 else hit.position.x - LOOP_LANE
+	return start
+
+
+## Is this point on or inside the rectangle (a node's dot sits on its edge)?
+func _holds(r: Rect2, p: Vector2) -> bool:
+	return r.grow(2.0).has_point(p)
 
 
 ## Where a loop from a (an exit) back to b (an entry) runs across: the free gap between
 ## the nodes in its way that needs the least going up and down, or above / below them all.
 ## Returns {"y": the lane, "lo"/"hi": the free space around it}.
 func _best_lane(a: Vector2, b: Vector2) -> Dictionary:
+	return _lane_options(a, b)[0]
+
+
+## Every route a loop from a back to b could take across (the gaps between the nodes in
+## its way, over the top, under the bottom), the least going up and down first.
+## Each is {"y": its middle, "lo"/"hi": the free space around it}.
+func _lane_options(a: Vector2, b: Vector2) -> Array:
 	var x0 := b.x - LOOP_OUT
 	var x1 := a.x + LOOP_OUT
-	var blocked := []  # [top, bottom] of every node in the way, with a margin
-	for child in get_children():
-		if not (child is GraphElement) or not child.visible:
-			continue
-		if child is GraphFrame and not child.get_meta("collapsed", false):
-			continue  # an open group's box: its nodes count, not the box
-		var r := Rect2(child.position_offset, child.size)
+	if _lanes_frame != Engine.get_process_frames():
+		_build_lanes()
+	var blocked := []  # [top, bottom] of every node or box in the way, with a margin
+	for i in _obstacles.size():
+		var r := _obstacles[i]
+		if _is_box[i] and (_holds(r, a) or _holds(r, b)):
+			continue  # a group's box the wire starts or ends in (its nodes still count)
 		if r.end.x > x0 and r.position.x < x1:
 			blocked.append([r.position.y - LOOP_MARGIN, r.end.y + LOOP_MARGIN])
 	if blocked.is_empty():
 		var mid := (a.y + b.y) / 2.0
-		return {"y": mid, "lo": -INF, "hi": INF}
+		return [{"y": mid, "lo": -INF, "hi": INF}]
 	blocked.sort_custom(func(p, q): return p[0] < q[0])
 	var merged := [blocked[0].duplicate()]
 	for r in blocked:
@@ -135,11 +291,34 @@ func _best_lane(a: Vector2, b: Vector2) -> Dictionary:
 		var hi: float = merged[i][0]
 		options.append({"y": (lo + hi) / 2.0, "lo": lo, "hi": hi})
 	options.append({"y": bottom - LOOP_MARGIN + LOOP_CLEAR, "lo": bottom, "hi": INF})
-	var best: Dictionary = options[0]
-	for o in options:
-		if absf(a.y - o["y"]) + absf(b.y - o["y"]) < absf(a.y - best["y"]) + absf(b.y - best["y"]):
-			best = o
-	return best
+	options.sort_custom(func(p, q): return absf(a.y - p["y"]) + absf(b.y - p["y"]) < absf(a.y - q["y"]) + absf(b.y - q["y"]))
+	return options
+
+
+## Where a node's exit dot is (relative to the node). A hidden node (in a folded group)
+## has no dots, and Godot then draws its wires from the node's corner, so that's
+## returned too (without Godot's "index out of bounds" error).
+func out_dot(node: GraphNode, port: int) -> Vector2:
+	return node.get_output_port_position(port) if port < node.get_output_port_count() else Vector2.ZERO
+
+
+func in_dot(node: GraphNode, port: int) -> Vector2:
+	return node.get_input_port_position(port) if port < node.get_input_port_count() else Vector2.ZERO
+
+
+## The folded block a hidden node is in, or null.
+func _folded_block(node: GraphNode, folded: Dictionary) -> GraphFrame:
+	if not node.has_meta("expanded_pos"):  # not in a folded group (see groups.gd FOLD_PARK)
+		return null
+	return folded.get(str(node.get_meta("group", "")), null)
+
+
+func _block_left(block: GraphFrame) -> Vector2:
+	return block.position_offset + Vector2(0.0, block.size.y * FOLDED_WIRE_Y)
+
+
+func _pt_key(p: Vector2) -> String:
+	return "%d,%d" % [roundi(p.x), roundi(p.y)]
 
 
 func _key(a: Vector2, b: Vector2) -> String:

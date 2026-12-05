@@ -22,7 +22,7 @@ import sys
 from collections import Counter, deque
 
 LIST_SEP = "|"
-SKIP = {"group_color", "options", "conditions", "next", "x", "y"}
+LIST_COLUMNS = ("options", "conditions", "next")  # turned into each node's "options"
 
 # ------------------------------------------------------------------ colours
 if os.name == "nt":
@@ -74,7 +74,11 @@ def load(path):
         sample = f.read(2048)
         f.seek(0)
         delimiter = ";" if sample.count(";") > sample.count(",") else ","
-        rows = list(csv.DictReader(f, delimiter=delimiter))
+        reader = csv.DictReader(f, delimiter=delimiter)
+        rows = list(reader)
+    # The dialogue ends with the "next" column; anything after it is only for the editor.
+    names = reader.fieldnames or []
+    keep = names[: names.index("next") + 1] if "next" in names else names
     nodes, order, duplicates, records = {}, [], [], []
     for row in rows:
         node_id = (row.get("id") or "").strip()
@@ -82,7 +86,7 @@ def load(path):
         conds = split_list(row.get("conditions") or "")
         nexts = split_list(row.get("next") or "")
         count = max(len(texts), len(conds), len(nexts))
-        node = {k: (v or "") for k, v in row.items() if k not in SKIP}
+        node = {k: (row.get(k) or "") for k in keep if k not in LIST_COLUMNS}
         node["type"] = (row.get("type") or "").strip()
         node["options"] = [
             {

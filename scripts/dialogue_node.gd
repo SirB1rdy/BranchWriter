@@ -22,7 +22,8 @@ signal id_finished
 const ComboField = preload("res://scripts/combo_field.gd")
 const Log = preload("res://scripts/debug_log.gd")
 const PORT_COLOR := Color(0.85, 0.85, 0.85)
-const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  met_birdy and not angry\nLeave empty to always show it."
+const OPTION_STRIPE := Color(1, 1, 1, 0.06)  # every other option row, so it's clear which dot is whose
+const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  reputation >= 3 and not angry\nLeave empty to always show it."
 
 var _id_edit: LineEdit
 var _editors := {}               # field name -> the Control that edits it
@@ -35,6 +36,7 @@ var _lists  # value_lists.gd: pick-lists for combo fields
 var _types := {}                 # node types from node_types.json: name -> {color, hide}
 var _node_type := ""             # "" = Auto (coloured by color_rules)
 var _field_boxes := {}           # field name -> the row (label + editor), so it can be hidden
+var _dragged_height := 0.0       # how tall you made the node by dragging its corner (0 = fit)
 
 
 func setup(internal_name: String, id: String, fields: Array, color_hex: String, color_rules: Array = [], lists = null, types: Dictionary = {}) -> void:
@@ -43,7 +45,9 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	name = internal_name
 	title = id
 	resizable = true
-	resize_request.connect(func(new_size: Vector2): size = new_size)
+	resize_request.connect(func(new_size: Vector2):
+		_dragged_height = new_size.y  # remembered, so the node doesn't snap back when it changes
+		size = new_size)
 	custom_minimum_size = Vector2(380, 0)
 	_make_opaque()
 	_fallback_color = color_hex
@@ -129,6 +133,10 @@ func _add_field(field: Dictionary) -> void:
 			var te := TextEdit.new()
 			te.custom_minimum_size = Vector2(0, 70)
 			te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+			# A node made bigger by dragging gives the extra room to its text boxes, so
+			# you don't have to scroll when there's space to show it all.
+			te.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			editor = te
 		"enum":
 			var ob := OptionButton.new()
@@ -233,6 +241,7 @@ func add_output() -> void:
 	_watch(text_edit)
 	_watch(cond_edit)
 
+	row.draw.connect(_draw_option_stripe.bind(row))
 	add_child(row)
 	move_child(row, _add_button.get_index())  # keep the button last
 	_output_rows.append(row)
@@ -318,7 +327,7 @@ func set_type(type_name: String) -> void:
 	_refresh_slots()
 	_current_color = ""  # force a recolour
 	_update_color()
-	size = Vector2(size.x, 0)  # shrink to fit
+	size = Vector2(size.x, _dragged_height)  # shrink to fit (or to the height you dragged it to)
 	Log.d("type", "%s is now type '%s' (hidden_fields: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden_fields])
 
 
@@ -395,6 +404,18 @@ func _refresh_slots() -> void:
 		set_slot(row.get_index(), false, 0, PORT_COLOR, not hide_outputs, 0, PORT_COLOR)
 		# the remove button is greyed out when this is the only exit
 		(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
+		row.queue_redraw()  # which rows are striped depends on their order
+
+
+## With several options, every other option row gets a lighter band across the whole
+## node, up to its exit dot, so it's easy to see which wire belongs to which option.
+func _draw_option_stripe(row: Control) -> void:
+	var port := _output_rows.find(row)
+	if port == -1 or port % 2 == 1 or _output_rows.size() < 2 or outputs_hidden():
+		return
+	var gap := float(get_theme_constant("separation"))
+	# the row draws it under its text boxes, stretched from the node's left edge to its right edge
+	row.draw_rect(Rect2(Vector2(-row.position.x, -gap / 2.0), Vector2(size.x, row.size.y + gap)), OPTION_STRIPE)
 
 
 ## Godot's default node background is see-through, so wires behind a node show through
