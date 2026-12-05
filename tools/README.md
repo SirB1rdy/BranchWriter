@@ -1,12 +1,13 @@
 # Tools
 
-Two files that work with the dialogue CSVs the editor saves. Neither is used by the editor itself
+Three files that work with the dialogues the editor saves. Neither is used by the editor itself
 (this folder has a `.gdignore`, so Godot skips it).
 
 | File | What it's for |
 |------|---------------|
 | `dialogue_demo.py` | Check a dialogue CSV for problems and play through it in the terminal. |
 | `dialogue_data.gd` | The reader for the game: copy it into the game project so it can load the CSVs. |
+| `json_to_csv.py` | Turn a dialogue JSON (from **File > Export**) back into a CSV, without the app. |
 
 ---
 
@@ -85,7 +86,7 @@ as false.
    CSVs as translation files and the game can't read them.
 3. Use it:
 ```gdscript
-var nodes := DialogueData.load_csv("res://dialogue/chapter1.csv")   # id -> node
+var nodes := DialogueData.load_csv("res://dialogue/forest_intro.csv")   # id -> node
 var node: Dictionary = nodes["market_start"]
 print(node["speaker"], ": ", node["text"])
 
@@ -94,7 +95,7 @@ for option in DialogueData.visible_options(node, vars):              # only opti
     print(option["text"], " -> ", option["next"])
 ```
 Each node has its columns (`id`, `type`, `speaker`, `text`, `prompt`, ...) and `options`: a list of
-`{text, condition, next}`. Give the game the file from **File > Export clean CSV...**, which stops at
+`{text, condition, next}`. Give the game the file from **File > Export > Clean CSV...**, which stops at
 the `next` column. A full save works too: everything after `next` (`group`, `x`, `y` and the other
 editor columns) is ignored. Escaped separators (`\|` for a `|` inside an option
 text or condition, `\\` for a backslash) are already undone; `DialogueData.split_list()` does that if
@@ -103,3 +104,19 @@ the player has to pick, or the dialogue just continues. An empty `next` means th
 
 When the CSV format changes (a new column, say), this file is updated in the same commit: copy it
 into the game again.
+
+---
+
+## json_to_csv.py: turn a JSON back into a CSV
+
+For a dialogue saved with **File > Export > Clean JSON** or **Full JSON** (or a JSON in the same shape
+from another tool).
+Needs Python 3, like `dialogue_demo.py`.
+
+```
+py tools\json_to_csv.py my_dialogue.json                 (writes my_dialogue.csv next to it)
+py tools\json_to_csv.py my_dialogue.json other_name.csv
+```
+A clean JSON gives the same columns as **Export > Clean CSV**; BranchWriter tidies it when you open it, as
+it has no positions. A full JSON gives a full CSV, with the layout, groups and locks. BranchWriter can also
+do this itself: **File > Import JSON...**, which then asks where to save the CSV.
