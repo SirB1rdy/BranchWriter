@@ -3,8 +3,9 @@ class_name BWHelpTools
 ## Help (Controls, README, About), Tools (Check and play a dialogue, Show problems) and the
 ## welcome on the first launch.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
-## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
+## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 const Log = preload("res://scripts/debug_log.gd")
 
@@ -20,17 +21,18 @@ const README_URL := REPO_URL + "#readme"
 
 ## Help > About: what's new in this version (update it with each release).
 const WHATS_NEW := [
-	"Groups: a title bar to click (fold / open) and drag, room around the nodes, edges you can drag, and folded groups as one clear block",
-	"Folding and opening a group keeps the layout inside it",
-	"Click inside a group's box to select it",
-	"Loop wires stay out of group boxes and title bars, and side-by-side loops no longer overlap",
-	"Scale a node and its fields grow to fill it",
-	"Lock (Ctrl+L): Tidy leaves locked nodes and groups where they are and lays the rest out around them",
-	"Improved UI readability: striped rows in Help > Controls, Show problems and a node's options",
+	"Windows menu: Variables, Problems, Groups and Controls windows, docked in a sidebar or floating",
+	"Variables: every variable in the conditions and where it's used; rename one everywhere",
+	"Find and replace (Ctrl+H)",
+	"Problems are checked inside BranchWriter: Show problems needs no Python, and View > Show problems on nodes marks them",
+	"File > Export: clean CSV, clean JSON or full JSON; File > Import JSON",
+	"Right-click a wire to go to either end or delete it (Ctrl+right-click deletes)",
+	"Ctrl+Q asks before quitting",
+	"New examples: tavern_hub, quest_variables and problems_demo",
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
-var controls_dialog: AcceptDialog  # Help > Controls
+var controls_panel: PanelContainer  # Help > Controls / Windows > Controls
 
 
 ## Help > Controls: a two-column table (what you want to do | how).
@@ -44,6 +46,12 @@ const CONTROLS := [
 	["Tidy layout", "Ctrl+T or the Tidy button"],
 	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
 	["List the problems", "Tools > Show problems; click one (or use the arrow keys) to jump to its node"],
+	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
+	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
+	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
+	["Groups list", "Windows > Groups: click a group to go to it; double-click to fold or open it"],
+	["Dock or move a window", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
+	["Resize a window", "Drag its edges; a docked one's edge all the way makes it full height"],
 	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
 	["Nodes", ""],
 	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
@@ -51,6 +59,7 @@ const CONTROLS := [
 	["Box select", "Left-drag on empty canvas"],
 	["Select all", "Ctrl+A"],
 	["Find a node", "Ctrl+F: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
+	["Find and replace", "Ctrl+H: Replace = the shown node, All = every found node (ids stay as they are)"],
 	["Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"],
 	["Duplicate", "Ctrl+D"],
 	["Delete selected", "Delete"],
@@ -69,14 +78,17 @@ const CONTROLS := [
 	["Wires", ""],
 	["Connect", "Drag from an output dot to an input dot"],
 	["Disconnect", "Drag a wire off its input dot"],
+	["Delete a wire", "Ctrl+right-click it, or right-click it for its menu (go to either end, delete)"],
 	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
 	["Tidy style", "View > Tidy style: compact, or spacious and easier to read"],
 	["See a node's wires", "Select the node: its wires light up"],
 	["Files and undo", ""],
 	["New / Open", "Ctrl+N / Ctrl+O"],
 	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
+	["Export", "File > Export: Clean CSV, Clean JSON (for the game) or Full JSON (everything)"],
+	["Import a JSON", "File > Import JSON; it asks where to save it as a CSV"],
 	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z (in a text box: that text only)"],
-	["Quit", "Ctrl+Q"],
+	["Quit", "Ctrl+Q, then Ctrl+Q again (or Quit) to confirm; with unsaved changes it asks to save"],
 ]
 
 
@@ -122,18 +134,35 @@ func show_about() -> void:
 	about_dialog.popup_centered()
 
 
-func build_controls_dialog() -> void:
-	controls_dialog = AcceptDialog.new()
-	controls_dialog.title = "Controls"
+## The Controls window: every mouse action and shortcut. A window like Variables and
+## Problems, so it can stay open in a sidebar while you work (panels.gd).
+func build_controls_panel(canvas: Control) -> void:
+	controls_panel = PanelContainer.new()
+	ed.solid_panel(controls_panel)
+	controls_panel.visible = false
+	var box := VBoxContainer.new()
+	controls_panel.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := Label.new()
+	title.text = "Controls"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close := Button.new()
+	close.text = "x"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(func(): ed.panels.set_open("controls", false))
+	head.add_child(close)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(700, 460)
+	scroll.custom_minimum_size = Vector2(0, 40)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	# One row per control, every other row a bit lighter so it's clear which keys go with which line
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 0)
 	scroll.add_child(rows)
-	controls_dialog.add_child(scroll)
+	box.add_child(scroll)
 	var stripe := 0
 	for row in CONTROLS:
 		var header: bool = row[1] == ""
@@ -152,7 +181,7 @@ func build_controls_dialog() -> void:
 			stripe += 1
 		panel.add_theme_stylebox_override("panel", style)
 		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 24)
+		line.add_theme_constant_override("separation", 12)
 		panel.add_child(line)
 		var what := Label.new()
 		var how := Label.new()
@@ -171,7 +200,8 @@ func build_controls_dialog() -> void:
 		line.add_child(what)
 		line.add_child(how)
 		rows.add_child(panel)
-	add_child(controls_dialog)
+	canvas.add_child(controls_panel)
+	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
 
 
 ## Help > Open README: the README next to the .exe in your default app, or the GitHub page.
@@ -256,90 +286,72 @@ var problems_list: ItemList
 
 func build_problems_panel(canvas: Control) -> void:
 	problems_panel = PanelContainer.new()
+	ed.solid_panel(problems_panel)
 	problems_panel.visible = false
-	problems_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	problems_panel.offset_left = -470
-	problems_panel.offset_right = -12
-	problems_panel.offset_top = 60  # under the Find bar
 	var box := VBoxContainer.new()
 	problems_panel.add_child(box)
 	var head := HBoxContainer.new()
 	box.add_child(head)
 	problems_title = Label.new()
 	problems_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	problems_title.clip_text = true  # a narrow sidebar cuts the title short instead of getting wider
+	problems_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	head.add_child(problems_title)
 	var again := Button.new()
 	again.text = "Check again"
-	again.tooltip_text = "Save and check the dialogue again"
+	again.tooltip_text = "Check the dialogue again (the list also updates by itself while you work)"
 	again.focus_mode = Control.FOCUS_NONE
 	again.pressed.connect(start_problems)
 	head.add_child(again)
 	var close := Button.new()
 	close.text = "x"
 	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(func(): problems_panel.visible = false)
+	close.pressed.connect(func(): ed.panels.set_open("problems", false))
 	head.add_child(close)
 	problems_list = ItemList.new()
-	problems_list.custom_minimum_size = Vector2(0, 260)
+	problems_list.custom_minimum_size = Vector2(0, 40)
+	problems_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	problems_list.item_selected.connect(_on_problem_selected)
 	box.add_child(problems_list)
 	canvas.add_child(problems_panel)
+	ed.panels.add_panel("problems", problems_panel, head, {"mode": "dock", "side": "right", "slot": "top"}, show_problems)
 
 
-## Tools > Show problems: the checker reads the saved file, so save first.
+## Tools > Show problems: every problem in the chart, checked in the editor (checks.gd),
+## so it works without saving and without Python. The list updates while you work.
 func start_problems() -> void:
-	ed.files.confirm_unsaved(func():
-		if ed.current_file == "":
-			ed.set_status("Save the dialogue first, then show its problems")
-		else:
-			_show_problems.call_deferred())
+	ed.panels.set_open("problems", true)  # (fills the list)
+	if problems_list.item_count > 0 and not problems_list.is_item_disabled(0):
+		problems_list.grab_focus()  # the arrow keys walk through the list
+	ed.set_status("%d problem(s) found" % _problem_count)
 
 
-func _show_problems() -> void:
-	var script_path := ed.app_dir().path_join(CHECKER_SCRIPT)
-	if not FileAccess.file_exists(script_path):
-		ed.set_status("Can't find %s next to BranchWriter" % CHECKER_SCRIPT)
-		return
-	var output := []
-	var code := -1
-	for python in ["py", "python", "python3"]:  # whichever is installed
-		output = []
-		code = OS.execute(python, [script_path, ed.current_file, "--json"], output)
-		if code == 0:
-			break
-	var data = JSON.parse_string(output[0] if code == 0 and not output.is_empty() else "")
-	if not data is Dictionary:
-		ed.set_status("Couldn't run the checker: Python 3 is needed (python.org)")
-		Log.warn("problems", "Checker failed (exit code %d): %s" % [code, output])
-		return
+var _problem_count := 0
+
+func show_problems() -> void:
+	var problems: Array = ed.checks.problems()
+	_problem_count = problems.size()
 	problems_list.clear()
-	for p in data.get("problems", []):
-		var node_id := str(p.get("node", ""))
-		var text := ("%s: %s" % [node_id, p.get("message", "")]) if node_id != "" else str(p.get("message", ""))
+	for p in problems:
+		var text := "%s: %s" % [p["id"], p["message"]] if p["id"] != "" else str(p["message"])
 		var i := problems_list.add_item(text)
-		problems_list.set_item_metadata(i, node_id)
+		problems_list.set_item_metadata(i, p["node"])
 		problems_list.set_item_tooltip(i, text)
 		if i % 2 == 0:  # every other line a bit lighter, like the Controls list
 			problems_list.set_item_custom_bg_color(i, Color(1, 1, 1, 0.06))
-	var count := problems_list.item_count
-	problems_title.text = "Problems in %s: %d" % [ed.current_file.get_file(), count]
-	if count == 0:
+	var file_name := ed.current_file.get_file() if ed.current_file != "" else "this dialogue"
+	problems_title.text = "Problems in %s: %d" % [file_name, _problem_count]
+	if _problem_count == 0:
 		problems_list.add_item("No problems found")
 		problems_list.set_item_disabled(0, true)
-	problems_panel.visible = true
-	if count > 0:
-		problems_list.grab_focus()  # the arrow keys walk through the list
-	ed.set_status("%d problem(s) found" % count)
 
 
 func _on_problem_selected(index: int) -> void:
-	var node_id := str(problems_list.get_item_metadata(index))
-	for n in ed.dialogue_nodes():
-		if n.get_id() == node_id:
-			ed.wire_follow.jump_to_node(n, true)
-			return
-	if node_id != "":
-		ed.set_status("There is no node '%s' (any more)" % node_id)
+	var node = problems_list.get_item_metadata(index)
+	if node != null and is_instance_valid(node):
+		ed.wire_follow.jump_to_node(node, true)
+	else:
+		ed.set_status("That node isn't there any more")
 
 
 # ============================================================================

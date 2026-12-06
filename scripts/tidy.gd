@@ -3,8 +3,9 @@ class_name BWTidy
 ## Tidy (Ctrl+T): lays the chart out with auto_layout.gd, keeping each group together and
 ## the locked nodes where they are, and slides everything to its new place.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
-## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
+## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 const AutoLayout = preload("res://scripts/auto_layout.gd")
 const Log = preload("res://scripts/debug_log.gd")

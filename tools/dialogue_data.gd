@@ -14,7 +14,7 @@ extends RefCounted
 ## A full save works too: everything after the "next" column is editor data and is ignored.
 ##
 ## Example:
-##   var nodes := DialogueData.load_csv("res://dialogue/chapter1.csv")
+##   var nodes := DialogueData.load_csv("res://dialogue/forest_intro.csv")
 ##   var id := "start"
 ##   while id != "":
 ##       var node: Dictionary = nodes[id]

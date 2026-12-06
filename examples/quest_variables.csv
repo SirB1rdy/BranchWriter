@@ -1,0 +1,14 @@
+﻿id,type,speaker,text,prompt,options,conditions,next,group,group_color,group_box,locked,x,y
+start_elder,Start,Narrator,The village elder waves you over.,,,,elder_check,,,,,0,0
+elder_check,,,,,||,quest_done|met_elder|,elder_thanks|elder_again|elder_first,,,,,480,0
+elder_first,Choice,Elder,"Ah, a new face. Our healer needs moonleaf from the woods.",Will you help?,I'll find some.|What's in it for me?|No.,||,elder_accept|elder_reward|end_refuse,,,,,960,-380
+elder_reward,Line,Elder,"Ten gold, and the healer's thanks.",,,,elder_first,,,,,1440,-1140
+elder_accept,Line,Elder,Bring me three bundles of moonleaf.,,,,end_set_off,,,,,1440,-760
+elder_again,Choice,Elder,Back already? Do you have the moonleaf?,Hand it over?,"Here are three bundles.|Here, I found plenty.|Not yet.",herbs >= 3|herbs >= 5 and not angry|,elder_done|elder_bonus|end_later,,,,,960,0
+elder_thanks,Line,Elder,Our hero returns! The healer sends her regards.,,,,end_done,,,,,960,380
+elder_done,Line,Elder,Thank you. Here's your gold.,,,,end_done,,,,,1440,-380
+elder_bonus,Line,Elder,So much! Take this charm as well.,,,,end_done,,,,,1440,0
+end_refuse,End,Narrator,The elder sighs and turns away.,,,,,,,,,1440,380
+end_set_off,End,Narrator,You set off towards the woods.,,,,,,,,,1920,0
+end_later,End,Narrator,You head back into the woods.,,,,,,,,,1440,760
+end_done,End,Narrator,The village is a little safer tonight.,,,,,,,,,1440,1140

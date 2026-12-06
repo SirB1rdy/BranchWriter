@@ -18,12 +18,15 @@ in Excel or Google Sheets.
 ## Building a dialogue
 Each box is a **node**: one line of dialogue (or a choice). Drag from a node's exit dot on the right to
 another node's entry dot on the left to say what comes next. Everything is in the menu bar (File, Edit,
-View, Node, Tools, Help); **Help > Controls** lists every mouse action and shortcut,
+View, Node, Tools, Windows, Help); **Help > Controls** (or **Windows > Controls**) lists every mouse action and shortcut,
 **Help > Open README** opens this file, and **Help > About** shows the version, what's new and a link
 to the GitHub page.
 
 **Node size:** drag a node's bottom-right corner to make it bigger. The text boxes grow with it, so a long
 line can be read without scrolling. The node keeps that size until you drag it again.
+
+**Wires:** right-click a wire to go to either end or delete it; **Ctrl+right-click** deletes it right away
+(like a node).
 
 Finding your way in a big chart: hover a wire to light it up and click it to jump to its other end;
 select a node to light up all its wires; **F** zooms to the selected nodes (or the whole chart), and
@@ -32,6 +35,27 @@ select a node to light up all its wires; **F** zooms to the selected nodes (or t
 under them), so it never hides behind them. It also stays out of other groups' boxes and off their title
 bars (so they stay easy to click), and loop wires that run side by side each get their own lane instead of
 overlapping. **View > Loop wires around nodes** switches back to plain curves.
+
+**Find and replace:** **Ctrl+H** (or the Replace button in the Ctrl+F bar) replaces text in the found
+nodes: their fields, option texts and conditions, not their ids. **All** does every found node at once, as
+one undo step.
+
+**Variables** (**Windows > Variables**): every variable used in the conditions, with how often and
+where, so a typo (`has_kye` next to `has_key`) is easy to spot. Click a use to jump to its node.
+**Rename...** changes a variable in every condition at once.
+
+**Windows:** the **Windows** menu opens Variables, Problems, Groups (every group: click to go to it,
+double-click to fold or open it) and Controls. Each docks in a sidebar on the left or right, at the top,
+the bottom or the full height: drag it by its title bar against a side (a blue box shows where), or use
+its **Dock** menu. The sidebars lie over the chart, which doesn't move; **F** and jumping to a node centre
+it in the part you can see. Drag a sidebar's inner edge to make it wider (both windows on a side stay
+equally wide), and the edge between two windows to move the split; drag a top or bottom window's edge all
+the way to make it full height. Dragged away from the side, or with **Dock > Float**, a window floats over
+the chart; resize it at any edge. Which windows are open, and where, is remembered.
+
+**Problems while you work:** turn on **View > Show problems on nodes** and nodes with a problem get an
+orange "1 problem" in their title bar (hover it for the list): a dead end, a node that can't be reached
+from the start, a condition that doesn't make sense, or an id that's empty or used twice.
 
 **Ids:** every node has an editable id (default `n1`, `n2`, ...). Ids must be unique and can't contain `|`;
 Save refuses them otherwise.
@@ -121,8 +145,18 @@ Open and Save start in the `saves/` folder next to `BranchWriter.exe`. Each fold
 dialogues in also gets a `speakers.json` with your speaker list (see Speakers). Copy the finished
 dialogue CSVs into the game project.
 
-## Showcase example
-Open `examples/showcase.csv` for a small market scene that uses every feature:
+## Examples
+The `examples/` folder has a few dialogues to open and try things on:
+
+| File | What it shows |
+|------|---------------|
+| `showcase.csv` | A small market scene that uses every node feature (see the table below) |
+| `forest_intro.csv` | The smallest one: five nodes and one condition (the CSV example further down) |
+| `tavern_hub.csv` | A hub with two groups (fold them), a locked start node, and "Back" options looping to the hub |
+| `quest_variables.csv` | A quest built on variables, with an automatic branch: try Windows > Variables and Rename |
+| `problems_demo.csv` | Mistakes on purpose: try Tools > Show problems, View > Show problems on nodes and Windows > Variables |
+
+### showcase.csv
 
 | Feature | Where to look |
 |---------|---------------|
@@ -156,10 +190,10 @@ with any text editor and restart the editor. If it's missing, the built-in defau
 ## The CSV format
 One row per node. Columns: `id`, `type`, the fields from `node_types.json`, `options`, `conditions` and
 `next`: that's the dialogue. After `next` come the columns only the editor uses: `group`, `group_color`,
-`group_box`, `locked`, `x`, `y`. **File > Export clean CSV...** writes the file without them, and that's
+`group_box`, `locked`, `x`, `y`. **File > Export > Clean CSV...** writes the file without them, and that's
 the file to give your game. (The example below has no groups or locks, so it leaves those four out.)
 
-(From `examples/chapter1.csv`.)
+(From `examples/forest_intro.csv`.)
 
 | id | type | speaker | text | prompt | options | conditions | next | x | y |
 |----|------|---------|------|--------|---------|------------|------|---|---|
@@ -177,7 +211,7 @@ the file to give your game. (The example below has no groups or locks, so it lea
   Export clean leaves all three out.
 - `locked` is `1` for a locked node (see Lock) and empty otherwise.
 - `x` and `y` are only for the editor's layout and are always the last two columns.
-- **File > Export clean CSV...** saves a copy that stops at `next`, for handing to the game or to other
+- **File > Export > Clean CSV...** saves a copy that stops at `next`, for handing to the game or to other
   people. Opening a file without `x`/`y` tidies it automatically.
 - The game reader (`dialogue_data.gd`) and the checker read up to `next` and ignore anything after it,
   so they also work on a full save.
@@ -193,12 +227,38 @@ by their conditions using your game's variables. Set the CSVs' import mode to **
 project (Godot otherwise treats CSVs as translations). Full instructions and an example:
 [tools/README.md](tools/README.md).
 
+### JSON, for other engines
+**File > Export > Clean JSON...** saves the dialogue as JSON: the start node's id, and every node by id with
+its type, fields and options (the same shape `DialogueData.load_csv()` gives a Godot game):
+```json
+{
+  "start": "start",
+  "nodes": {
+    "n2": {
+      "id": "n2", "type": "Choice", "speaker": "Narrator", "text": "The trees creak around you.",
+      "prompt": "What do you do?",
+      "options": [
+        { "text": "Look around", "condition": "", "next": "n3" },
+        { "text": "Open the old door", "condition": "has_key", "next": "n5" }
+      ]
+    }
+  }
+}
+```
+**File > Export > Full JSON...** also keeps what only the editor uses: each node gets an `"editor"` part
+(`group`, `locked`, `x`, `y`), and a `"groups"` part has each group's colour and box size.
+
+To turn a JSON back into a dialogue: **File > Import JSON...** opens it (a full JSON exactly as it was,
+a clean one laid out with Tidy) and asks where to save it as a CSV. Without the app,
+`py tools\json_to_csv.py my_dialogue.json` and `py tools\csv_to_json.py my_dialogue.csv` convert either way.
+
 ## Checking and playing a dialogue (Python)
 `tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it in the
 terminal. It needs Python 3 and nothing else. Step-by-step instructions: [tools/README.md](tools/README.md).
 
-**Tools > Show problems** runs the same checks and lists every problem; click one (or use the arrow
-keys) to jump to its node. To play through a dialogue from BranchWriter: choose **Tools > Check and play a dialogue...**, pick a CSV, and it runs in a
+**Tools > Show problems** runs the same checks inside BranchWriter (no Python or saving needed) and
+lists every problem; click one (or use the arrow keys) to jump to its node. The list updates while you
+work. To play through a dialogue from BranchWriter: choose **Tools > Check and play a dialogue...**, pick a CSV, and it runs in a
 new window. With unsaved changes it asks to save first, because the checker reads the saved file.
 Or run it yourself:
 

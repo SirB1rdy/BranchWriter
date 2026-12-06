@@ -1,10 +1,11 @@
 extends Control
 class_name BWFiles
-## Files: new, open, save, Save as and Export clean CSV, plus the * for unsaved changes and
-## asking before they're lost.
+## Files: new, open, save, Save as, Export (clean CSV, clean or full JSON) and Import JSON,
+## plus the * for unsaved changes and asking before they're lost.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor, and its other
-## parts are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files and ed.help_tools.
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
+## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 const Schema = preload("res://scripts/schema.gd")
 const CsvIO = preload("res://scripts/csv_io.gd")
@@ -42,8 +43,13 @@ func on_save() -> void:
 		save_to(ed.current_file)
 
 
+const CSV_FILTER := "*.csv ; CSV files"
+const JSON_FILTER := "*.json ; JSON files"
+
+
 func show_file_dialog(mode: String) -> void:
 	_dialog_mode = mode
+	file_dialog.filters = PackedStringArray([JSON_FILTER if mode.begins_with("json") else CSV_FILTER])
 	if mode == "open":
 		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		file_dialog.title = "Open dialogue CSV"
@@ -57,10 +63,25 @@ func show_file_dialog(mode: String) -> void:
 		file_dialog.title = "Export clean CSV (no positions or groups)"
 		if ed.current_file != "":
 			file_dialog.current_path = ed.current_file.get_basename() + "_clean.csv"
+	elif mode == "json_export" or mode == "json_export_full":
+		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+		file_dialog.title = "Export full JSON (with layout, groups and locks)" if mode == "json_export_full" \
+				else "Export clean JSON (the dialogue, for the game)"
+		if ed.current_file != "":
+			file_dialog.current_path = ed.current_file.get_basename() + (".json" if mode == "json_export_full" else "_clean.json")
+	elif mode == "json_import":
+		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+		file_dialog.title = "Import a dialogue JSON"
 	else:
 		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 		file_dialog.title = "Save dialogue CSV"
+		if _save_suggestion != "":
+			file_dialog.current_path = _save_suggestion
+			_save_suggestion = ""
 	file_dialog.popup_centered_ratio(0.6)
+
+
+var _save_suggestion := ""  # a file name to offer in the next Save as (e.g. after Import JSON)
 
 
 func on_file_selected(path: String) -> void:
@@ -73,6 +94,12 @@ func on_file_selected(path: String) -> void:
 		if path.get_extension().to_lower() != "csv":
 			path += ".csv"
 		save_to(path, true)
+	elif _dialog_mode == "json_export" or _dialog_mode == "json_export_full":
+		if path.get_extension().to_lower() != "json":
+			path += ".json"
+		export_json(path, _dialog_mode == "json_export_full")
+	elif _dialog_mode == "json_import":
+		import_json(path)
 	else:
 		if path.get_extension().to_lower() != "csv":
 			path += ".csv"
@@ -89,19 +116,9 @@ func save_to(path: String, clean := false) -> void:
 	Log.d("file", "%s to %s" % ["Exporting clean copy" if clean else "Saving", path])
 	var names := Schema.field_names(ed.fields)
 	var nodes := ed.dialogue_nodes()
-
-	# Check ids first: the game uses them as keys, so they must be unique.
-	var id_of := {}      # internal name -> id
-	var seen := {}
-	for node in nodes:
-		var id: String = node.get_id()
-		if id == "" or seen.has(id) or id.contains(CsvIO.LIST_SEPARATOR):
-			Log.warn("file", "Save blocked by id '%s'" % id)
-			ed.set_status("Not saved: id '%s' is empty, used twice, or contains '%s'" % [id, CsvIO.LIST_SEPARATOR])
-			node.selected = true
-			return
-		seen[id] = true
-		id_of[str(node.name)] = id
+	var id_of := _ids(nodes)  # internal name -> id
+	if id_of.is_empty() and not nodes.is_empty():
+		return
 
 	# The dialogue itself comes first and ends with "next"; the editor-only columns come after
 	# it, so Export clean is the same file with those last columns cut off.
@@ -111,11 +128,7 @@ func save_to(path: String, clean := false) -> void:
 	if not clean:
 		header.append_array(PackedStringArray(EDITOR_COLUMNS))
 
-	# Where each exit leads, looked up once: "internal name:port" -> internal name of the target
-	var target_of := {}
-	for c in ed.graph.get_connection_list():
-		target_of["%s:%d" % [c["from_node"], c["from_port"]]] = str(c["to_node"])
-
+	var target_of := _targets()
 	var rows := []
 	var colour_written := {}  # a group's colour and box go on its first row only, so they can't disagree
 	for node in nodes:
@@ -162,12 +175,159 @@ func save_to(path: String, clean := false) -> void:
 	Log.d("file", "Saved %d rows, columns: %s" % [rows.size(), ", ".join(header)])
 
 
+## Check the ids first: the game uses them as keys, so they must be unique and can't
+## contain "|". Returns internal name -> id, or {} (and says why) when one isn't right.
+func _ids(nodes: Array) -> Dictionary:
+	var id_of := {}
+	var seen := {}
+	for node in nodes:
+		var id: String = node.get_id()
+		if id == "" or seen.has(id) or id.contains(CsvIO.LIST_SEPARATOR):
+			Log.warn("file", "Save blocked by id '%s'" % id)
+			ed.set_status("Not saved: id '%s' is empty, used twice, or contains '%s'" % [id, CsvIO.LIST_SEPARATOR])
+			node.selected = true
+			return {}
+		seen[id] = true
+		id_of[str(node.name)] = id
+	return id_of
+
+
+## Where each exit leads: "internal name:port" -> internal name of the node it goes to.
+func _targets() -> Dictionary:
+	var target_of := {}
+	for c in ed.graph.get_connection_list():
+		target_of["%s:%d" % [c["from_node"], c["from_port"]]] = str(c["to_node"])
+	return target_of
+
+
+# ============================================================================
+# JSON: the same dialogue as Export clean CSV, for engines other than Godot
+# ============================================================================
+
+## File > Export > Clean JSON: {"start": id, "nodes": {id: {id, type, fields..., options:
+## [{text, condition, next}]}}}, the same shape DialogueData.load_csv() gives a game.
+## Full JSON adds what only the editor uses: each node's "editor": {group, locked, x, y},
+## and "groups": {name: {color, box}}. Import JSON reads both.
+func export_json(path: String, full := false) -> void:
+	var names := Schema.field_names(ed.fields)
+	var nodes := ed.dialogue_nodes()
+	var id_of := _ids(nodes)
+	if id_of.is_empty() and not nodes.is_empty():
+		return
+	var target_of := _targets()
+	var out := {}
+	for node in nodes:
+		var entry := {"id": id_of[str(node.name)], "type": node.get_type()}
+		for f in names:
+			entry[f] = node.get_field(f)
+		var options := []
+		for port in (0 if node.outputs_hidden() else node.output_count()):
+			options.append({
+				"text": node.get_output_label(port),
+				"condition": node.get_output_condition(port),
+				"next": id_of.get(target_of.get("%s:%d" % [node.name, port], ""), ""),
+			})
+		entry["options"] = options
+		if full:
+			var pos := ed.grouping.node_pos(node)  # (where it is when its group is unfolded)
+			entry["editor"] = {"group": ed.grouping.group_of(node), "locked": ed.locks.is_locked(node),
+					"x": roundi(pos.x), "y": roundi(pos.y)}
+		out[entry["id"]] = entry
+	var start = ed.checks.find_start(nodes)
+	var data := {"start": start.get_id() if start != null else "", "nodes": out}
+	if full:
+		var groups := {}
+		for g in ed.grouping.boxes:
+			var box: GraphFrame = ed.grouping.boxes[g]
+			groups[g] = {"color": str(box.get_meta("color", "")), "box": ed.grouping.box_text(box)}
+		data["groups"] = groups
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		ed.set_status("Could not export: %s" % error_string(FileAccess.get_open_error()))
+		return
+	f.store_string(JSON.stringify(data, "  ", false) + "\n")
+	f.close()
+	ed.set_status("Exported %s JSON (%d nodes) to %s" % ["full" if full else "clean", out.size(), path.get_file()])
+
+
+## The rows of a dialogue JSON, as if they came from a CSV: options, conditions and next
+## as "|" lists. Takes what Export writes, clean or full ("nodes" as an object or a list).
+func json_rows(path: String) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var nodes = data.get("nodes", data) if data is Dictionary else data
+	var groups = data.get("groups", {}) if data is Dictionary else {}
+	if nodes is Dictionary:
+		var list := []
+		for id in nodes:
+			var n = nodes[id]
+			if n is Dictionary:
+				if not n.has("id"):
+					n = n.duplicate()
+					n["id"] = id
+				list.append(n)
+		nodes = list
+	if not nodes is Array:
+		return rows
+	for n in nodes:
+		if not n is Dictionary or str(n.get("id", "")) == "":
+			continue
+		var row := {}
+		for key in n:
+			if key != "options" and key != "editor":
+				row[str(key)] = str(n[key]) if n[key] != null else ""
+		var editor = n.get("editor", {})
+		if editor is Dictionary and not editor.is_empty():  # a full JSON: layout, group, lock
+			row["x"] = str(editor.get("x", 0))
+			row["y"] = str(editor.get("y", 0))
+			row["locked"] = "1" if editor.get("locked", false) == true else ""
+			var g := str(editor.get("group", ""))
+			row["group"] = g
+			if g != "" and groups is Dictionary and groups.get(g) is Dictionary:
+				row["group_color"] = str(groups[g].get("color", ""))
+				row["group_box"] = str(groups[g].get("box", ""))
+		var texts := PackedStringArray()
+		var conds := PackedStringArray()
+		var nexts := PackedStringArray()
+		for o in n.get("options", []):
+			if o is Dictionary:
+				texts.append(str(o.get("text", "")))
+				conds.append(str(o.get("condition", "")))
+				nexts.append(str(o.get("next", "")))
+		row["options"] = CsvIO.join_list(texts)
+		row["conditions"] = CsvIO.join_list(conds)
+		row["next"] = CsvIO.join_list(nexts)
+		rows.append(row)
+	return rows
+
+
+## File > Import JSON: open a dialogue JSON (clean or full) as a new chart, then ask
+## where to save it as a CSV (the same name, .csv, is offered). Cancel keeps it open, unsaved.
+func import_json(path: String, ask_save := true) -> void:
+	var rows := json_rows(path)
+	if rows.is_empty():
+		ed.set_status("No dialogue found in %s" % path.get_file())
+		return
+	load_rows(rows, path)
+	ed.current_file = ""
+	set_dirty(true)
+	ed.set_status("Imported %s (%d nodes): choose where to save it as a CSV" % [path.get_file(), rows.size()])
+	if ask_save:
+		_save_suggestion = path.get_basename() + ".csv"
+		show_file_dialog.call_deferred("save")  # after the Open dialog has closed
+
+
 func load_from(path: String) -> void:
 	Log.d("file", "Opening %s" % path)
 	var rows := CsvIO.read_rows(path)
 	if rows.is_empty():
 		ed.set_status("Nothing to open in %s" % path.get_file())
 		return
+	load_rows(rows, path)
+
+
+## Build the chart from rows (from a CSV, or from a JSON via json_rows()).
+func load_rows(rows: Array[Dictionary], path: String) -> void:
 
 	ed.clear_graph()
 	ed.lists.clear_learned()
@@ -275,6 +435,31 @@ func set_dirty(value: bool) -> void:
 		save_button.text = "Save *" if dirty else "Save"
 	var file_name := ed.current_file.get_file() if ed.current_file != "" else "Untitled"
 	get_window().title = "%s%s - BranchWriter" % [file_name, " *" if dirty else ""]
+
+
+var quit_dialog: ConfirmationDialog
+
+## Ctrl+Q and File > Quit: with unsaved changes, the Save / Don't save / Cancel question;
+## otherwise "Quit BranchWriter?", which Ctrl+Q again (or Quit) confirms.
+## (Closing the window with its X only asks when there are unsaved changes.)
+func ask_quit() -> void:
+	if not ed.edit_timer.is_stopped():
+		ed.commit()  # count typing that hasn't become an undo step yet
+	if dirty:
+		confirm_unsaved(func(): get_tree().quit())
+		return
+	if quit_dialog == null:
+		quit_dialog = ConfirmationDialog.new()
+		quit_dialog.title = "Quit"
+		quit_dialog.dialog_text = "Quit BranchWriter?\n(Press Ctrl+Q again to quit.)"
+		quit_dialog.ok_button_text = "Quit"
+		quit_dialog.confirmed.connect(func(): get_tree().quit())
+		quit_dialog.window_input.connect(func(event: InputEvent):
+			var k := event as InputEventKey
+			if k != null and k.pressed and not k.echo and k.keycode == KEY_Q and k.is_command_or_control_pressed():
+				get_tree().quit())
+		add_child(quit_dialog)
+	quit_dialog.popup_centered()
 
 
 ## Run `then` right away if everything is saved; otherwise ask Save / Don't save / Cancel first.

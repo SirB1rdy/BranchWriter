@@ -7,9 +7,13 @@ class_name BWEditor
 ##   groups.gd       grouping     boxes around nodes (Ctrl+G), folding, resizing
 ##   lock.gd         locks        locked nodes stay put (Ctrl+L)
 ##   tidy.gd         tidying      Tidy (Ctrl+T), using auto_layout.gd
-##   wire_follow.gd  wire_follow  lit-up wires, clicking a wire, F to focus, Find (Ctrl+F)
-##   files.gd        files        new, open, save, Export clean, unsaved changes
+##   wire_follow.gd  wire_follow  lit-up wires, clicking a wire, F to focus, Find and replace
+##   files.gd        files        new, open, save, Export clean, JSON, unsaved changes
 ##   help_tools.gd   help_tools   Help, Check and play, Show problems, the welcome
+##   checks.gd       checks       problems and variables, checked in the editor; problem marks
+##   variables.gd    variables    the Variables panel
+##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
+##   windows.gd      windows      the Windows menu, and the Groups window
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -45,6 +49,10 @@ var tidying: BWTidy
 var wire_follow: BWWireFollow
 var files: BWFiles
 var help_tools: BWHelpTools
+var checks: BWChecks
+var variables: BWVariables
+var panels: BWPanels
+var windows: BWWindows
 
 
 func _ready() -> void:
@@ -62,6 +70,10 @@ func _ready() -> void:
 	wire_follow = _add_part(BWWireFollow.new())
 	files = _add_part(BWFiles.new())
 	help_tools = _add_part(BWHelpTools.new())
+	checks = _add_part(BWChecks.new())
+	variables = _add_part(BWVariables.new())
+	panels = _add_part(BWPanels.new())
+	windows = _add_part(BWWindows.new())
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
@@ -173,12 +185,18 @@ func _build_ui() -> void:
 	graph.connection_from_empty.connect(_on_connection_from_empty)
 	graph.gui_input.connect(_on_graph_gui_input)
 	graph.end_node_move.connect(grouping.on_end_node_move)   # dragging is an undo step (see groups.gd)
-	# The canvas sits in a holder so our own minimap can float over its corner.
+	# The canvas sits in a holder (`view`) so our own minimap and the Find bar can float over
+	# its corners. The view itself sits in `canvas`, which also holds the panels: docked ones
+	# in a sidebar left or right of the view (panels.gd makes the view narrower for them).
 	var canvas := Control.new()
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	canvas.clip_contents = true
 	root.add_child(canvas)
+	var view := Control.new()
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	canvas.add_child(view)
 	graph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	canvas.add_child(graph)
+	view.add_child(graph)
 	# Godot's minimap zooms along with the canvas; ours stays put and only the view box changes.
 	graph.minimap_enabled = false
 	minimap = Minimap.new(graph)
@@ -187,12 +205,17 @@ func _build_ui() -> void:
 	minimap.offset_top = -176
 	minimap.offset_right = -16
 	minimap.offset_bottom = -16
-	canvas.add_child(minimap)
-	wire_follow.build_find_bar(canvas)
+	view.add_child(minimap)
+	wire_follow.build_find_bar(view)
+	panels.setup(canvas, view)  # Variables and Problems can be moved, resized and docked (panels.gd)
 	help_tools.build_problems_panel(canvas)
+	variables.build_panel(canvas)
+	help_tools.build_controls_panel(canvas)
+	windows.build_groups_panel(canvas)
 	_hide_scrollbars()
 	grouping.build_group_ui()
 	wire_follow.setup_wire_highlight()
+	wire_follow.build_wire_menu()
 
 	menu = PopupMenu.new()
 	# The shortcut keys are shown as text only; _input() does the real work.
@@ -234,6 +257,18 @@ func _build_ui() -> void:
 	add_child(files.unsaved_dialog)
 
 
+## A solid background for the panels that float over the canvas (Find, Problems,
+## Variables), so the nodes behind them don't show through their text.
+func solid_panel(panel: PanelContainer) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.11, 0.11, 0.12, 0.98)
+	sb.border_color = Color(1, 1, 1, 0.12)
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(4)
+	sb.set_content_margin_all(8)
+	panel.add_theme_stylebox_override("panel", sb)
+
+
 func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
@@ -267,11 +302,11 @@ func set_status(text: String) -> void:
 # ============================================================================
 
 # Item ids of the menu bar menus
-enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT }
-enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND }
-enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS, LOCK_DRAG }
+enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT, EXPORT_JSON, IMPORT_JSON, EXPORT_JSON_FULL }
+enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE }
+enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS, LOCK_DRAG, VARIABLES, PROBLEM_MARKS }
 enum NodeItem { ADD, DELETE, GROUP, UNGROUP, LOCK }
-enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK }
+enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
 # Developer tool, not part of the repo: only offered when this file exists locally.
 const TIDY_CHECK_SCRIPT := "res://scripts/tidy_check.gd"
 const GROUP_CHECK_SCRIPT := "res://scripts/group_check.gd"
@@ -301,9 +336,19 @@ func _build_menu_bar(bar: Control) -> void:
 	file_menu.add_separator()
 	_menu_item(file_menu, "Save", FileItem.SAVE, KEY_S, true, false)
 	_menu_item(file_menu, "Save as...", FileItem.SAVE_AS, KEY_S, true, true)
-	file_menu.add_item("Export clean CSV...", FileItem.EXPORT_CLEAN)
-	file_menu.set_item_tooltip(file_menu.get_item_index(FileItem.EXPORT_CLEAN),
-		"Save a copy for the game: without x, y, locked and the group columns. The open file stays as it is.")
+	# File > Export: copies of the dialogue; the open file stays as it is.
+	var export_menu := PopupMenu.new()
+	export_menu.add_item("Clean CSV (for the game)...", FileItem.EXPORT_CLEAN)
+	export_menu.set_item_tooltip(0, "The dialogue only: without the layout, groups and locks.")
+	export_menu.add_item("Clean JSON (for the game)...", FileItem.EXPORT_JSON)
+	export_menu.set_item_tooltip(1, "The dialogue as JSON, for engines other than Godot.")
+	export_menu.add_item("Full JSON (with layout, groups and locks)...", FileItem.EXPORT_JSON_FULL)
+	export_menu.set_item_tooltip(2, "Everything the CSV holds, as JSON. Import JSON opens it exactly as it was.")
+	export_menu.id_pressed.connect(_on_file_menu)
+	file_menu.add_submenu_node_item("Export", export_menu, 100)  # its own id, not one of FileItem
+	file_menu.add_item("Import JSON...", FileItem.IMPORT_JSON)
+	file_menu.set_item_tooltip(file_menu.get_item_index(FileItem.IMPORT_JSON),
+		"Open a dialogue JSON (from File > Export, clean or full); it asks where to save it as a CSV.")
 	file_menu.add_separator()
 	_menu_item(file_menu, "Quit", FileItem.QUIT, KEY_Q, true, false)
 	file_menu.id_pressed.connect(_on_file_menu)
@@ -318,6 +363,7 @@ func _build_menu_bar(bar: Control) -> void:
 	_menu_item(edit_menu, "Duplicate", EditItem.DUPLICATE, KEY_D, true, false)
 	edit_menu.add_separator()
 	_menu_item(edit_menu, "Find...", EditItem.FIND, KEY_F, true, false)
+	_menu_item(edit_menu, "Find and replace...", EditItem.REPLACE, KEY_H, true, false)
 	edit_menu.add_separator()
 	_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, KEY_A, true, false)
 	_menu_item(edit_menu, "Delete selected", EditItem.DELETE, KEY_DELETE, false, false)
@@ -340,11 +386,15 @@ func _build_menu_bar(bar: Control) -> void:
 	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.LOCK_DRAG),
 		"On: a locked node (and a group box with a locked node) stays put when you drag. Off: you can still drag them; Tidy leaves them alone either way.")
 	view_menu.add_separator()
+	view_menu.add_check_item("Show problems on nodes", ViewItem.PROBLEM_MARKS)
+	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.PROBLEM_MARKS),
+		"Mark nodes that have a problem (dead end, can't be reached, bad condition...) while you work. Hover the mark for the list.")
+	view_menu.add_separator()
 	tidy_style_menu = PopupMenu.new()
 	tidy_style_menu.add_radio_check_item("Compact: close together", 0)
 	tidy_style_menu.add_radio_check_item("Spacious: more room, easier to read", 1)
 	tidy_style_menu.id_pressed.connect(_on_tidy_style_menu)
-	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu)
+	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu, 101)
 	view_menu.id_pressed.connect(_on_view_menu)
 	view_menu.about_to_popup.connect(_sync_view_checks)
 
@@ -357,7 +407,7 @@ func _build_menu_bar(bar: Control) -> void:
 		type_menu.add_item(t, i)
 		i += 1
 	type_menu.id_pressed.connect(_on_type_menu)
-	node_bar_menu.add_submenu_node_item("Set type of selected", type_menu)
+	node_bar_menu.add_submenu_node_item("Set type of selected", type_menu, 102)
 	node_bar_menu.add_separator()
 	_menu_item(node_bar_menu, "Group selected...", NodeItem.GROUP, KEY_G, true, false)
 	_menu_item(node_bar_menu, "Remove selected from their group", NodeItem.UNGROUP, KEY_G, true, true)
@@ -375,8 +425,11 @@ func _build_menu_bar(bar: Control) -> void:
 	if OS.is_debug_build() and FileAccess.file_exists(GROUP_CHECK_SCRIPT):
 		tools_menu.add_item("Group check (debug)", ToolsItem.GROUP_CHECK)
 	if OS.is_debug_build() and FileAccess.file_exists(FEATURE_CHECK_SCRIPT):
-		tools_menu.add_item("Feature check (debug)", ToolsItem.FEATURE_CHECK)
+		tools_menu.add_item("Feature check: quick (debug)", ToolsItem.FEATURE_CHECK_QUICK)
+		tools_menu.add_item("Feature check: full, before a release (debug)", ToolsItem.FEATURE_CHECK)
 	tools_menu.id_pressed.connect(_on_tools_menu)
+
+	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
 
 	var help_menu := _add_menu(menubar, "Help")
 	help_menu.add_item("Controls...", HelpItem.CONTROLS)
@@ -386,7 +439,6 @@ func _build_menu_bar(bar: Control) -> void:
 	help_menu.id_pressed.connect(_on_help_menu)
 
 	help_tools.build_about_dialog()
-	help_tools.build_controls_dialog()
 
 
 ## A menu item with its shortcut shown on the right (the key itself is handled in _input()).
@@ -416,7 +468,10 @@ func _on_file_menu(id: int) -> void:
 		FileItem.SAVE: files.on_save()
 		FileItem.SAVE_AS: files.show_file_dialog("save")
 		FileItem.EXPORT_CLEAN: files.show_file_dialog("export")
-		FileItem.QUIT: files.confirm_unsaved(func(): get_tree().quit())
+		FileItem.EXPORT_JSON: files.show_file_dialog("json_export")
+		FileItem.EXPORT_JSON_FULL: files.show_file_dialog("json_export_full")
+		FileItem.IMPORT_JSON: files.confirm_unsaved(func(): files.show_file_dialog("json_import"))
+		FileItem.QUIT: files.ask_quit()
 
 
 func _on_edit_menu(id: int) -> void:
@@ -429,6 +484,7 @@ func _on_edit_menu(id: int) -> void:
 		EditItem.PASTE: _paste()
 		EditItem.DUPLICATE: _duplicate(selected_nodes())
 		EditItem.FIND: wire_follow.open_find()
+		EditItem.REPLACE: wire_follow.open_find(true)
 		EditItem.SELECT_ALL: select_all_nodes(true)
 		EditItem.DELETE: _delete_selected()
 
@@ -451,6 +507,9 @@ func _on_view_menu(id: int) -> void:
 			set_setting("lock_stops_drag", not get_setting("lock_stops_drag", true))
 			for n in dialogue_nodes():
 				locks.set_locked(n, locks.is_locked(n))  # applies the setting to every node and box
+		ViewItem.PROBLEM_MARKS:
+			set_setting("problem_marks", not checks.marks_on())
+			checks.refresh_marks()
 	_sync_view_checks()
 
 
@@ -470,6 +529,7 @@ func _sync_view_checks() -> void:
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), minimap.visible)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOOPS), graph.loops_over)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOCK_DRAG), get_setting("lock_stops_drag", true))
+	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.PROBLEM_MARKS), checks.marks_on())
 
 
 func _on_node_bar_menu(id: int) -> void:
@@ -501,10 +561,11 @@ func _on_tools_menu(id: int) -> void:
 		ToolsItem.TIDY_CHECK:
 			_tidy_check = load(TIDY_CHECK_SCRIPT).new()  # kept so it lives until done
 			_tidy_check.run(self)
-		ToolsItem.FEATURE_CHECK:
+		ToolsItem.FEATURE_CHECK, ToolsItem.FEATURE_CHECK_QUICK:
+			var full_round := id == ToolsItem.FEATURE_CHECK
 			files.confirm_unsaved(func():
 				_tidy_check = load(FEATURE_CHECK_SCRIPT).new()  # kept so it lives until done
-				_tidy_check.run(self))
+				_tidy_check.run(self, full_round))
 		ToolsItem.GROUP_CHECK:
 			files.confirm_unsaved(func():
 				_tidy_check = load(GROUP_CHECK_SCRIPT).new()  # kept so it lives until done
@@ -513,7 +574,7 @@ func _on_tools_menu(id: int) -> void:
 
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
-		help_tools.controls_dialog.popup_centered()
+		panels.set_open("controls", true)
 	elif id == HelpItem.README:
 		help_tools.open_readme()
 	elif id == HelpItem.WELCOME:
@@ -560,7 +621,7 @@ func _handle_shortcut(k: InputEventKey) -> void:
 	elif key == KEY_O:
 		files.confirm_unsaved(func(): files.show_file_dialog("open"))
 	elif key == KEY_Q:
-		files.confirm_unsaved(func(): get_tree().quit())
+		files.ask_quit()
 	elif (key == KEY_EQUAL or key == KEY_PLUS or key == KEY_KP_ADD) and not typing:
 		_zoom(graph.zoom_step)
 	elif (key == KEY_MINUS or key == KEY_KP_SUBTRACT) and not typing:
@@ -585,6 +646,8 @@ func _handle_shortcut(k: InputEventKey) -> void:
 			_paste()                     # next to where they were copied from
 	elif key == KEY_F:                        # works while typing too
 		wire_follow.open_find()
+	elif key == KEY_H:
+		wire_follow.open_find(true)
 	elif key == KEY_G and not typing:
 		if k.shift_pressed:
 			grouping.ungroup_selected()
@@ -680,6 +743,16 @@ func _handle_right_click(mb: InputEventMouseButton) -> void:
 		get_viewport().set_input_as_handled()
 		if not mb.pressed:
 			_open_node_menu(node)
+		return
+	var wire := wire_follow.wire_under_mouse()
+	if not wire.is_empty():  # a wire: its menu, or Ctrl+right-click deletes it
+		get_viewport().set_input_as_handled()
+		if ctrl:
+			if mb.pressed:
+				_swallow_right_release = true
+				wire_follow.delete_wire(wire)
+		elif not mb.pressed:
+			wire_follow.open_wire_menu(wire)
 		return
 	get_viewport().set_input_as_handled()
 	var frame := grouping.frame_under_mouse()
@@ -1162,6 +1235,7 @@ func commit() -> void:
 		history.pop_front()
 	redo.clear()
 	_update_undo_buttons()
+	checks.chart_changed()
 
 
 func reset_history() -> void:
@@ -1171,6 +1245,7 @@ func reset_history() -> void:
 	history = [snapshot()]
 	redo.clear()
 	_update_undo_buttons()
+	checks.chart_changed()
 
 
 ## Typing: wait for a short pause, then store it as one step (not one step per letter).
@@ -1189,6 +1264,7 @@ func undo() -> void:
 	restore(history[-1])
 	files.set_dirty(true)
 	_update_undo_buttons()
+	checks.chart_changed()
 	set_status("Undo")
 
 
@@ -1202,6 +1278,7 @@ func redo_step() -> void:
 	restore(snap)
 	files.set_dirty(true)
 	_update_undo_buttons()
+	checks.chart_changed()
 	set_status("Redo")
 
 
