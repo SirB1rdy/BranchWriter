@@ -80,7 +80,7 @@ const CONTROLS := [
 	["Disconnect", "Drag a wire off its input dot"],
 	["Delete a wire", "Ctrl+right-click it, or right-click it for its menu (go to either end, delete)"],
 	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
-	["Tidy style", "View > Tidy style: compact, or spacious and easier to read"],
+	["Tidy style", "View > Tidy style: compact, or spacious and easier to read; and whether Tidy also tidies inside each group"],
 	["See a node's wires", "Select the node: its wires light up"],
 	["Files and undo", ""],
 	["New / Open", "Ctrl+N / Ctrl+O"],

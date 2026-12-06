@@ -316,6 +316,7 @@ enum HelpItem { CONTROLS, README, WELCOME, ABOUT }
 var edit_menu: PopupMenu
 var tidy_style_menu: PopupMenu   # View > Tidy style
 const TIDY_STYLES := ["compact", "spacious"]  # item order in that menu
+const TIDY_INSIDE_GROUPS := 10                 # the check item below them
 var _tidy_check  # Tools > Tidy check (local developer tool), kept until it is done
 var view_menu: PopupMenu
 var type_menu: PopupMenu  # Node > Set type of selected
@@ -393,6 +394,10 @@ func _build_menu_bar(bar: Control) -> void:
 	tidy_style_menu = PopupMenu.new()
 	tidy_style_menu.add_radio_check_item("Compact: close together", 0)
 	tidy_style_menu.add_radio_check_item("Spacious: more room, easier to read", 1)
+	tidy_style_menu.add_separator()
+	tidy_style_menu.add_check_item("Also tidy inside each group", TIDY_INSIDE_GROUPS)
+	tidy_style_menu.set_item_tooltip(tidy_style_menu.get_item_index(TIDY_INSIDE_GROUPS),
+		"Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first.")
 	tidy_style_menu.id_pressed.connect(_on_tidy_style_menu)
 	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu, 101)
 	view_menu.id_pressed.connect(_on_view_menu)
@@ -516,6 +521,12 @@ func _on_view_menu(id: int) -> void:
 
 
 func _on_tidy_style_menu(id: int) -> void:
+	if id == TIDY_INSIDE_GROUPS:
+		var on: bool = not get_setting("tidy_inside_groups", false)
+		set_setting("tidy_inside_groups", on)
+		_sync_view_checks()
+		set_status("Tidy %s the inside of each group (press Ctrl+T to tidy)" % ("also tidies" if on else "keeps"))
+		return
 	var style: String = TIDY_STYLES[id]
 	set_setting("tidy_style", style)
 	_sync_view_checks()
@@ -526,6 +537,7 @@ func _on_tidy_style_menu(id: int) -> void:
 func _sync_view_checks() -> void:
 	for i in TIDY_STYLES.size():
 		tidy_style_menu.set_item_checked(i, TIDY_STYLES[i] == get_setting("tidy_style", "spacious"))
+	tidy_style_menu.set_item_checked(tidy_style_menu.get_item_index(TIDY_INSIDE_GROUPS), get_setting("tidy_inside_groups", false))
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.GRID), graph.show_grid)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.SNAP), graph.snapping_enabled)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), minimap.visible)

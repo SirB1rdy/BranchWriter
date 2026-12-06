@@ -129,7 +129,8 @@ A group is a labelled, coloured box around nodes that belong together, like a hu
 - **Resize:** drag the box's left, right or bottom edge (or a corner). It never gets smaller than its nodes.
 - **More:** right-click the box to rename, recolour, fold, tidy inside, select its nodes or ungroup.
 - **Tidy** moves each group as one block and keeps its inside layout. To tidy inside one group, click an
-  empty spot in its box and press **Ctrl+T**.
+  empty spot in its box and press **Ctrl+T**. To tidy inside every group as well, turn on
+  **View > Tidy style > Also tidy inside each group**.
 
 ## Lock
 Select a node or group and press **Ctrl+L** to lock it; **Ctrl+L** again unlocks.
