@@ -328,8 +328,9 @@ func start_problems() -> void:
 
 var _problem_count := 0
 
-func show_problems() -> void:
-	var problems: Array = ed.checks.problems()
+## `found`: the problems if they were just worked out (else they're worked out here).
+func show_problems(found = null) -> void:
+	var problems: Array = found if found != null else ed.checks.problems()
 	_problem_count = problems.size()
 	problems_list.clear()
 	for p in problems:
