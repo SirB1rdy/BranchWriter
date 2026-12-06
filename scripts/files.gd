@@ -5,7 +5,7 @@ class_name BWFiles
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
 ## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 const Schema = preload("res://scripts/schema.gd")
 const CsvIO = preload("res://scripts/csv_io.gd")
@@ -238,8 +238,8 @@ func export_json(path: String, full := false) -> void:
 	if full:
 		var groups := {}
 		for g in ed.grouping.boxes:
-			var f: GraphFrame = ed.grouping.boxes[g]
-			groups[g] = {"color": str(f.get_meta("color", "")), "box": ed.grouping.box_text(f)}
+			var box: GraphFrame = ed.grouping.boxes[g]
+			groups[g] = {"color": str(box.get_meta("color", "")), "box": ed.grouping.box_text(box)}
 		data["groups"] = groups
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
@@ -435,6 +435,31 @@ func set_dirty(value: bool) -> void:
 		save_button.text = "Save *" if dirty else "Save"
 	var file_name := ed.current_file.get_file() if ed.current_file != "" else "Untitled"
 	get_window().title = "%s%s - BranchWriter" % [file_name, " *" if dirty else ""]
+
+
+var quit_dialog: ConfirmationDialog
+
+## Ctrl+Q and File > Quit: with unsaved changes, the Save / Don't save / Cancel question;
+## otherwise "Quit BranchWriter?", which Ctrl+Q again (or Quit) confirms.
+## (Closing the window with its X only asks when there are unsaved changes.)
+func ask_quit() -> void:
+	if not ed.edit_timer.is_stopped():
+		ed.commit()  # count typing that hasn't become an undo step yet
+	if dirty:
+		confirm_unsaved(func(): get_tree().quit())
+		return
+	if quit_dialog == null:
+		quit_dialog = ConfirmationDialog.new()
+		quit_dialog.title = "Quit"
+		quit_dialog.dialog_text = "Quit BranchWriter?\n(Press Ctrl+Q again to quit.)"
+		quit_dialog.ok_button_text = "Quit"
+		quit_dialog.confirmed.connect(func(): get_tree().quit())
+		quit_dialog.window_input.connect(func(event: InputEvent):
+			var k := event as InputEventKey
+			if k != null and k.pressed and not k.echo and k.keycode == KEY_Q and k.is_command_or_control_pressed():
+				get_tree().quit())
+		add_child(quit_dialog)
+	quit_dialog.popup_centered()
 
 
 ## Run `then` right away if everything is saved; otherwise ask Save / Don't save / Cancel first.

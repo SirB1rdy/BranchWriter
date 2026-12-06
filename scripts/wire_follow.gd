@@ -5,7 +5,7 @@ class_name BWWireFollow
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
 ## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 const Schema = preload("res://scripts/schema.gd")
 
@@ -242,14 +242,16 @@ func focus_selection() -> void:
 	for rect in rects:
 		r = r.merge(rect)
 	r = r.grow(80)
-	ed.graph.zoom = clampf(minf(ed.graph.size.x / r.size.x, ed.graph.size.y / r.size.y), ed.graph.zoom_min, 1.0)
+	var room := ed.panels.free_rect().size  # the part of the chart the sidebars don't cover
+	ed.graph.zoom = clampf(minf(room.x / r.size.x, room.y / r.size.y), ed.graph.zoom_min, 1.0)
 	_glide_to(r.get_center())
 	ed.set_status("Focused on %d node(s)" % nodes.size())
 
 
-## Move the camera smoothly so a canvas point ends up in the middle of the screen.
+## Move the camera smoothly so a canvas point ends up in the middle of what you can see
+## (the part of the chart the docked windows don't cover).
 func _glide_to(canvas_point: Vector2) -> void:
-	var target := canvas_point * ed.graph.zoom - ed.graph.size / 2.0
+	var target := canvas_point * ed.graph.zoom - ed.panels.free_rect().get_center()
 	create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) \
 			.tween_property(ed.graph, "scroll_offset", target, 0.35)
 

@@ -5,7 +5,7 @@ class_name BWHelpTools
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
 ## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 const Log = preload("res://scripts/debug_log.gd")
 
@@ -21,17 +21,18 @@ const README_URL := REPO_URL + "#readme"
 
 ## Help > About: what's new in this version (update it with each release).
 const WHATS_NEW := [
-	"Groups: a title bar to click (fold / open) and drag, room around the nodes, edges you can drag, and folded groups as one clear block",
-	"Folding and opening a group keeps the layout inside it",
-	"Click inside a group's box to select it",
-	"Loop wires stay out of group boxes and title bars, and side-by-side loops no longer overlap",
-	"Scale a node and its fields grow to fill it",
-	"Lock (Ctrl+L): Tidy leaves locked nodes and groups where they are and lays the rest out around them",
-	"Improved UI readability: striped rows in Help > Controls, Show problems and a node's options",
+	"Windows menu: Variables, Problems, Groups and Controls windows, docked in a sidebar or floating",
+	"Variables: every variable in the conditions and where it's used; rename one everywhere",
+	"Find and replace (Ctrl+H)",
+	"Problems are checked inside BranchWriter: Show problems needs no Python, and View > Show problems on nodes marks them",
+	"File > Export: clean CSV, clean JSON or full JSON; File > Import JSON",
+	"Right-click a wire to go to either end or delete it (Ctrl+right-click deletes)",
+	"Ctrl+Q asks before quitting",
+	"New examples: tavern_hub, quest_variables and problems_demo",
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
-var controls_dialog: AcceptDialog  # Help > Controls
+var controls_panel: PanelContainer  # Help > Controls / Windows > Controls
 
 
 ## Help > Controls: a two-column table (what you want to do | how).
@@ -46,9 +47,11 @@ const CONTROLS := [
 	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
 	["List the problems", "Tools > Show problems; click one (or use the arrow keys) to jump to its node"],
 	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
-	["Variables", "View > Variables panel: click a use to jump to it; Rename... changes it everywhere"],
-	["Dock or move a panel", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
-	["Resize a panel", "Drag its edges (a sidebar's inner edge makes the sidebar wider)"],
+	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
+	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
+	["Groups list", "Windows > Groups: click a group to go to it; double-click to fold or open it"],
+	["Dock or move a window", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
+	["Resize a window", "Drag its edges; a docked one's edge all the way makes it full height"],
 	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
 	["Nodes", ""],
 	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
@@ -85,7 +88,7 @@ const CONTROLS := [
 	["Export", "File > Export: Clean CSV, Clean JSON (for the game) or Full JSON (everything)"],
 	["Import a JSON", "File > Import JSON; it asks where to save it as a CSV"],
 	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z (in a text box: that text only)"],
-	["Quit", "Ctrl+Q"],
+	["Quit", "Ctrl+Q, then Ctrl+Q again (or Quit) to confirm; with unsaved changes it asks to save"],
 ]
 
 
@@ -131,18 +134,35 @@ func show_about() -> void:
 	about_dialog.popup_centered()
 
 
-func build_controls_dialog() -> void:
-	controls_dialog = AcceptDialog.new()
-	controls_dialog.title = "Controls"
+## The Controls window: every mouse action and shortcut. A window like Variables and
+## Problems, so it can stay open in a sidebar while you work (panels.gd).
+func build_controls_panel(canvas: Control) -> void:
+	controls_panel = PanelContainer.new()
+	ed.solid_panel(controls_panel)
+	controls_panel.visible = false
+	var box := VBoxContainer.new()
+	controls_panel.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := Label.new()
+	title.text = "Controls"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close := Button.new()
+	close.text = "x"
+	close.focus_mode = Control.FOCUS_NONE
+	close.pressed.connect(func(): ed.panels.set_open("controls", false))
+	head.add_child(close)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(700, 460)
+	scroll.custom_minimum_size = Vector2(0, 40)
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	# One row per control, every other row a bit lighter so it's clear which keys go with which line
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 0)
 	scroll.add_child(rows)
-	controls_dialog.add_child(scroll)
+	box.add_child(scroll)
 	var stripe := 0
 	for row in CONTROLS:
 		var header: bool = row[1] == ""
@@ -161,7 +181,7 @@ func build_controls_dialog() -> void:
 			stripe += 1
 		panel.add_theme_stylebox_override("panel", style)
 		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 24)
+		line.add_theme_constant_override("separation", 12)
 		panel.add_child(line)
 		var what := Label.new()
 		var how := Label.new()
@@ -180,7 +200,8 @@ func build_controls_dialog() -> void:
 		line.add_child(what)
 		line.add_child(how)
 		rows.add_child(panel)
-	add_child(controls_dialog)
+	canvas.add_child(controls_panel)
+	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
 
 
 ## Help > Open README: the README next to the .exe in your default app, or the GitHub page.
@@ -273,6 +294,8 @@ func build_problems_panel(canvas: Control) -> void:
 	box.add_child(head)
 	problems_title = Label.new()
 	problems_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	problems_title.clip_text = true  # a narrow sidebar cuts the title short instead of getting wider
+	problems_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	head.add_child(problems_title)
 	var again := Button.new()
 	again.text = "Check again"
@@ -283,7 +306,7 @@ func build_problems_panel(canvas: Control) -> void:
 	var close := Button.new()
 	close.text = "x"
 	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(func(): problems_panel.visible = false)
+	close.pressed.connect(func(): ed.panels.set_open("problems", false))
 	head.add_child(close)
 	problems_list = ItemList.new()
 	problems_list.custom_minimum_size = Vector2(0, 40)
@@ -291,14 +314,13 @@ func build_problems_panel(canvas: Control) -> void:
 	problems_list.item_selected.connect(_on_problem_selected)
 	box.add_child(problems_list)
 	canvas.add_child(problems_panel)
-	ed.panels.add_panel("problems", problems_panel, head, {"mode": "dock", "side": "right", "slot": "top"})
+	ed.panels.add_panel("problems", problems_panel, head, {"mode": "dock", "side": "right", "slot": "top"}, show_problems)
 
 
 ## Tools > Show problems: every problem in the chart, checked in the editor (checks.gd),
 ## so it works without saving and without Python. The list updates while you work.
 func start_problems() -> void:
-	show_problems()
-	problems_panel.visible = true
+	ed.panels.set_open("problems", true)  # (fills the list)
 	if problems_list.item_count > 0 and not problems_list.is_item_disabled(0):
 		problems_list.grab_focus()  # the arrow keys walk through the list
 	ed.set_status("%d problem(s) found" % _problem_count)

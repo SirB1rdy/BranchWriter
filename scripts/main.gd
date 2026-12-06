@@ -12,7 +12,8 @@ class_name BWEditor
 ##   help_tools.gd   help_tools   Help, Check and play, Show problems, the welcome
 ##   checks.gd       checks       problems and variables, checked in the editor; problem marks
 ##   variables.gd    variables    the Variables panel
-##   panels.gd       panels       moving, resizing and docking the Variables and Problems panels
+##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
+##   windows.gd      windows      the Windows menu, and the Groups window
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -51,6 +52,7 @@ var help_tools: BWHelpTools
 var checks: BWChecks
 var variables: BWVariables
 var panels: BWPanels
+var windows: BWWindows
 
 
 func _ready() -> void:
@@ -71,6 +73,7 @@ func _ready() -> void:
 	checks = _add_part(BWChecks.new())
 	variables = _add_part(BWVariables.new())
 	panels = _add_part(BWPanels.new())
+	windows = _add_part(BWWindows.new())
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
@@ -207,6 +210,8 @@ func _build_ui() -> void:
 	panels.setup(canvas, view)  # Variables and Problems can be moved, resized and docked (panels.gd)
 	help_tools.build_problems_panel(canvas)
 	variables.build_panel(canvas)
+	help_tools.build_controls_panel(canvas)
+	windows.build_groups_panel(canvas)
 	_hide_scrollbars()
 	grouping.build_group_ui()
 	wire_follow.setup_wire_highlight()
@@ -381,9 +386,6 @@ func _build_menu_bar(bar: Control) -> void:
 	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.LOCK_DRAG),
 		"On: a locked node (and a group box with a locked node) stays put when you drag. Off: you can still drag them; Tidy leaves them alone either way.")
 	view_menu.add_separator()
-	view_menu.add_check_item("Variables panel", ViewItem.VARIABLES)
-	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.VARIABLES),
-		"Every variable used in the conditions, with where it's used. Rename one everywhere at once.")
 	view_menu.add_check_item("Show problems on nodes", ViewItem.PROBLEM_MARKS)
 	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.PROBLEM_MARKS),
 		"Mark nodes that have a problem (dead end, can't be reached, bad condition...) while you work. Hover the mark for the list.")
@@ -427,6 +429,8 @@ func _build_menu_bar(bar: Control) -> void:
 		tools_menu.add_item("Feature check: full, before a release (debug)", ToolsItem.FEATURE_CHECK)
 	tools_menu.id_pressed.connect(_on_tools_menu)
 
+	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
+
 	var help_menu := _add_menu(menubar, "Help")
 	help_menu.add_item("Controls...", HelpItem.CONTROLS)
 	help_menu.add_item("Open README", HelpItem.README)
@@ -435,7 +439,6 @@ func _build_menu_bar(bar: Control) -> void:
 	help_menu.id_pressed.connect(_on_help_menu)
 
 	help_tools.build_about_dialog()
-	help_tools.build_controls_dialog()
 
 
 ## A menu item with its shortcut shown on the right (the key itself is handled in _input()).
@@ -468,7 +471,7 @@ func _on_file_menu(id: int) -> void:
 		FileItem.EXPORT_JSON: files.show_file_dialog("json_export")
 		FileItem.EXPORT_JSON_FULL: files.show_file_dialog("json_export_full")
 		FileItem.IMPORT_JSON: files.confirm_unsaved(func(): files.show_file_dialog("json_import"))
-		FileItem.QUIT: files.confirm_unsaved(func(): get_tree().quit())
+		FileItem.QUIT: files.ask_quit()
 
 
 func _on_edit_menu(id: int) -> void:
@@ -504,7 +507,6 @@ func _on_view_menu(id: int) -> void:
 			set_setting("lock_stops_drag", not get_setting("lock_stops_drag", true))
 			for n in dialogue_nodes():
 				locks.set_locked(n, locks.is_locked(n))  # applies the setting to every node and box
-		ViewItem.VARIABLES: variables.set_open(not variables.is_open())
 		ViewItem.PROBLEM_MARKS:
 			set_setting("problem_marks", not checks.marks_on())
 			checks.refresh_marks()
@@ -527,7 +529,6 @@ func _sync_view_checks() -> void:
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), minimap.visible)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOOPS), graph.loops_over)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOCK_DRAG), get_setting("lock_stops_drag", true))
-	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.VARIABLES), variables.is_open())
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.PROBLEM_MARKS), checks.marks_on())
 
 
@@ -573,7 +574,7 @@ func _on_tools_menu(id: int) -> void:
 
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
-		help_tools.controls_dialog.popup_centered()
+		panels.set_open("controls", true)
 	elif id == HelpItem.README:
 		help_tools.open_readme()
 	elif id == HelpItem.WELCOME:
@@ -620,7 +621,7 @@ func _handle_shortcut(k: InputEventKey) -> void:
 	elif key == KEY_O:
 		files.confirm_unsaved(func(): files.show_file_dialog("open"))
 	elif key == KEY_Q:
-		files.confirm_unsaved(func(): get_tree().quit())
+		files.ask_quit()
 	elif (key == KEY_EQUAL or key == KEY_PLUS or key == KEY_KP_ADD) and not typing:
 		_zoom(graph.zoom_step)
 	elif (key == KEY_MINUS or key == KEY_KP_SUBTRACT) and not typing:

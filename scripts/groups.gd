@@ -6,7 +6,7 @@ class_name BWGroups
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
 ## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 const CsvIO = preload("res://scripts/csv_io.gd")
 const Log = preload("res://scripts/debug_log.gd")

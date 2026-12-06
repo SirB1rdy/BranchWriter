@@ -1,52 +1,75 @@
 extends Control
 class_name BWPanels
-## The Variables and Problems panels. Each can:
-##   - dock in a sidebar left or right of the chart, at the top, the bottom or the full
-##     height: drag it against a side (a blue box shows where it will go, like docking in
-##     Blender) or pick a place in its Dock menu. The chart gets narrower to make room.
-##     Drag a sidebar's inner edge to make it wider, and the edge between a top and a
-##     bottom panel to move the split. A docked panel alone on its side fills the height;
+## The windows over the canvas (Variables, Problems, Controls, Groups; see the Windows
+## menu, one of each). Each window can:
+##   - dock in a sidebar on the left or right, at the top, the bottom or the full height:
+##     drag it by its title bar against a side (a blue box shows where it will go, like
+##     docking in Blender) or pick a place in its Dock menu. Docked windows lie over the
+##     chart, on a sidebar background; the chart itself doesn't move or change size, but
+##     F and jumping to a node centre it in the part you can still see.
+##     A window docked at the top or the bottom keeps its half; drag its inner edge all the
+##     way to the end to make it full height, or drag a full-height one's edge back.
+##     Drag a sidebar's inner edge to make it wider: both windows on a side are always
+##     equally wide.
 ##   - float over the chart: drag it by its title bar, resize it at any edge or corner.
-## Dragging a docked panel by its title bar takes it out of the sidebar again. Where every
-## panel is, and how wide each sidebar is, is remembered between runs.
+## Where every window is, which are open and how wide the sidebars are is remembered.
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
 ## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 var ed: BWEditor
 
-const MARGIN := 12.0       # how far a floating panel stays inside the canvas
-const GAP := 4.0           # space between a top and a bottom panel in a sidebar
-const EDGE := 10.0         # how close to a panel's edge the mouse must be to resize it
-const UNDOCK_DISTANCE := 8.0  # how far a docked panel must be dragged before it comes off its side
-const SNAP := 60.0         # how close to a canvas side a dragged panel docks
+const MARGIN := 12.0       # how far a floating window stays inside the canvas
+const GAP := 4.0           # space between a top and a bottom window in a sidebar
+const EDGE := 10.0         # how close to a window's edge the mouse must be to resize it
+const UNDOCK_DISTANCE := 8.0  # how far a docked window must be dragged before it comes off its side
+const SNAP := 60.0         # how close to a canvas side a dragged window docks
+const FULL_AT := 0.92      # dragging a half-height window's edge past this makes it full height
 const MIN_SIZE := Vector2(220, 110)
+const SIDEBAR_WIDTH := 360.0  # how wide a new sidebar is (both sides the same)
 const DOCK_ITEMS := [      # the Dock menu: label, side, slot
 	["Float", "", ""],
 	["Left: top", "left", "top"], ["Left: bottom", "left", "bottom"], ["Left: full height", "left", "full"],
 	["Right: top", "right", "top"], ["Right: bottom", "right", "bottom"], ["Right: full height", "right", "full"],
 ]
 
-var canvas: Control           # the whole area under the toolbar: the view and the sidebars
-var view: Control             # the chart, with its minimap and Find bar (narrower with sidebars)
-var preview: Panel             # the blue box that shows where a dragged panel will dock
-var panels := {}               # key -> {"panel": PanelContainer, "mode": "float"/"dock", "side", "slot", "rect": Rect2}
-var widths := {"left": 360.0, "right": 460.0}
+var canvas: Control           # the area under the toolbar; the windows lie over it
+var view: Control             # the chart with its minimap and Find bar (always the full canvas)
+var preview: Panel            # the blue box that shows where a dragged window will dock
+var backgrounds := {}         # side -> the sidebar background Panel
+var panels := {}              # key -> {"panel", "head", "on_open", "mode": "float"/"dock", "side", "slot", "rect"}
+var widths := {"left": SIDEBAR_WIDTH, "right": SIDEBAR_WIDTH}
 var splits := {"left": 0.5, "right": 0.5}
-var _drag := {}                # what's being dragged right now (see _start_drag)
+var _drag := {}               # what's being dragged right now
+var _minimap_base := Vector2.ZERO  # the minimap's and the Find bar's own offsets, before
+var _find_base := Vector2.ZERO     # they move out from under the right sidebar
 
 
 func setup(p_canvas: Control, p_view: Control) -> void:
 	canvas = p_canvas
 	view = p_view
+	for side in ["left", "right"]:
+		var bg := Panel.new()
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.085, 0.085, 0.095, 0.97)
+		sb.border_color = Color(1, 1, 1, 0.1)
+		if side == "left":
+			sb.border_width_right = 1
+		else:
+			sb.border_width_left = 1
+		bg.add_theme_stylebox_override("panel", sb)
+		bg.mouse_filter = Control.MOUSE_FILTER_STOP  # clicks on an empty part don't reach the chart
+		bg.visible = false
+		canvas.add_child(bg)
+		backgrounds[side] = bg
 	preview = Panel.new()
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.35, 0.6, 1.0, 0.18)
-	sb.border_color = Color(0.45, 0.7, 1.0, 0.9)
-	sb.set_border_width_all(2)
-	sb.set_corner_radius_all(4)
-	preview.add_theme_stylebox_override("panel", sb)
+	var psb := StyleBoxFlat.new()
+	psb.bg_color = Color(0.35, 0.6, 1.0, 0.18)
+	psb.border_color = Color(0.45, 0.7, 1.0, 0.9)
+	psb.set_border_width_all(2)
+	psb.set_corner_radius_all(4)
+	preview.add_theme_stylebox_override("panel", psb)
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	preview.visible = false
 	canvas.add_child(preview)
@@ -54,12 +77,15 @@ func setup(p_canvas: Control, p_view: Control) -> void:
 	for side in ["left", "right"]:
 		widths[side] = float(saved.get("widths", {}).get(side, widths[side]))
 		splits[side] = float(saved.get("splits", {}).get(side, splits[side]))
+	_minimap_base = Vector2(ed.minimap.offset_left, ed.minimap.offset_right)
+	_find_base = Vector2(ed.wire_follow.find_bar.offset_left, ed.wire_follow.find_bar.offset_right)
 
 
-## Make `panel` (already in the canvas) movable, resizable and dockable. `head` is its
-## title row: dragging it moves the panel, and the Dock menu is added to it.
-## `start` is where it goes the first time: {"mode", "side", "slot", "rect"}.
-func add_panel(key: String, panel: PanelContainer, head: Control, start: Dictionary) -> void:
+## Make `panel` (already in the canvas) a window: movable, resizable and dockable. `head` is
+## its title row: dragging it moves the window, and the Dock menu is added to it.
+## `start` is where it goes the first time: {"mode", "side", "slot"}. `on_open` runs each
+## time it's opened (to fill it). Windows start closed unless they were open last time.
+func add_panel(key: String, panel: PanelContainer, head: Control, start: Dictionary, on_open := Callable()) -> void:
 	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	head.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -68,7 +94,7 @@ func add_panel(key: String, panel: PanelContainer, head: Control, start: Diction
 	panel.gui_input.connect(_on_panel_input.bind(key))
 	var dock := MenuButton.new()
 	dock.text = "Dock"
-	dock.tooltip_text = "Dock this panel to a side, or let it float (or drag its title bar against a side)"
+	dock.tooltip_text = "Dock this window in a sidebar, or let it float (or drag its title bar against a side)"
 	dock.flat = false
 	for i in DOCK_ITEMS.size():
 		dock.get_popup().add_item(DOCK_ITEMS[i][0], i)
@@ -82,33 +108,64 @@ func add_panel(key: String, panel: PanelContainer, head: Control, start: Diction
 	head.move_child(dock, head.get_child_count() - 2)  # just before the close button
 	var saved: Dictionary = ed.get_setting("panel_layout", {}).get("panels", {}).get(key, {})
 	var state := start.duplicate()
-	if not saved.is_empty():
-		state["mode"] = str(saved.get("mode", state["mode"]))
-		state["side"] = str(saved.get("side", state.get("side", "left")))
-		state["slot"] = str(saved.get("slot", state.get("slot", "top")))
-		var r: Array = saved.get("rect", [])
-		if r.size() == 4:
-			state["rect"] = Rect2(r[0], r[1], r[2], r[3])
+	state["mode"] = str(saved.get("mode", state.get("mode", "dock")))
+	state["side"] = str(saved.get("side", state.get("side", "left")))
+	state["slot"] = str(saved.get("slot", state.get("slot", "top")))
+	var r: Array = saved.get("rect", [])
+	state["rect"] = Rect2(r[0], r[1], r[2], r[3]) if r.size() == 4 else Rect2(MARGIN + 40, MARGIN + 40, 360, 320)
 	state["panel"] = panel
 	state["head"] = head
-	if not state.has("rect"):
-		state["rect"] = Rect2(MARGIN, MARGIN, 360, 320)
+	state["on_open"] = on_open
 	panels[key] = state
+	panel.visible = false
+	if bool(saved.get("open", false)):
+		set_open.call_deferred(key, true)
+
+
+func is_open(key: String) -> bool:
+	return panels.has(key) and panels[key]["panel"].visible
+
+
+## Open or close a window (the Windows menu, its x button, Help > Controls...).
+func set_open(key: String, open: bool) -> void:
+	if not panels.has(key):
+		return
+	var p: Dictionary = panels[key]
+	p["panel"].visible = open
+	if open:
+		canvas.move_child(p["panel"], canvas.get_child_count() - 1)  # on top of the others
+		if p["mode"] == "dock":
+			dock_panel(key, p["side"], p["slot"])  # windows already in that spot make room
+		if p["on_open"].is_valid():
+			p["on_open"].call()
+	_save()
 
 
 # ============================================================================
-# Where each panel goes
+# Where each window goes
 # ============================================================================
 
 func _process(_delta: float) -> void:
 	if canvas == null:
 		return
-	# The chart makes room for the sidebars.
-	var left := sidebar_width("left")
+	# The sidebar backgrounds, and the minimap and Find bar out from under the right sidebar.
+	for side in backgrounds:
+		var w := sidebar_width(side)
+		var bg: Panel = backgrounds[side]
+		bg.visible = w > 0.0
+		if bg.visible:
+			var r := Rect2(0.0 if side == "left" else canvas.size.x - w, 0.0, w, canvas.size.y)
+			if bg.position != r.position or bg.size != r.size:
+				bg.position = r.position
+				bg.size = r.size
 	var right := sidebar_width("right")
-	if view.offset_left != left or view.offset_right != -right:
-		view.offset_left = left
-		view.offset_right = -right
+	if ed.minimap.offset_right != _minimap_base.y - right:
+		ed.minimap.offset_left = _minimap_base.x - right
+		ed.minimap.offset_right = _minimap_base.y - right
+	var find: Control = ed.wire_follow.find_bar
+	if find.offset_right != _find_base.y - right:
+		find.offset_left = _find_base.x - right
+		find.offset_right = _find_base.y - right
 	for key in panels:
 		var p: Dictionary = panels[key]
 		if not p["panel"].visible:
@@ -119,57 +176,57 @@ func _process(_delta: float) -> void:
 			p["panel"].size = r.size
 
 
-## Where a panel is now, in canvas coordinates.
+## Where a window is now, in canvas coordinates.
 func _rect_of(key: String) -> Rect2:
 	var p: Dictionary = panels[key]
 	if p["mode"] == "dock":
-		return dock_rect(p["side"], _slot_of(key))
+		return dock_rect(p["side"], p["slot"])
 	return _clamped(p["rect"])
 
 
-## A docked panel's slot, but "full" when it's alone in its sidebar (the other half is
-## empty or closed).
-func _slot_of(key: String) -> String:
-	var p: Dictionary = panels[key]
-	if p["slot"] == "full":
-		return "full"
-	for other in panels:
-		var o: Dictionary = panels[other]
-		if other != key and o["mode"] == "dock" and o["side"] == p["side"] and o["panel"].visible:
-			return p["slot"]
-	return "full"
-
-
-## How wide a sidebar is: 0 when no open panel is docked there.
-func sidebar_width(side: String) -> float:
+func _docked_open(side: String) -> Array:
+	var out := []
 	for key in panels:
 		var p: Dictionary = panels[key]
 		if p["mode"] == "dock" and p["side"] == side and p["panel"].visible:
-			return _width(side)
-	return 0.0
+			out.append(key)
+	return out
 
 
-func _width(side: String) -> float:
-	return clampf(widths[side], MIN_SIZE.x, maxf(MIN_SIZE.x, canvas.size.x * 0.45))
+## How wide a sidebar is: 0 when no open window is docked there. Never narrower than what
+## its windows need, so both windows on a side are always equally wide.
+func sidebar_width(side: String) -> float:
+	var keys := _docked_open(side)
+	if keys.is_empty():
+		return 0.0
+	var need := MIN_SIZE.x
+	for key in keys:
+		need = maxf(need, panels[key]["panel"].get_combined_minimum_size().x)
+	return clampf(maxf(widths[side], need), need, maxf(need, canvas.size.x * 0.45))
 
 
-## The room in a sidebar, top to bottom.
-func _side_span(_side: String) -> Vector2:
-	return Vector2(0, maxf(canvas.size.y, MIN_SIZE.y))
+## The part of the canvas no sidebar covers, in canvas coordinates (F and jumping to a
+## node centre the chart in it).
+func free_rect() -> Rect2:
+	var left := sidebar_width("left")
+	var right := sidebar_width("right")
+	return Rect2(left, 0, maxf(100.0, canvas.size.x - left - right), canvas.size.y)
 
 
 func dock_rect(side: String, slot: String) -> Rect2:
-	var w := _width(side)
-	var span := _side_span(side)
-	var mid: float = span.x + (span.y - span.x) * float(splits[side])
+	var w := sidebar_width(side)
+	if w <= 0.0:  # (a preview of a sidebar that isn't there yet)
+		w = clampf(widths[side], MIN_SIZE.x, maxf(MIN_SIZE.x, canvas.size.x * 0.45))
+	var h := maxf(canvas.size.y, MIN_SIZE.y)
+	var mid: float = h * float(splits[side])
 	var x := 0.0 if side == "left" else canvas.size.x - w
 	match slot:
-		"top": return Rect2(x, span.x, w, mid - GAP / 2.0 - span.x)
-		"bottom": return Rect2(x, mid + GAP / 2.0, w, span.y - mid - GAP / 2.0)
-	return Rect2(x, span.x, w, span.y - span.x)
+		"top": return Rect2(x, 0, w, mid - GAP / 2.0)
+		"bottom": return Rect2(x, mid + GAP / 2.0, w, h - mid - GAP / 2.0)
+	return Rect2(x, 0, w, h)
 
 
-## A floating panel stays at least partly on the canvas and isn't too small.
+## A floating window stays at least partly on the canvas and isn't too small.
 func _clamped(r: Rect2) -> Rect2:
 	r.size = r.size.max(MIN_SIZE)
 	r.size = r.size.min(canvas.size - Vector2(2 * MARGIN, 2 * MARGIN)).max(MIN_SIZE)
@@ -178,21 +235,46 @@ func _clamped(r: Rect2) -> Rect2:
 	return r
 
 
-## Dock a panel. Another panel on the same side makes room: a full-height panel there
-## starts floating, a top or bottom one moves to the other half.
+## Dock a window. Open windows on the same side make room: a full-height one there starts
+## floating, one in the same half moves to the other half (or floats when that's taken too).
 func dock_panel(key: String, side: String, slot: String) -> void:
-	for other in panels:
-		var o: Dictionary = panels[other]
-		if other == key or o["mode"] != "dock" or o["side"] != side:
+	for other in _docked_open(side):
+		if other == key:
 			continue
+		var o: Dictionary = panels[other]
 		if slot == "full":
-			set_float(other, dock_rect(o["side"], o["slot"]).grow(-20))
+			_push_out(other)
 		elif o["slot"] == "full" or o["slot"] == slot:
-			o["slot"] = "bottom" if slot == "top" else "top"
+			var free := "bottom" if slot == "top" else "top"
+			var taken := _docked_open(side).any(func(k): return k != key and k != other and panels[k]["slot"] == free)
+			if taken:
+				_push_out(other)
+			else:
+				o["slot"] = free
 	var p: Dictionary = panels[key]
 	p["mode"] = "dock"
 	p["side"] = side
 	p["slot"] = slot
+	_floating_on_top.call_deferred()
+
+
+## Floating windows stay above docked ones, so a window docked over one can't hide it.
+func _floating_on_top() -> void:
+	var floating := []
+	for k in panels:
+		if panels[k]["mode"] == "float" and panels[k]["panel"].visible:
+			floating.append(panels[k]["panel"])
+	floating.sort_custom(func(a, b): return a.get_index() < b.get_index())
+	for panel in floating:
+		canvas.move_child(panel, canvas.get_child_count() - 1)
+
+
+## A window that loses its place in a sidebar floats where it was (a bit smaller), on top
+## of the others, so it can't end up hidden behind the window that took its place.
+func _push_out(key: String) -> void:
+	var p: Dictionary = panels[key]
+	set_float(key, dock_rect(p["side"], p["slot"]).grow(-20))
+	canvas.move_child.call_deferred(p["panel"], canvas.get_child_count() - 1)
 
 
 func set_float(key: String, rect: Rect2) -> void:
@@ -206,7 +288,7 @@ func _save() -> void:
 	for key in panels:
 		var p: Dictionary = panels[key]
 		var r: Rect2 = p["rect"]
-		out[key] = {"mode": p["mode"], "side": p.get("side", "left"), "slot": p.get("slot", "top"),
+		out[key] = {"mode": p["mode"], "side": p["side"], "slot": p["slot"], "open": p["panel"].visible,
 				"rect": [r.position.x, r.position.y, r.size.x, r.size.y]}
 	ed.set_setting("panel_layout", {"panels": out, "widths": widths, "splits": splits})
 
@@ -224,7 +306,8 @@ func _on_head_input(event: InputEvent, key: String) -> void:
 		if edges != Vector2i.ZERO:
 			_drag = {"key": key, "kind": "resize", "edges": edges, "rect": _rect_of(key)}
 		else:
-			# A docked panel only comes off its side once it's really dragged (not on a click).
+			canvas.move_child(panel, canvas.get_child_count() - 1)  # the dragged window stays on top
+			# A docked window only comes off its side once it's really dragged (not on a click).
 			var mouse := canvas.get_local_mouse_position()
 			_drag = {"key": key, "kind": "move" if panels[key]["mode"] == "float" else "undock",
 					"start": mouse, "offset": mouse - _rect_of(key).position}
@@ -247,25 +330,27 @@ func _on_panel_input(event: InputEvent, key: String) -> void:
 
 
 ## Which edges the mouse is on (x: -1 left, 1 right; y: -1 top, 1 bottom), keeping only
-## the ones that may be dragged: all of them when floating; when docked, the inner side
-## and the edge it shares with the other half.
+## the ones that may be dragged: all of them when floating; when docked, the inner side,
+## the edge facing the other half, and both ends of a full-height window (dragging one
+## makes it a top or bottom window again).
 func _edges_at(key: String, local: Vector2) -> Vector2i:
 	var p: Dictionary = panels[key]
-	var size: Vector2 = p["panel"].size
+	var panel_size: Vector2 = p["panel"].size
 	var e := Vector2i(0, 0)
 	if local.x < EDGE:
 		e.x = -1
-	elif local.x > size.x - EDGE:
+	elif local.x > panel_size.x - EDGE:
 		e.x = 1
 	if local.y < EDGE:
 		e.y = -1
-	elif local.y > size.y - EDGE:
+	elif local.y > panel_size.y - EDGE:
 		e.y = 1
 	if p["mode"] == "dock":
-		var slot := _slot_of(key)
 		if (p["side"] == "left" and e.x == -1) or (p["side"] == "right" and e.x == 1):
 			e.x = 0
-		if slot == "full" or (slot == "top" and e.y == -1) or (slot == "bottom" and e.y == 1):
+		if (p["slot"] == "top" and e.y == -1) or (p["slot"] == "bottom" and e.y == 1):
+			e.y = 0
+		if p["slot"] == "full" and _docked_open(p["side"]).size() > 1:
 			e.y = 0
 	return e
 
@@ -290,7 +375,7 @@ func _continue_drag(event: InputEvent) -> void:
 		if _drag["kind"] == "undock":
 			if mouse.distance_to(_drag["start"]) < UNDOCK_DISTANCE:
 				return
-			set_float(key, _rect_of(key))  # dragging a docked panel takes it off the side
+			set_float(key, _rect_of(key))  # dragging a docked window takes it off the side
 			_drag["kind"] = "move"
 		if _drag["kind"] == "move":
 			var r: Rect2 = p["rect"]
@@ -317,9 +402,9 @@ func _continue_drag(event: InputEvent) -> void:
 		p["panel"].accept_event()
 
 
-## Where a panel dragged to `mouse` would dock: [side, slot], or [] when it floats.
-## Near the left or right edge of the canvas; the top third docks at the top, the
-## bottom third at the bottom, and the middle the full height.
+## Where a window dragged to `mouse` would dock: [side, slot], or [] when it floats.
+## Near the left or right edge of the canvas; the top third docks at the top, the bottom
+## third at the bottom, and the middle the full height.
 func _dock_target(mouse: Vector2) -> Array:
 	var side := ""
 	if mouse.x < SNAP:
@@ -328,8 +413,7 @@ func _dock_target(mouse: Vector2) -> Array:
 		side = "right"
 	if side == "":
 		return []
-	var span := _side_span(side)
-	var t := (mouse.y - span.x) / maxf(1.0, span.y - span.x)
+	var t := mouse.y / maxf(1.0, canvas.size.y)
 	return [side, "top" if t < 0.33 else ("bottom" if t > 0.67 else "full")]
 
 
@@ -342,8 +426,16 @@ func _resize(key: String, mouse: Vector2) -> void:
 			widths[side] = clampf(mouse.x if side == "left" else canvas.size.x - mouse.x,
 					MIN_SIZE.x, canvas.size.x * 0.45)
 		if e.y != 0:
-			var span := _side_span(side)
-			splits[side] = clampf((mouse.y - span.x) / maxf(1.0, span.y - span.x), 0.15, 0.85)
+			var t := clampf(mouse.y / maxf(1.0, canvas.size.y), 0.0, 1.0)
+			var alone := _docked_open(side).size() == 1
+			if p["slot"] == "full":  # dragging an end of a full-height window: a half again
+				p["slot"] = "top" if e.y == 1 else "bottom"
+			elif alone and ((p["slot"] == "top" and t > FULL_AT) or (p["slot"] == "bottom" and t < 1.0 - FULL_AT)):
+				p["slot"] = "full"  # dragged all the way to the end: full height
+				_drag = {}
+				_save()
+				return
+			splits[side] = clampf(t, 0.15, 0.85) if not alone else clampf(t, 0.1, 0.95)
 		return
 	var r: Rect2 = _drag["rect"]
 	var left := r.position.x

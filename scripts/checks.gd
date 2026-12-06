@@ -9,7 +9,7 @@ class_name BWChecks
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
 ## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 var ed: BWEditor
 
@@ -194,10 +194,12 @@ func _refresh() -> void:
 	refresh_marks()
 	if ed.variables.is_open():
 		ed.variables.refresh()
+	if ed.panels.is_open("groups"):
+		ed.windows.refresh_groups()
 	if ed.help_tools.problems_panel.visible:
 		ed.help_tools.show_problems()
-	if ed.wire_follow.find_bar.visible:
-		ed.wire_follow.refresh_find()
+	if ed.wire_follow.find_bar.visible and ed.wire_follow.find_edit.text.strip_edges() != "":
+		ed.wire_follow.refresh_find()  # only while Find is open with something to look for
 
 
 ## View > Show problems on nodes.

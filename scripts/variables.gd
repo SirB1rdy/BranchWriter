@@ -1,15 +1,14 @@
 extends Control
 class_name BWVariables
-## The Variables panel (View > Variables panel): every variable used in the conditions,
-## with how often and where. Click a use to jump to its node. A variable that's used only
-## once and has a name close to another one is marked: probably a typo (has_kye next to
-## has_key). Rename changes a variable in every condition at once, as one undo step.
+## The Variables window (Windows > Variables): every variable used in the conditions,
+## with how often and where. Click a use to jump to its node. Rename changes a variable in
+## every condition at once, as one undo step.
 ##
 ## The variables themselves are found by checks.gd.
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
 ## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables and ed.panels (see the list at the top of main.gd).
+## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
 
 var ed: BWEditor
 
@@ -33,6 +32,8 @@ func build_panel(canvas: Control) -> void:
 	box.add_child(head)
 	title = Label.new()
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.clip_text = true  # a narrow sidebar cuts the title short instead of getting wider
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	head.add_child(title)
 	rename_button = Button.new()
 	rename_button.text = "Rename..."
@@ -57,7 +58,7 @@ func build_panel(canvas: Control) -> void:
 	tree.item_activated.connect(_on_item_activated)
 	box.add_child(tree)
 	canvas.add_child(panel)
-	ed.panels.add_panel("variables", panel, head, {"mode": "dock", "side": "left", "slot": "top"})
+	ed.panels.add_panel("variables", panel, head, {"mode": "dock", "side": "left", "slot": "top"}, refresh)
 
 	rename_dialog = ConfirmationDialog.new()
 	rename_dialog.title = "Rename variable"
@@ -72,19 +73,15 @@ func build_panel(canvas: Control) -> void:
 	rename_dialog.register_text_enter(rename_edit)
 	rename_dialog.confirmed.connect(_do_rename)
 	add_child(rename_dialog)
-	set_open(ed.get_setting("variables_panel", false))
 
 
 func is_open() -> bool:
-	return panel != null and panel.visible
+	return ed.panels.is_open("variables")
 
 
-## View > Variables panel. Remembered between runs.
+## Windows > Variables. Remembered between runs (panels.gd).
 func set_open(open: bool) -> void:
-	panel.visible = open
-	ed.set_setting("variables_panel", open)
-	if open:
-		refresh()
+	ed.panels.set_open("variables", open)
 
 
 ## Fill the list again from the chart (keeps which variables were expanded and selected).
@@ -116,13 +113,6 @@ func refresh() -> void:
 		item.set_metadata(0, v)
 		item.set_text(1, "used once" if uses.size() == 1 else "%d uses" % uses.size())
 		item.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
-		var twin := typo_of(v, vars) if uses.size() == 1 else ""
-		if twin != "":
-			var tip := "Used only once, and close to '%s': a typo?" % twin
-			item.set_custom_color(0, BWChecks.MARK_COLOR)
-			item.set_custom_color(1, BWChecks.MARK_COLOR)
-			item.set_tooltip_text(0, tip)
-			item.set_tooltip_text(1, tip)
 		if row % 2 == 0:  # every other variable a bit lighter, like the other lists
 			item.set_custom_bg_color(0, Color(1, 1, 1, 0.06))
 			item.set_custom_bg_color(1, Color(1, 1, 1, 0.06))
@@ -147,40 +137,6 @@ func _selected_variable() -> String:
 		return meta
 	var parent := item.get_parent()
 	return str(parent.get_metadata(0)) if parent != null and parent.get_metadata(0) is String else ""
-
-
-## The variable that `name` (used once) is probably a typo of: another one whose name is
-## at most 2 letters different, or "" when there's none.
-static func typo_of(name: String, vars: Dictionary) -> String:
-	var best := ""
-	var best_distance := 3
-	for other in vars:
-		if other == name:
-			continue
-		var d := edit_distance(name.to_lower(), other.to_lower())
-		if d < best_distance and mini(name.length(), other.length()) >= 3:
-			best = other
-			best_distance = d
-	return best
-
-
-## How many letters to add, remove, change or swap to turn `a` into `b`.
-static func edit_distance(a: String, b: String) -> int:
-	var prev2: Array[int] = []
-	var prev: Array[int] = []
-	for j in b.length() + 1:
-		prev.append(j)
-	for i in range(1, a.length() + 1):
-		var row: Array[int] = [i]
-		for j in range(1, b.length() + 1):
-			var cost := 0 if a[i - 1] == b[j - 1] else 1
-			var d := mini(mini(prev[j] + 1, row[j - 1] + 1), prev[j - 1] + cost)
-			if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
-				d = mini(d, prev2[j - 2] + 1)  # two letters swapped (has_kye / has_key)
-			row.append(d)
-		prev2 = prev
-		prev = row
-	return prev[b.length()]
 
 
 ## A variable: it can be renamed. One of its uses: go to that node.

@@ -18,7 +18,7 @@ in Excel or Google Sheets.
 ## Building a dialogue
 Each box is a **node**: one line of dialogue (or a choice). Drag from a node's exit dot on the right to
 another node's entry dot on the left to say what comes next. Everything is in the menu bar (File, Edit,
-View, Node, Tools, Help); **Help > Controls** lists every mouse action and shortcut,
+View, Node, Tools, Windows, Help); **Help > Controls** (or **Windows > Controls**) lists every mouse action and shortcut,
 **Help > Open README** opens this file, and **Help > About** shows the version, what's new and a link
 to the GitHub page.
 
@@ -40,16 +40,18 @@ overlapping. **View > Loop wires around nodes** switches back to plain curves.
 nodes: their fields, option texts and conditions, not their ids. **All** does every found node at once, as
 one undo step.
 
-**Variables panel** (**View > Variables panel**): every variable used in the conditions, with how often and
-where. Click a use to jump to its node. A variable that's used only once and has a name close to another
-one is marked orange: probably a typo (`has_kye` next to `has_key`). **Rename...** changes a variable in
-every condition at once.
+**Variables** (**Windows > Variables**): every variable used in the conditions, with how often and
+where, so a typo (`has_kye` next to `has_key`) is easy to spot. Click a use to jump to its node.
+**Rename...** changes a variable in every condition at once.
 
-**Panels:** the Variables and Problems panels dock in a sidebar left or right of the chart, at the top,
-the bottom or the full height; the chart gets narrower to make room. Drag a panel by its title bar against
-a side to dock it there (a blue box shows where), or use its **Dock** menu. Drag a sidebar's inner edge to
-make it wider, and the edge between two panels to move the split. Dragged away from the side, or with
-**Dock > Float**, a panel floats over the chart; resize it at any edge. Where they are is remembered.
+**Windows:** the **Windows** menu opens Variables, Problems, Groups (every group: click to go to it,
+double-click to fold or open it) and Controls. Each docks in a sidebar on the left or right, at the top,
+the bottom or the full height: drag it by its title bar against a side (a blue box shows where), or use
+its **Dock** menu. The sidebars lie over the chart, which doesn't move; **F** and jumping to a node centre
+it in the part you can see. Drag a sidebar's inner edge to make it wider (both windows on a side stay
+equally wide), and the edge between two windows to move the split; drag a top or bottom window's edge all
+the way to make it full height. Dragged away from the side, or with **Dock > Float**, a window floats over
+the chart; resize it at any edge. Which windows are open, and where, is remembered.
 
 **Problems while you work:** turn on **View > Show problems on nodes** and nodes with a problem get an
 orange "1 problem" in their title bar (hover it for the list): a dead end, a node that can't be reached
@@ -151,8 +153,8 @@ The `examples/` folder has a few dialogues to open and try things on:
 | `showcase.csv` | A small market scene that uses every node feature (see the table below) |
 | `forest_intro.csv` | The smallest one: five nodes and one condition (the CSV example further down) |
 | `tavern_hub.csv` | A hub with two groups (fold them), a locked start node, and "Back" options looping to the hub |
-| `quest_variables.csv` | A quest built on variables, with an automatic branch: try the Variables panel and Rename |
-| `problems_demo.csv` | Mistakes on purpose: try Tools > Show problems, View > Show problems on nodes and the Variables panel |
+| `quest_variables.csv` | A quest built on variables, with an automatic branch: try Windows > Variables and Rename |
+| `problems_demo.csv` | Mistakes on purpose: try Tools > Show problems, View > Show problems on nodes and Windows > Variables |
 
 ### showcase.csv
 
@@ -247,8 +249,8 @@ its type, fields and options (the same shape `DialogueData.load_csv()` gives a G
 (`group`, `locked`, `x`, `y`), and a `"groups"` part has each group's colour and box size.
 
 To turn a JSON back into a dialogue: **File > Import JSON...** opens it (a full JSON exactly as it was,
-a clean one laid out with Tidy) and asks where to save it as a CSV. Or run
-`py tools\json_to_csv.py my_dialogue.json` to convert it without the app.
+a clean one laid out with Tidy) and asks where to save it as a CSV. Without the app,
+`py tools\json_to_csv.py my_dialogue.json` and `py tools\csv_to_json.py my_dialogue.csv` convert either way.
 
 ## Checking and playing a dialogue (Python)
 `tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it in the
