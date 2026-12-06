@@ -18,7 +18,7 @@ in Excel or Google Sheets.
 ## Building a dialogue
 Each box is a **node**: one line of dialogue (or a choice). Drag from a node's exit dot on the right to
 another node's entry dot on the left to say what comes next. Everything is in the menu bar (File, Edit,
-View, Node, Tools, Windows, Help); **Help > Controls** (or **Windows > Controls**) lists every mouse action and shortcut,
+View, Node, Tools, Windows, Help); **Help > Controls** (the same as **Windows > Controls**) lists every mouse action and shortcut,
 **Help > Open README** opens this file, and **Help > About** shows the version, what's new and a link
 to the GitHub page.
 
@@ -125,7 +125,7 @@ A group is a labelled, coloured box around nodes that belong together, like a hu
   away from its group to take it out (or **Ctrl+Shift+G**).
 - **Fold:** click the title bar to fold/unfold. Folded, the group is one block showing how many nodes are
   inside; wires into the group end on its left side, wires out start on its right. Unfolded, every node is
-  back in place. Find, Show problems and clicking a wire unfold it when needed.
+  back in place. Find, the Problems window and clicking a wire unfold it when needed.
 - **Resize:** drag the box's left, right or bottom edge (or a corner). It never gets smaller than its nodes.
 - **More:** right-click the box to rename, recolour, fold, tidy inside, select its nodes or ungroup.
 - **Tidy** moves each group as one block and keeps its inside layout. To tidy inside one group, click an
@@ -154,7 +154,7 @@ The `examples/` folder has a few dialogues to open and try things on:
 | `forest_intro.csv` | The smallest one: five nodes and one condition (the CSV example further down) |
 | `tavern_hub.csv` | A hub with two groups (fold them), a locked start node, and "Back" options looping to the hub |
 | `quest_variables.csv` | A quest built on variables, with an automatic branch: try Windows > Variables and Rename |
-| `problems_demo.csv` | Mistakes on purpose: try Tools > Show problems, View > Show problems on nodes and Windows > Variables |
+| `problems_demo.csv` | Mistakes on purpose: try Windows > Problems, View > Show problems on nodes and Windows > Variables |
 
 ### showcase.csv
 
@@ -256,7 +256,7 @@ a clean one laid out with Tidy) and asks where to save it as a CSV. Without the 
 `tools/dialogue_demo.py` reads a dialogue CSV, reports problems, and lets you play through it in the
 terminal. It needs Python 3 and nothing else. Step-by-step instructions: [tools/README.md](tools/README.md).
 
-**Tools > Show problems** runs the same checks inside BranchWriter (no Python or saving needed) and
+**Windows > Problems** runs the same checks inside BranchWriter (no Python or saving needed) and
 lists every problem; click one (or use the arrow keys) to jump to its node. The list updates while you
 work. To play through a dialogue from BranchWriter: choose **Tools > Check and play a dialogue...**, pick a CSV, and it runs in a
 new window. With unsaved changes it asks to save first, because the checker reads the saved file.

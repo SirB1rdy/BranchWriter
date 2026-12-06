@@ -4,7 +4,7 @@ class_name BWChecks
 ## used in conditions, and problems such as dead ends, nodes that can't be reached and
 ## conditions that don't make sense. The same rules as tools/dialogue_demo.py.
 ##
-## Used by the Variables panel (variables.gd), Tools > Show problems (help_tools.gd) and
+## Used by the Variables panel (variables.gd), the Problems window (help_tools.gd) and
 ## View > Show problems on nodes (the marks in the nodes' title bars, made here).
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts

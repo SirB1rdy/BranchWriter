@@ -9,7 +9,7 @@ class_name BWEditor
 ##   tidy.gd         tidying      Tidy (Ctrl+T), using auto_layout.gd
 ##   wire_follow.gd  wire_follow  lit-up wires, clicking a wire, F to focus, Find and replace
 ##   files.gd        files        new, open, save, Export clean, JSON, unsaved changes
-##   help_tools.gd   help_tools   Help, Check and play, Show problems, the welcome
+##   help_tools.gd   help_tools   Help, Check and play, the Problems window, the welcome
 ##   checks.gd       checks       problems and variables, checked in the editor; problem marks
 ##   variables.gd    variables    the Variables panel
 ##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
@@ -306,7 +306,7 @@ enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT, EXPORT_JSON, IMPOR
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS, LOCK_DRAG, VARIABLES, PROBLEM_MARKS }
 enum NodeItem { ADD, DELETE, GROUP, UNGROUP, LOCK }
-enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
+enum ToolsItem { CHECKER, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
 # Developer tool, not part of the repo: only offered when this file exists locally.
 const TIDY_CHECK_SCRIPT := "res://scripts/tidy_check.gd"
 const GROUP_CHECK_SCRIPT := "res://scripts/group_check.gd"
@@ -417,7 +417,6 @@ func _build_menu_bar(bar: Control) -> void:
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
 	var tools_menu := _add_menu(menubar, "Tools")
-	tools_menu.add_item("Show problems", ToolsItem.PROBLEMS)
 	tools_menu.add_item("Check and play a dialogue...", ToolsItem.CHECKER)
 	if OS.is_debug_build() and FileAccess.file_exists(TIDY_CHECK_SCRIPT):  # local developer tool only
 		tools_menu.add_separator()
@@ -432,7 +431,10 @@ func _build_menu_bar(bar: Control) -> void:
 	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
 
 	var help_menu := _add_menu(menubar, "Help")
-	help_menu.add_item("Controls...", HelpItem.CONTROLS)
+	help_menu.add_check_item("Controls", HelpItem.CONTROLS)  # the same item as Windows > Controls
+	help_menu.set_item_tooltip(help_menu.get_item_index(HelpItem.CONTROLS), "Every mouse action and shortcut")
+	help_menu.about_to_popup.connect(func():
+		help_menu.set_item_checked(help_menu.get_item_index(HelpItem.CONTROLS), panels.is_open("controls")))
 	help_menu.add_item("Open README", HelpItem.README)
 	help_menu.add_item("Welcome...", HelpItem.WELCOME)
 	help_menu.add_item("About", HelpItem.ABOUT)
@@ -557,7 +559,6 @@ func _on_type_menu(id: int) -> void:
 func _on_tools_menu(id: int) -> void:
 	match id:
 		ToolsItem.CHECKER: help_tools.start_checker()
-		ToolsItem.PROBLEMS: help_tools.start_problems()
 		ToolsItem.TIDY_CHECK:
 			_tidy_check = load(TIDY_CHECK_SCRIPT).new()  # kept so it lives until done
 			_tidy_check.run(self)
@@ -574,7 +575,7 @@ func _on_tools_menu(id: int) -> void:
 
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
-		panels.set_open("controls", true)
+		panels.set_open("controls", not panels.is_open("controls"))
 	elif id == HelpItem.README:
 		help_tools.open_readme()
 	elif id == HelpItem.WELCOME:

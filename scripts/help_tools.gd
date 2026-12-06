@@ -1,6 +1,6 @@
 extends Control
 class_name BWHelpTools
-## Help (Controls, README, About), Tools (Check and play a dialogue, Show problems) and the
+## Help (Controls, README, About), Tools > Check and play a dialogue, the Problems window and the
 ## welcome on the first launch.
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
@@ -45,7 +45,7 @@ const CONTROLS := [
 	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
 	["Tidy layout", "Ctrl+T or the Tidy button"],
 	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
-	["List the problems", "Tools > Show problems; click one (or use the arrow keys) to jump to its node"],
+	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
 	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
 	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
 	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
@@ -317,7 +317,7 @@ func build_problems_panel(canvas: Control) -> void:
 	ed.panels.add_panel("problems", problems_panel, head, {"mode": "dock", "side": "right", "slot": "top"}, show_problems)
 
 
-## Tools > Show problems: every problem in the chart, checked in the editor (checks.gd),
+## Windows > Problems: every problem in the chart, checked in the editor (checks.gd),
 ## so it works without saving and without Python. The list updates while you work.
 func start_problems() -> void:
 	ed.panels.set_open("problems", true)  # (fills the list)

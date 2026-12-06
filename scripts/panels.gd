@@ -126,7 +126,7 @@ func is_open(key: String) -> bool:
 	return panels.has(key) and panels[key]["panel"].visible
 
 
-## Open or close a window (the Windows menu, its x button, Help > Controls...).
+## Open or close a window (the Windows menu, its x button, Help > Controls).
 func set_open(key: String, open: bool) -> void:
 	if not panels.has(key):
 		return
