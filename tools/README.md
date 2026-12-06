@@ -1,6 +1,6 @@
 # Tools
 
-Three files that work with the dialogues the editor saves. Neither is used by the editor itself
+Four files that work with the dialogues the editor saves. Neither is used by the editor itself
 (this folder has a `.gdignore`, so Godot skips it).
 
 | File | What it's for |
@@ -8,6 +8,7 @@ Three files that work with the dialogues the editor saves. Neither is used by th
 | `dialogue_demo.py` | Check a dialogue CSV for problems and play through it in the terminal. |
 | `dialogue_data.gd` | The reader for the game: copy it into the game project so it can load the CSVs. |
 | `json_to_csv.py` | Turn a dialogue JSON (from **File > Export**) back into a CSV, without the app. |
+| `csv_to_json.py` | Turn a dialogue CSV into JSON, without the app (the same JSON as **File > Export**). |
 
 ---
 
@@ -120,3 +121,18 @@ py tools\json_to_csv.py my_dialogue.json other_name.csv
 A clean JSON gives the same columns as **Export > Clean CSV**; BranchWriter tidies it when you open it, as
 it has no positions. A full JSON gives a full CSV, with the layout, groups and locks. BranchWriter can also
 do this itself: **File > Import JSON...**, which then asks where to save the CSV.
+
+---
+
+## csv_to_json.py: turn a CSV into JSON
+
+The other way round: the same JSON as **File > Export** writes, without opening BranchWriter (handy in a
+build script). Needs Python 3.
+
+```
+py tools\csv_to_json.py my_dialogue.csv                   (writes my_dialogue.json next to it)
+py tools\csv_to_json.py my_dialogue.csv other_name.json
+py tools\csv_to_json.py my_dialogue.csv --clean           (no layout, groups or locks)
+```
+A clean CSV (or `--clean`) gives a clean JSON; a full save gives a full JSON, with each node's `"editor"`
+part and the `"groups"`.
