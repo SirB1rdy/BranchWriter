@@ -618,18 +618,25 @@ func _draw_option_stripe(row: Control) -> void:
 
 ## Godot's default node background is see-through, so wires behind a node show through
 ## its text. Use the same style with a fully opaque background instead.
+## (Made once and shared by every node: making them per node was a good part of what
+## opening a big chart cost.)
+static var _opaque := {}
+
+
 func _make_opaque() -> void:
 	for style_name in ["panel", "panel_selected"]:
-		var sb := get_theme_stylebox(style_name)
-		var solid: StyleBoxFlat
-		if sb is StyleBoxFlat:
-			solid = sb.duplicate()
-		else:
-			solid = StyleBoxFlat.new()
-			solid.bg_color = Color(0.12, 0.12, 0.13)
-			solid.set_content_margin_all(12)
-		solid.bg_color.a = 1.0
-		add_theme_stylebox_override(style_name, solid)
+		if not _opaque.has(style_name):
+			var sb := get_theme_stylebox(style_name)
+			var solid: StyleBoxFlat
+			if sb is StyleBoxFlat:
+				solid = sb.duplicate()
+			else:
+				solid = StyleBoxFlat.new()
+				solid.bg_color = Color(0.12, 0.12, 0.13)
+				solid.set_content_margin_all(12)
+			solid.bg_color.a = 1.0
+			_opaque[style_name] = solid
+		add_theme_stylebox_override(style_name, _opaque[style_name])
 
 
 ## The node's current colour (used by the minimap).
@@ -639,20 +646,29 @@ func get_color() -> Color:
 	return Color.GRAY
 
 
+## Title bar styles per colour, shared by every node of that colour.
+static var _title_styles := {}
+
+
 func _apply_color(hex: String) -> void:
 	if hex == "" or not Color.html_is_valid(hex):
 		return
-	var base := Color.html(hex)
+	if not _title_styles.has(hex):
+		var base := Color.html(hex)
+		var pair := {}
+		for style_name in ["titlebar", "titlebar_selected"]:
+			var sb := StyleBoxFlat.new()
+			sb.bg_color = base if style_name == "titlebar" else base.lightened(0.25)
+			sb.content_margin_left = 10
+			sb.content_margin_right = 10
+			sb.content_margin_top = 6
+			sb.content_margin_bottom = 6
+			sb.corner_radius_top_left = 6
+			sb.corner_radius_top_right = 6
+			pair[style_name] = sb
+		_title_styles[hex] = pair
 	for style_name in ["titlebar", "titlebar_selected"]:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = base if style_name == "titlebar" else base.lightened(0.25)
-		sb.content_margin_left = 10
-		sb.content_margin_right = 10
-		sb.content_margin_top = 6
-		sb.content_margin_bottom = 6
-		sb.corner_radius_top_left = 6
-		sb.corner_radius_top_right = 6
-		add_theme_stylebox_override(style_name, sb)
+		add_theme_stylebox_override(style_name, _title_styles[hex][style_name])
 
 
 # ------------------------------------------------------- light node drawing
