@@ -30,8 +30,20 @@ var _is_box: Array[bool] = []      # for each obstacle: is it an open group's bo
 var _cells := {}                   # x cell -> indexes of the obstacles that reach into it (see _near())
 var _by_top := PackedInt32Array()  # the obstacles' indexes, highest first (see _lane_options())
 const CELL := 256.0
-var _last_layout := 0              # fingerprint of where every node and box is, see _process()
 var _moving := false               # something moved this frame (the lanes wait until it stops)
+var _layout_dirty := true          # a node or box moved, changed size or was shown/hidden
+var _built_wires := 0              # hash of the wire list when the lanes were last worked out
+
+## Emitted once per frame in which nodes or boxes moved, changed size or were shown/hidden.
+signal layout_changed
+## Go up when the layout changed / when the chart's content changed (main.gd bumps that one
+## after every change); the minimap redraws when either does, instead of checking every node.
+var layout_version := 0
+var content_version := 0
+
+
+func is_layout_dirty() -> bool:
+	return _layout_dirty
 
 ## Wires far outside the view aren't worked out or drawn. The area around the view that
 ## was drawn last time (zoom 1); scrolling out of it draws the wires there.
@@ -90,17 +102,31 @@ func invalidate_lanes() -> void:
 ## Godot only redraws the wires of the nodes that moved. While things keep moving, only
 ## those are redrawn (Godot does that), and the other loops keep their lanes; everything
 ## is worked out again once, in the first frame nothing moves.
+func _ready() -> void:
+	child_entered_tree.connect(_on_child_entered)
+
+
+## Every node and box tells when it moves, changes size or is shown or hidden; nothing has
+## to be checked every frame.
+func _on_child_entered(child: Node) -> void:
+	if child is GraphElement and child.get_parent() == self:
+		child.position_offset_changed.connect(_mark_layout)
+		child.resized.connect(_mark_layout)
+		child.visibility_changed.connect(_mark_layout)
+		child.tree_exited.connect(_mark_layout)
+		_mark_layout()
+
+
+func _mark_layout() -> void:
+	_layout_dirty = true
+
+
 func _process(_delta: float) -> void:
-	var layout := []
-	for child in get_children():
-		if child is GraphElement:
-			layout.append(child.position_offset)
-			layout.append(child.size)
-			layout.append(child.visible)
-	var fingerprint := hash(layout)
-	if fingerprint != _last_layout:
-		_last_layout = fingerprint
+	if _layout_dirty:
+		_layout_dirty = false
 		_moving = true  # Godot redraws the wires of what moved itself
+		layout_version += 1
+		layout_changed.emit()
 	elif _moving:
 		_moving = false
 		refresh_wires()
@@ -108,11 +134,16 @@ func _process(_delta: float) -> void:
 		_redraw_lines()  # scrolled or zoomed out past what was drawn
 
 
+## After the wires changed (an undo step): only when they really did, the lanes are
+## worked out again (typing in a node changes nothing about the wires).
+func wires_maybe_changed() -> void:
+	if hash(get_connection_list()) != _built_wires:
+		refresh_wires()
+
+
 ## Godot asks this for the points of every wire (drawing, clicking on it, box select).
 ## The positions are graph positions times the zoom.
 func _get_connection_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Array:
-	line_calls += 1
-	var t0 := Time.get_ticks_usec()
 	var key := Vector4(from_position.x, from_position.y, to_position.x, to_position.y)
 	var pts: PackedVector2Array
 	if _cull and _lanes_valid and _line_cache.has(key):
@@ -180,6 +211,7 @@ func _build_lanes() -> void:
 	_lanes_valid = true
 	_line_cache.clear()
 	_lanes.clear()
+	_built_wires = hash(get_connection_list())
 	_out_ends.clear()
 	_in_ends.clear()
 	_obstacles.clear()
