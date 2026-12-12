@@ -954,7 +954,8 @@ func _zoom(factor: float) -> void:
 
 ## Fade the small grid lines out when zoomed far out, so it doesn't look like noise.
 func _process(_delta: float) -> void:
-	grouping.fit_frames()
+	if graph.is_layout_dirty():  # (only when something moved: the boxes follow their nodes)
+		grouping.fit_frames()
 	if is_equal_approx(graph.zoom, _last_zoom):
 		return
 	_last_zoom = graph.zoom
@@ -1321,6 +1322,7 @@ func commit() -> void:
 
 
 func reset_history() -> void:
+	graph.content_version += 1
 	graph.refresh_wires.call_deferred()
 	files.set_dirty(false)
 	edit_timer.stop()

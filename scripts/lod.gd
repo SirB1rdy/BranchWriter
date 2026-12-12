@@ -26,10 +26,35 @@ const KEEP_MS := 700         # a node the mouse left stays full this long
 var enabled := true
 
 
+var _dirty := true        # the selection, the keyboard focus or the nodes changed
+var _waiting := false     # a full node is waiting to turn light (KEEP_MS)
+var _last_look := []      # mouse, scroll and zoom when last checked
+
+
+func _ready() -> void:
+	get_viewport().gui_focus_changed.connect(func(_c): _dirty = true)
+
+
+## Only when something that matters changed: the mouse, the view, the selection, the focus,
+## the nodes (one added), or a node is waiting to turn light. Otherwise nothing is checked.
 func _process(_delta: float) -> void:
 	if ed == null or ed.graph == null or not enabled:
 		return
+	if not ed.graph.node_selected.is_connected(_on_change):
+		ed.graph.node_selected.connect(_on_change)
+		ed.graph.node_deselected.connect(_on_change)
+		ed.graph.child_entered_tree.connect(_on_change)
+	var look := [ed.graph.get_global_mouse_position(), ed.graph.scroll_offset, ed.graph.zoom,
+			Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE)]
+	if not _dirty and not _waiting and look == _last_look:
+		return
+	_last_look = look
+	_dirty = false
 	update()
+
+
+func _on_change(_node) -> void:
+	_dirty = true
 
 
 func update() -> void:
@@ -44,14 +69,18 @@ func update() -> void:
 		var mouse := (ed.graph.get_local_mouse_position() + ed.graph.scroll_offset) / z
 		near = Rect2(mouse, Vector2.ZERO).grow(HOVER_MARGIN / z)
 	var typing_in := _node_with_focus()
+	_waiting = false
 	for node in ed.dialogue_nodes():
 		var wanted: bool = node.selected or node == typing_in or (hovering and node.visible and near.intersects(Rect2(node.position_offset, node.size)))
 		if wanted:
 			node.set_meta("lod_seen", now)
 			if not node.full:
 				node.make_full()
-		elif node.full and now - int(node.get_meta("lod_seen", 0)) > KEEP_MS:
-			node.make_light()
+		elif node.full:
+			if now - int(node.get_meta("lod_seen", 0)) > KEEP_MS:
+				node.make_light()
+			else:
+				_waiting = true
 
 
 ## The node whose text box has the keyboard, or null. Selected nodes (that includes
@@ -73,5 +102,6 @@ func all_full() -> void:
 
 func set_enabled(on: bool) -> void:
 	enabled = on
+	_dirty = true
 	if not on:
 		all_full()

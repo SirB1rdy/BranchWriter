@@ -25,6 +25,11 @@ func _init(target: GraphEdit) -> void:
 	graph = target
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = true
+	graph.node_selected.connect(func(_n): _selection += 1)
+	graph.node_deselected.connect(func(_n): _selection += 1)
+
+
+var _selection := 0  # goes up when the selection changes (selected nodes are outlined)
 
 
 func _process(_delta: float) -> void:
@@ -42,12 +47,12 @@ func _process(_delta: float) -> void:
 		queue_redraw()
 
 
-## A fingerprint of everything drawn: camera, sizes, nodes (place, size, selection,
-## colour) and wires. Cheap to make; drawing only happens when it changes.
+## A fingerprint of everything drawn: camera, sizes, and the canvas's counters for when the
+## layout (places, sizes) and the content (wires, colours) change, and the selection.
+## Cheap, so it can be checked every frame without going through every node.
 func _state_hash() -> int:
-	var parts := [graph.scroll_offset, graph.zoom, graph.size, size, _dragging, graph.get_connection_list()]
-	for n in _nodes():
-		parts.append([n.position_offset, n.size, n.selected, n.call("get_color") if n.has_method("get_color") else Color.GRAY])
+	var parts := [graph.scroll_offset, graph.zoom, graph.size, size, _dragging, _selection,
+			graph.get("layout_version"), graph.get("content_version")]
 	return hash(parts)
 
 
