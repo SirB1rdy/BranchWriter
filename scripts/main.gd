@@ -1161,18 +1161,11 @@ func _on_output_removed(port: int, node: GraphNode) -> void:
 func _node_data(node, names: Array = []) -> Dictionary:
 	if names.is_empty():
 		names = Schema.field_names(fields)
-	var values := {}
-	for f in names:
-		values[f] = node.get_field(f)
-	var options := []
-	var conditions := []
-	for port in node.output_count():
-		options.append(node.get_output_label(port))
-		conditions.append(node.get_output_condition(port))
+	var v: Dictionary = node.values()  # (remembered by the node until it changes; shared, so not changed here)
 	var group := grouping.group_of(node)
 	return {
-		"name": str(node.name), "id": node.get_id(), "type": node.get_type(), "fields": values,
-		"options": options, "conditions": conditions, "pos": grouping.node_pos(node), "group": group,
+		"name": str(node.name), "id": v["id"], "type": v["type"], "fields": v["fields"],
+		"options": v["options"], "conditions": v["conditions"], "pos": grouping.node_pos(node), "group": group,
 		"locked": locks.is_locked(node),
 		"group_color": grouping.boxes[group].get_meta("color") if grouping.boxes.has(group) else "",
 	}

@@ -207,6 +207,9 @@ func marks_on() -> bool:
 ## Put a small orange "N problem(s)" in the title bar of each node that has problems
 ## (hover it for the list), or take them all away when the setting is off.
 ## `found`: the problems if they were just worked out (else they're worked out here).
+var _marked := {}  # node -> the problems its mark shows ("" none), so only changed marks are touched
+
+
 func refresh_marks(found = null) -> void:
 	var by_node := {}
 	if marks_on():
@@ -214,8 +217,13 @@ func refresh_marks(found = null) -> void:
 			if not by_node.has(p["node"]):
 				by_node[p["node"]] = []
 			by_node[p["node"]].append(p["message"])
+	var marked := {}
 	for node in ed.dialogue_nodes():
 		var messages: Array = by_node.get(node, [])
+		var text := "\n".join(PackedStringArray(messages))
+		marked[node] = text
+		if _marked.get(node, "") == text and (text == "" or node.has_meta("problem_label")):
+			continue
 		var label: Label = node.get_meta("problem_label") if node.has_meta("problem_label") else null
 		if messages.is_empty():
 			if label != null:
@@ -232,3 +240,4 @@ func refresh_marks(found = null) -> void:
 		label.text = "1 problem" if messages.size() == 1 else "%d problems" % messages.size()
 		label.tooltip_text = "\n".join(PackedStringArray(messages))
 		label.visible = true
+	_marked = marked

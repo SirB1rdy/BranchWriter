@@ -170,7 +170,7 @@ func _add_light_row() -> void:
 func make_light() -> void:
 	if not full or row_sizes.is_empty():
 		return
-	_data = _values()
+	_data = values()
 	var keep := size
 	full = false
 	_clear_rows()
@@ -212,9 +212,10 @@ func _reapply(keep: Vector2) -> void:
 	size = keep
 
 
-## Every value, as text (what a light node keeps).
-func _values() -> Dictionary:
-	var values := {"id": get_id(), "fields": {}, "options": [], "conditions": []}
+## Every value as text: {"id", "type", "fields", "options", "conditions"} (what a light
+## node keeps, and what an undo step stores).
+func values() -> Dictionary:
+	var values := {"id": get_id(), "type": _node_type, "fields": {}, "options": [], "conditions": []}
 	for field_name in _field_types:
 		values["fields"][field_name] = get_field(field_name)
 	for port in output_count():

@@ -329,9 +329,19 @@ func start_problems() -> void:
 var _problem_count := 0
 
 ## `found`: the problems if they were just worked out (else they're worked out here).
+var _shown_problems := 0  # what the list shows (a hash); it's only made again when that changes
+
+
 func show_problems(found = null) -> void:
 	var problems: Array = found if found != null else ed.checks.problems()
 	_problem_count = problems.size()
+	var parts := [ed.current_file]
+	for p in problems:
+		parts.append([p["node"].get_instance_id() if p["node"] != null else 0, p["id"], p["message"]])
+	var shown := hash(parts)
+	if shown == _shown_problems and problems_list.item_count > 0:
+		return
+	_shown_problems = shown
 	problems_list.clear()
 	for p in problems:
 		var text := "%s: %s" % [p["id"], p["message"]] if p["id"] != "" else str(p["message"])
