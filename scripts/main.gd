@@ -14,6 +14,7 @@ class_name BWEditor
 ##   variables.gd    variables    the Variables panel
 ##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
 ##   windows.gd      windows      the Windows menu, and the Groups window
+##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -53,6 +54,7 @@ var checks: BWChecks
 var variables: BWVariables
 var panels: BWPanels
 var windows: BWWindows
+var lod: BWLod
 
 
 func _ready() -> void:
@@ -74,6 +76,7 @@ func _ready() -> void:
 	variables = _add_part(BWVariables.new())
 	panels = _add_part(BWPanels.new())
 	windows = _add_part(BWWindows.new())
+	lod = _add_part(BWLod.new())
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
@@ -208,6 +211,7 @@ func _build_ui() -> void:
 	view.add_child(minimap)
 	wire_follow.build_find_bar(view)
 	panels.setup(canvas, view)  # Variables and Problems can be moved, resized and docked (panels.gd)
+	DialogueNode.measure_rows(graph, fields, lists, node_types)  # for light nodes (see dialogue_node.gd)
 	help_tools.build_problems_panel(canvas)
 	variables.build_panel(canvas)
 	help_tools.build_controls_panel(canvas)
@@ -981,12 +985,13 @@ func add_node_at(pos: Vector2):
 	return node
 
 
-func _create_node(id: String, internal_name: String = ""):
+## light: start as a light node (lod.gd makes it full when it's near the view).
+func _create_node(id: String, internal_name: String = "", light := false):
 	if internal_name == "":
 		internal_name = "_g%d" % _next_internal
 		_next_internal += 1
 	var node := DialogueNode.new()
-	node.setup(internal_name, id, fields, node_color, color_rules, lists, node_types)
+	node.setup(internal_name, id, fields, node_color, color_rules, lists, node_types, light)
 	graph.add_child(node)
 	Log.d("node", "Created node %s (id '%s')" % [internal_name, id])
 	node.output_removed.connect(_on_output_removed.bind(node))
@@ -1174,8 +1179,8 @@ func _node_data(node, names: Array = []) -> Dictionary:
 
 
 ## Make a node from _node_data() output.
-func build_node(n: Dictionary, id: String, internal_name: String = ""):
-	var node = _create_node(id, internal_name)
+func build_node(n: Dictionary, id: String, internal_name: String = "", light := false):
+	var node = _create_node(id, internal_name, light)
 	node.position_offset = n["pos"]
 	for f in n["fields"]:
 		node.set_field(f, str(n["fields"][f]))
@@ -1224,7 +1229,7 @@ func restore(snap: Dictionary) -> void:
 	Log.d("undo", "Restoring snapshot: %d nodes, %d wires" % [snap["nodes"].size(), snap["wires"].size()])
 	clear_graph()
 	for n in snap["nodes"]:
-		build_node(n, n["id"], n["name"])
+		build_node(n, n["id"], n["name"], true)  # light: lod.gd makes the ones near the view full
 	for w in snap["wires"]:
 		graph.connect_node(w[0], w[1], w[2], w[3])
 	grouping.apply_groups_data(snap.get("groups", {}))

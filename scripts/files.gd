@@ -386,7 +386,7 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 		for port in maxi(options.size(), maxi(conditions.size(), nexts.size())):
 			data["options"].append(options[port] if port < options.size() else "")
 			data["conditions"].append(conditions[port] if port < conditions.size() else "")
-		var node = ed.build_node(data, id)
+		var node = ed.build_node(data, id, "", true)  # light: lod.gd makes the ones near the view full
 		if node.get_type() == "" and node.type_from_rules() != "":
 			node.set_type(node.type_from_rules())  # e.g. an Auto node with "end" in its id becomes End
 		node_by_id[id] = node

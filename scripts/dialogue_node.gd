@@ -12,6 +12,14 @@ extends GraphNode
 ##
 ## The "name" of this Godot node is an internal key that never changes, so
 ## you can rename the id without breaking any wires.
+##
+## Level of detail (lod.gd decides which): a full node has all its text boxes. A light
+## node has empty rows of exactly the same sizes instead, so it's just as big and its dots
+## are in the same places (wires end where they would on the full node), and it keeps
+## its values in _data. Building and laying out the text boxes is most of what a node
+## costs, so nodes far from the view are light. Everything outside reads and writes a
+## node through the same functions (get_id, get_field, set_field, get_output_label...),
+## whichever it is; only a full node can be clicked into and typed in.
 
 ## The user edited something (used for undo).
 signal changed
@@ -28,7 +36,7 @@ const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has
 var _id_edit: LineEdit
 var _editors := {}               # field name -> the Control that edits it
 var _output_rows: Array[Control] = []
-var _add_button: Button
+var _add_button: Control         # the "+ Add option" button (a placeholder on a light node)
 var _color_rules: Array = []
 var _fallback_color := ""
 var _current_color := ""
@@ -38,8 +46,22 @@ var _node_type := ""             # "" = Auto (coloured by color_rules)
 var _field_boxes := {}           # field name -> the row (label + editor), so it can be hidden
 var _dragged_height := 0.0       # how tall you made the node by dragging its corner (0 = fit)
 
+## A full row's minimum size: "id", "option", "add" and each field name (measure_rows()).
+static var row_sizes := {}
+## Sizes inside the full rows, so a light node can draw what they look like (measure_rows()).
+static var row_parts := {}
+const CONDITION_TINT := Color(1.0, 0.9, 0.55)
+static var _tinted_boxes := {}   # tint -> the text box style with that tint (drawn by light nodes)
+var full := true
+var _data := {"id": "", "fields": {}, "options": [""], "conditions": [""]}  # a light node's values
+var _fields: Array = []          # the field definitions (from node_types.json)
+var _field_types := {}           # field name -> its type ("string", "multiline", "bool"...)
+var _field_options := {}         # enum field -> its choices
+var _field_steps := {}           # number field -> its step
 
-func setup(internal_name: String, id: String, fields: Array, color_hex: String, color_rules: Array = [], lists = null, types: Dictionary = {}) -> void:
+
+## light: start as a light node (when the row sizes are known).
+func setup(internal_name: String, id: String, fields: Array, color_hex: String, color_rules: Array = [], lists = null, types: Dictionary = {}, light := false) -> void:
 	_lists = lists
 	_types = types
 	name = internal_name
@@ -52,12 +74,30 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	_make_opaque()
 	_fallback_color = color_hex
 	_color_rules = color_rules
+	_fields = fields
+	_data["id"] = id
+	for field in fields:
+		var field_name := str(field.get("name", "?"))
+		_field_types[field_name] = str(field.get("type", "string"))
+		_field_options[field_name] = field.get("options", []).map(func(o): return str(o))
+		_field_steps[field_name] = float(field.get("step", 1))
+		if field.has("default"):
+			_data["fields"][field_name] = _normalized(field_name, str(field["default"]))
+	if light and not row_sizes.is_empty():
+		full = false
+		_build_light()
+	else:
+		_build_full()
+	_update_color()
 
+
+## The text boxes: the id row, a row per field, the "+ Add option" button and a row per option.
+func _build_full() -> void:
 	var id_row := HBoxContainer.new()
 	var id_label := Label.new()
 	id_label.text = "id"
 	_id_edit = LineEdit.new()
-	_id_edit.text = id
+	_id_edit.text = _data["id"]
 	_id_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_id_edit.text_changed.connect(_on_id_changed)
 	_id_edit.text_submitted.connect(func(_t: String): id_finished.emit())
@@ -67,19 +107,144 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	id_row.add_child(_id_edit)
 	add_child(id_row)
 
-	for field in fields:
+	for field in _fields:
 		_add_field(field)
+	for field_name in _data["fields"]:
+		set_field(field_name, _data["fields"][field_name])
 
-	_add_button = Button.new()
-	_add_button.text = "+ Add option"
-	_add_button.focus_mode = Control.FOCUS_NONE
-	_add_button.pressed.connect(func():
+	var add_button := Button.new()
+	add_button.text = "+ Add option"
+	add_button.focus_mode = Control.FOCUS_NONE
+	add_button.pressed.connect(func():
 		add_output()
 		changed.emit())
+	_add_button = add_button
 	add_child(_add_button)
 
-	add_output()  # every node starts with one exit: a plain "next"
-	_update_color()
+	var options: Array = _data["options"]
+	var conditions: Array = _data["conditions"]
+	for port in options.size():  # a new node has one exit: a plain "next"
+		add_output()
+		set_output_label(port, options[port])
+		set_output_condition(port, conditions[port])
+
+
+## Empty rows of the same sizes as the full node's rows (see row_sizes).
+func _build_light() -> void:
+	var id_row := _placeholder("id")
+	id_row.draw.connect(_draw_id_row.bind(id_row))
+	add_child(id_row)
+	for field in _fields:
+		var field_name := str(field.get("name", "?"))
+		var box := _placeholder(field_name)
+		if _field_types[field_name] == "multiline":
+			box.size_flags_vertical = Control.SIZE_EXPAND_FILL  # (gets the extra room, like the text box)
+		box.draw.connect(_draw_field_row.bind(box, field_name))
+		add_child(box)
+		_field_boxes[field_name] = box
+	_add_button = _placeholder("add")
+	_add_button.draw.connect(_draw_add_row.bind(_add_button))
+	add_child(_add_button)
+	for port in _data["options"].size():
+		_add_light_row()
+
+
+func _placeholder(key: String) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = row_sizes.get(key, Vector2(0, 30))
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE  # clicks go to the node (select, drag)
+	return c
+
+
+func _add_light_row() -> void:
+	var row := _placeholder("option")
+	row.draw.connect(_draw_option_stripe.bind(row))
+	row.draw.connect(_draw_option_row.bind(row))
+	add_child(row)
+	move_child(row, _add_button.get_index())
+	_output_rows.append(row)
+	_refresh_slots()
+
+
+## Switch to a light node (keeps every value, the size and the type).
+func make_light() -> void:
+	if not full or row_sizes.is_empty():
+		return
+	_data = _values()
+	var keep := size
+	full = false
+	_clear_rows()
+	_build_light()
+	_reapply(keep)
+
+
+## Switch to a full node with all its text boxes again.
+func make_full() -> void:
+	if full:
+		return
+	var keep := size
+	full = true
+	_clear_rows()
+	_build_full()
+	_reapply(keep)
+	# The text boxes fade in over what the light node drew (nearly the same picture).
+	for child in get_children():
+		child.modulate.a = 0.55
+		create_tween().tween_property(child, "modulate:a", 1.0, 0.12)
+
+
+func _clear_rows() -> void:
+	for child in get_children():  # (the title bar isn't one of them: its things stay)
+		remove_child(child)
+		child.queue_free()
+	_editors.clear()
+	_field_boxes.clear()
+	_output_rows.clear()
+	_id_edit = null
+	_add_button = null
+
+
+func _reapply(keep: Vector2) -> void:
+	var color := _current_color
+	set_type(_node_type, true)  # which rows are shown, the dots and the colour
+	if _current_color != color:
+		_update_color()
+	size = keep
+
+
+## Every value, as text (what a light node keeps).
+func _values() -> Dictionary:
+	var values := {"id": get_id(), "fields": {}, "options": [], "conditions": []}
+	for field_name in _field_types:
+		values["fields"][field_name] = get_field(field_name)
+	for port in output_count():
+		values["options"].append(get_output_label(port))
+		values["conditions"].append(get_output_condition(port))
+	return values
+
+
+## What a field's editor turns a value into (so a light node gives back the same text).
+func _normalized(field_name: String, value: String, old := "") -> String:
+	match _field_types.get(field_name, "string"):
+		"bool":
+			return "true" if value.strip_edges().to_lower() in ["true", "1", "yes"] else "false"
+		"enum":
+			return value if _field_options[field_name].has(value) else old
+		"number":
+			return String.num(snappedf(value.to_float(), _field_steps[field_name])) if value.is_valid_float() else old
+	return value
+
+
+## A light node's value when it was never set: what the empty editor would say.
+func _empty_value(field_name: String) -> String:
+	match _field_types.get(field_name, "string"):
+		"bool":
+			return "false"
+		"enum":
+			return _field_options[field_name][0] if not _field_options[field_name].is_empty() else ""
+		"number":
+			return "0"
+	return ""
 
 
 func _on_id_changed(new_text: String) -> void:
@@ -88,7 +253,7 @@ func _on_id_changed(new_text: String) -> void:
 
 
 func get_id() -> String:
-	return _id_edit.text.strip_edges()
+	return (_id_edit.text if full else str(_data["id"])).strip_edges()
 
 
 ## Clicking into any text box of this node also selects the node,
@@ -172,11 +337,15 @@ func _add_field(field: Dictionary) -> void:
 
 
 func has_field(field_name: String) -> bool:
-	return _editors.has(field_name)
+	return _field_types.has(field_name)
 
 
 ## Every value is read and written as text, which is what ends up in the CSV.
 func get_field(field_name: String) -> String:
+	if not full:
+		if not _field_types.has(field_name):
+			return ""
+		return str(_data["fields"].get(field_name, _empty_value(field_name)))
 	var ed = _editors.get(field_name)
 	if ed is ComboField:
 		return ed.get_value()
@@ -192,6 +361,12 @@ func get_field(field_name: String) -> String:
 
 
 func set_field(field_name: String, value: String) -> void:
+	if not full:
+		if _field_types.has(field_name):
+			_data["fields"][field_name] = _normalized(field_name, value, get_field(field_name))
+			if _field_boxes.has(field_name):
+				_field_boxes[field_name].queue_redraw()
+		return
 	var ed = _editors.get(field_name)
 	if ed is ComboField:
 		ed.set_value(value)
@@ -212,6 +387,12 @@ func set_field(field_name: String, value: String) -> void:
 
 ## Add an empty exit row; its text and condition are filled in with set_output_label/_condition.
 func add_output() -> void:
+	if not full:
+		_data["options"].append("")
+		_data["conditions"].append("")
+		_add_light_row()
+		_update_color()
+		return
 	var row := HBoxContainer.new()
 
 	var text_edit := LineEdit.new()
@@ -255,6 +436,9 @@ func remove_output(row: Control) -> void:
 		Log.d("option", "Not removing the last exit of %s" % get_id())
 		return  # always keep at least one exit
 	_output_rows.remove_at(port)
+	if not full:
+		_data["options"].remove_at(port)
+		_data["conditions"].remove_at(port)
 	remove_child(row)
 	row.queue_free()
 	_refresh_slots()
@@ -268,20 +452,33 @@ func output_count() -> int:
 
 
 func get_output_label(port: int) -> String:
+	if not full:
+		return str(_data["options"][port])
 	return (_output_rows[port].get_child(0) as LineEdit).text
 
 
 func set_output_label(port: int, text: String) -> void:
-	(_output_rows[port].get_child(0) as LineEdit).text = text
+	if not full:
+		_data["options"][port] = text
+		_output_rows[port].queue_redraw()
+	else:
+		(_output_rows[port].get_child(0) as LineEdit).text = text
 	_update_color()
 
 
 ## Conditions are trimmed; option texts are not (a text may need its spaces).
 func get_output_condition(port: int) -> String:
+	if not full:
+		return str(_data["conditions"][port]).strip_edges()
 	return (_output_rows[port].get_child(1) as LineEdit).text.strip_edges()
 
 
 func set_output_condition(port: int, text: String) -> void:
+	if not full:
+		_data["conditions"][port] = text
+		_output_rows[port].queue_redraw()
+		_update_color()
+		return
 	var le := _output_rows[port].get_child(1) as LineEdit
 	le.text = text
 	_tint_condition(le)
@@ -312,7 +509,7 @@ func get_type() -> String:
 
 ## Change the node's type: its colour and which fields/options are shown.
 ## Hidden fields keep their text, so switching back brings it back.
-func set_type(type_name: String) -> void:
+func set_type(type_name: String, quiet := false) -> void:
 	if type_name != "" and not _types.has(type_name):
 		Log.warn("type", "Unknown node type '%s' on %s, using Auto" % [type_name, get_id()])
 		type_name = ""
@@ -328,7 +525,8 @@ func set_type(type_name: String) -> void:
 	_current_color = ""  # force a recolour
 	_update_color()
 	size = Vector2(size.x, _dragged_height)  # shrink to fit (or to the height you dragged it to)
-	Log.d("type", "%s is now type '%s' (hidden_fields: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden_fields])
+	if not quiet:
+		Log.d("type", "%s is now type '%s' (hidden_fields: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden_fields])
 
 
 ## True when this node's type hides its input (e.g. Start): nothing can lead into it.
@@ -402,8 +600,8 @@ func _refresh_slots() -> void:
 	var hide_outputs := outputs_hidden()
 	for row in _output_rows:
 		set_slot(row.get_index(), false, 0, PORT_COLOR, not hide_outputs, 0, PORT_COLOR)
-		# the remove button is greyed out when this is the only exit
-		(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
+		if full:  # the remove button is greyed out when this is the only exit
+			(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
 		row.queue_redraw()  # which rows are striped depends on their order
 
 
@@ -455,3 +653,171 @@ func _apply_color(hex: String) -> void:
 		sb.corner_radius_top_left = 6
 		sb.corner_radius_top_right = 6
 		add_theme_stylebox_override(style_name, sb)
+
+
+# ------------------------------------------------------- light node drawing
+# What the full rows look like, drawn with the same theme (no text boxes are made).
+# The rectangles follow the containers' own rules: an HBox puts its parts side by side with
+# "separation" between them, a VBox stacks them; parts that expand share the rest.
+
+func _font(c: Control, type: String) -> Font:
+	return c.get_theme_font("font", type)
+
+
+func _font_size(c: Control, type: String) -> int:
+	return c.get_theme_font_size("font_size", type)
+
+
+## A text box (LineEdit look) with its text, or its placeholder text when empty.
+func _draw_box(c: Control, r: Rect2, text: String, placeholder := "", tint := Color.WHITE) -> void:
+	var sb := c.get_theme_stylebox("normal", "LineEdit")
+	if tint != Color.WHITE and sb is StyleBoxFlat:  # a full text box is tinted as a whole, box too
+		if not _tinted_boxes.has(tint):
+			var tinted: StyleBoxFlat = sb.duplicate()
+			tinted.bg_color *= tint
+			tinted.border_color *= tint
+			_tinted_boxes[tint] = tinted
+		sb = _tinted_boxes[tint]
+	c.draw_style_box(sb, r)
+	var empty := text == ""
+	var col: Color = c.get_theme_color("font_placeholder_color" if empty else "font_color", "LineEdit") * tint
+	_draw_line_text(c, r, sb, placeholder if empty else text, col, "LineEdit")
+
+
+## One line of text inside a box, cut off where the box ends (like a text box does).
+func _draw_line_text(c: Control, r: Rect2, sb: StyleBox, text: String, col: Color, type: String, centred := false) -> void:
+	if text == "":
+		return
+	var font := _font(c, type)
+	var fs := _font_size(c, type)
+	var left := sb.get_margin(SIDE_LEFT) if sb else 0.0
+	var right := sb.get_margin(SIDE_RIGHT) if sb else 0.0
+	var width := maxf(1.0, r.size.x - left - right)
+	text = text.replace("\n", " ")
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > width:
+		var lo := 0
+		var hi := text.length()
+		while lo < hi:  # the longest start of the text that fits
+			var mid := (lo + hi + 1) / 2
+			if font.get_string_size(text.left(mid), HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= width:
+				lo = mid
+			else:
+				hi = mid - 1
+		text = text.left(lo)
+	var y := r.position.y + (r.size.y - font.get_height(fs)) / 2.0 + font.get_ascent(fs)
+	var align := HORIZONTAL_ALIGNMENT_CENTER if centred else HORIZONTAL_ALIGNMENT_LEFT
+	c.draw_string(font, Vector2(r.position.x + left, y), text, align, width, fs, col)
+
+
+func _draw_button(c: Control, r: Rect2, text: String, disabled := false) -> void:
+	var sb := c.get_theme_stylebox("disabled" if disabled else "normal", "Button")
+	c.draw_style_box(sb, r)
+	_draw_line_text(c, r, sb, text, c.get_theme_color("font_disabled_color" if disabled else "font_color", "Button"), "Button", true)
+
+
+func _draw_id_row(c: Control) -> void:
+	var label_w: float = row_parts.get("id_label", Vector2(16, 0)).x
+	var font := _font(c, "Label")
+	var fs := _font_size(c, "Label")
+	var y := (c.size.y - font.get_height(fs)) / 2.0 + font.get_ascent(fs)
+	c.draw_string(font, Vector2(0, y), "id", HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.get_theme_color("font_color", "Label"))
+	var x: float = label_w + row_parts.get("hsep", 4.0)
+	_draw_box(c, Rect2(x, 0, c.size.x - x, c.size.y), str(_data["id"]))
+
+
+func _draw_field_row(c: Control, field_name: String) -> void:
+	var label_size: Vector2 = row_parts.get("label:" + field_name, Vector2(0, 20))
+	var font := _font(c, "Label")
+	var fs := _font_size(c, "Label")
+	var y := (label_size.y - font.get_height(fs)) / 2.0 + font.get_ascent(fs)
+	c.draw_string(font, Vector2(0, y), field_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.6))
+	var top: float = label_size.y + row_parts.get("vsep", 4.0)
+	var r := Rect2(0, top, c.size.x, c.size.y - top)
+	var value := get_field(field_name)
+	match _field_types.get(field_name, "string"):
+		"multiline":
+			var sb := c.get_theme_stylebox("normal", "TextEdit")
+			c.draw_style_box(sb, r)
+			if value != "":
+				var tf := _font(c, "TextEdit")
+				var tfs := _font_size(c, "TextEdit")
+				var inner := Rect2(r.position + Vector2(sb.get_margin(SIDE_LEFT), sb.get_margin(SIDE_TOP)),
+						r.size - Vector2(sb.get_margin(SIDE_LEFT) + sb.get_margin(SIDE_RIGHT), sb.get_margin(SIDE_TOP) + sb.get_margin(SIDE_BOTTOM)))
+				var line_h := tf.get_height(tfs) + c.get_theme_constant("line_spacing", "TextEdit")
+				var lines := maxi(1, int(inner.size.y / line_h))
+				c.draw_multiline_string(tf, inner.position + Vector2(0, tf.get_ascent(tfs)), value, HORIZONTAL_ALIGNMENT_LEFT,
+						inner.size.x, tfs, lines, c.get_theme_color("font_color", "TextEdit"))
+		"combo":
+			var drop_w: float = row_parts.get("combo_drop", 28.0)
+			var add_w: float = row_parts.get("combo_add", 28.0)
+			var sep: float = row_parts.get("hsep", 4.0)
+			var h: float = row_parts.get("combo_edit", Vector2(0, r.size.y)).y
+			var er := Rect2(r.position, Vector2(r.size.x - drop_w - add_w - 2.0 * sep, h))
+			_draw_box(c, er, value, "type or pick...")
+			_draw_button(c, Rect2(er.end.x + sep, r.position.y, drop_w, h), "▼")
+			_draw_button(c, Rect2(er.end.x + 2.0 * sep + drop_w, r.position.y, add_w, h), "+", value == "" or (_lists != null and _lists.is_saved(field_name, value)))
+		"enum":
+			var sb := c.get_theme_stylebox("normal", "OptionButton")
+			c.draw_style_box(sb, r)
+			_draw_line_text(c, r, sb, value, c.get_theme_color("font_color", "OptionButton"), "OptionButton")
+			var arrow := c.get_theme_icon("arrow", "OptionButton")
+			if arrow:
+				c.draw_texture(arrow, Vector2(r.end.x - arrow.get_width() - sb.get_margin(SIDE_RIGHT), r.position.y + (r.size.y - arrow.get_height()) / 2.0))
+		"bool":
+			var icon := c.get_theme_icon("checked" if value == "true" else "unchecked", "CheckBox")
+			if icon:
+				c.draw_texture(icon, Vector2(r.position.x, r.position.y + (r.size.y - icon.get_height()) / 2.0))
+		_:
+			_draw_box(c, r, value)
+
+
+func _draw_add_row(c: Control) -> void:
+	_draw_button(c, Rect2(Vector2.ZERO, c.size), "+ Add option")
+
+
+func _draw_option_row(c: Control) -> void:
+	var port := _output_rows.find(c)
+	if port == -1:
+		return
+	var sep: float = row_parts.get("hsep", 4.0)
+	var remove_w: float = row_parts.get("remove", Vector2(24, 0)).x
+	var avail := c.size.x - remove_w - 2.0 * sep
+	var text_w := avail * 1.4 / 2.4  # the option text gets 1.4 parts, the condition 1
+	var cond := get_output_condition(port)
+	_draw_box(c, Rect2(0, 0, text_w, c.size.y), get_output_label(port), "option (empty = just next)")
+	_draw_box(c, Rect2(text_w + sep, 0, avail - text_w, c.size.y), cond, "if... (optional)", CONDITION_TINT if cond != "" else Color.WHITE)
+	_draw_button(c, Rect2(c.size.x - remove_w, 0, remove_w, c.size.y), "x", _output_rows.size() <= 1)
+
+
+## Measure a full node's rows once (with these fields, in this theme), so light nodes
+## can copy their sizes. `parent` is where it's measured (it needs the theme); the node is
+## removed again straight away.
+static func measure_rows(parent: Node, fields: Array, lists, types: Dictionary) -> void:
+	var node = load("res://scripts/dialogue_node.gd").new()
+	node.setup("_measure", "measure", fields, "#808080", [], lists, types)
+	node.position_offset = Vector2(-100000, -100000)
+	parent.add_child(node)
+	var sizes := {"id": node.get_child(0).get_combined_minimum_size(),
+			"option": node._output_rows[0].get_combined_minimum_size(),
+			"add": node._add_button.get_combined_minimum_size()}
+	for field_name in node._field_boxes:
+		sizes[field_name] = node._field_boxes[field_name].get_combined_minimum_size()
+	var parts := {
+		"hsep": float(node.get_theme_constant("separation", "HBoxContainer")),
+		"vsep": float(node.get_theme_constant("separation", "VBoxContainer")),
+		"id_label": node.get_child(0).get_child(0).get_combined_minimum_size(),
+		"remove": node._output_rows[0].get_child(2).get_combined_minimum_size(),
+	}
+	for field_name in node._field_boxes:
+		var box: Control = node._field_boxes[field_name]
+		parts["label:" + field_name] = box.get_child(0).get_combined_minimum_size()
+		var editor = node._editors[field_name]
+		if editor is ComboField:
+			var row: Control = editor.get_child(0)
+			parts["combo_drop"] = row.get_child(1).get_combined_minimum_size().x
+			parts["combo_add"] = row.get_child(2).get_combined_minimum_size().x
+			parts["combo_edit"] = row.get_child(0).get_combined_minimum_size()
+	row_parts = parts
+	parent.remove_child(node)
+	node.free()
+	row_sizes = sizes
