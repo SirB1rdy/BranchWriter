@@ -34,7 +34,7 @@ const DOCK_ITEMS := [      # the Dock menu: label, side, slot
 	["Right: top", "right", "top"], ["Right: bottom", "right", "bottom"], ["Right: full height", "right", "full"],
 ]
 
-var canvas: Control           # the area under the toolbar; the windows lie over it
+var canvas: Control           # the area under the top bar; the windows lie over it
 var view: Control             # the chart with its minimap and Find bar (always the full canvas)
 var preview: Panel            # the blue box that shows where a dragged window will dock
 var backgrounds := {}         # side -> the sidebar background Panel

@@ -1,6 +1,6 @@
 extends Control
 class_name BWEditor
-## The editor window: menu bar, toolbar and the flowchart canvas. Everything is built in
+## The editor window: the top bar (menus, undo/redo), the flowchart canvas and the status bar. Everything is built in
 ## code. This file holds the core, top to bottom: start-up, the window, the menus, keys and
 ## mouse, the canvas, nodes and wires, undo and copy/paste. Each bigger feature has its
 ## own file, a "part" of the editor that reaches back here through its `ed` variable:
@@ -15,6 +15,7 @@ class_name BWEditor
 ##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
 ##   windows.gd      windows      the Windows menu, and the Groups window
 ##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
+##   preferences.gd  preferences  Edit > Preferences (Ctrl+,): the settings window
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -55,6 +56,7 @@ var variables: BWVariables
 var panels: BWPanels
 var windows: BWWindows
 var lod: BWLod
+var preferences: BWPreferences
 
 
 func _ready() -> void:
@@ -77,6 +79,7 @@ func _ready() -> void:
 	panels = _add_part(BWPanels.new())
 	windows = _add_part(BWWindows.new())
 	lod = _add_part(BWLod.new())
+	preferences = _add_part(BWPreferences.new())
 	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
@@ -137,7 +140,7 @@ func set_setting(key: String, value: Variant) -> void:
 
 
 # ============================================================================
-# The window: toolbar, canvas and dialogs
+# The window: top bar, canvas, status bar and dialogs
 # ============================================================================
 
 func _build_ui() -> void:
@@ -170,7 +173,7 @@ func _build_ui() -> void:
 	graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	graph.right_disconnects = true      # drag a wire off an input to remove it
 	# Godot's built-in "Arrange nodes" button uses a different (vertical) layout and
-	# isn't undoable, so hide it; the toolbar's Tidy button and Ctrl+T use ours.
+	# isn't undoable, so hide it; View > Tidy layout and Ctrl+T use ours.
 	graph.show_arrange_button = false
 	# Godot's own zoom/grid/minimap toolbar on the canvas: those options are in the View menu now
 	graph.show_menu = false
@@ -365,7 +368,7 @@ func set_status(text: String) -> void:
 
 # Item ids of the menu bar menus
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT, EXPORT_JSON, IMPORT_JSON, EXPORT_JSON_FULL }
-enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE }
+enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE, PREFERENCES }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS, LOCK_DRAG, VARIABLES, PROBLEM_MARKS }
 enum NodeItem { ADD, DELETE, GROUP, UNGROUP, LOCK }
 enum ToolsItem { CHECKER, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
@@ -432,6 +435,8 @@ func _build_menu_bar(bar: Control) -> void:
 	edit_menu.add_separator()
 	_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, KEY_A, true, false)
 	_menu_item(edit_menu, "Delete selected", EditItem.DELETE, KEY_DELETE, false, false)
+	edit_menu.add_separator()
+	_menu_item(edit_menu, "Preferences...", EditItem.PREFERENCES, KEY_COMMA, true, false)
 	edit_menu.id_pressed.connect(_on_edit_menu)
 
 	view_menu = _add_menu(menubar, "View")
@@ -515,6 +520,7 @@ func _build_menu_bar(bar: Control) -> void:
 	help_menu.id_pressed.connect(_on_help_menu)
 
 	help_tools.build_about_dialog()
+	preferences.build()
 	_keep_open_on_ticks(menubar)
 
 
@@ -574,6 +580,7 @@ func _on_edit_menu(id: int) -> void:
 		EditItem.REPLACE: wire_follow.open_find(true)
 		EditItem.SELECT_ALL: select_all_nodes(true)
 		EditItem.DELETE: _delete_selected()
+		EditItem.PREFERENCES: preferences.open()
 
 
 func _on_view_menu(id: int) -> void:
@@ -712,6 +719,8 @@ func _handle_shortcut(k: InputEventKey) -> void:
 		redo_step()
 	elif key == KEY_T:
 		tidying.auto_layout()
+	elif key == KEY_COMMA:                    # works while typing too
+		preferences.open()
 	elif key == KEY_N:
 		files.confirm_unsaved(files.on_new)
 	elif key == KEY_O:

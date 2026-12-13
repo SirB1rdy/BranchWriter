@@ -43,7 +43,7 @@ const CONTROLS := [
 	["New connected node", "Drag a wire onto empty canvas"],
 	["Pan", "Middle-mouse drag"],
 	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
-	["Tidy layout", "Ctrl+T or the Tidy button"],
+	["Tidy layout", "Ctrl+T or View > Tidy layout"],
 	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
 	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
 	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
@@ -87,7 +87,8 @@ const CONTROLS := [
 	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
 	["Export", "File > Export: Clean CSV, Clean JSON (for the game) or Full JSON (everything)"],
 	["Import a JSON", "File > Import JSON; it asks where to save it as a CSV"],
-	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z (in a text box: that text only)"],
+	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z or the arrows in the top bar (in a text box: that text only)"],
+	["Preferences (theme)", "Ctrl+, or Edit > Preferences"],
 	["Quit", "Ctrl+Q, then Ctrl+Q again (or Quit) to confirm; with unsaved changes it asks to save"],
 ]
 
