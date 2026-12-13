@@ -304,6 +304,17 @@ static func use(wanted: String) -> String:
 	if t.is_empty():
 		Log.d("theme", "No theme called '%s'; using %s" % [wanted, DEFAULT_THEME])
 		t = _find(DEFAULT_THEME)
+	_values = _resolve(t)
+	theme_name = str(t["name"])
+	_update_boxes()
+	godot_theme = build_godot_theme()
+	Log.d("theme", "Theme: %s (%d values)" % [theme_name, _values.size()])
+	return theme_name
+
+
+## A theme's values, every key (what the theme leaves out or gets wrong: BranchWriter's,
+## noted in problems).
+static func _resolve(t: Dictionary) -> Dictionary:
 	var values := {}
 	problems.clear()
 	for key in t["values"]:
@@ -318,12 +329,18 @@ static func use(wanted: String) -> String:
 			missing.append(key)
 	if not missing.is_empty():
 		problems.append("%d value(s) missing, BranchWriter's used (e.g. '%s')" % [missing.size(), missing.front()])
-	_values = values
-	theme_name = str(t["name"])
-	_update_boxes()
-	godot_theme = build_godot_theme()
-	Log.d("theme", "Theme: %s (%d values)" % [theme_name, _values.size()])
-	return theme_name
+	return values
+
+
+## A theme's values without switching to it (the pictures on the theme cards).
+static func values_of(wanted: String) -> Dictionary:
+	var t := _find(wanted)
+	if t.is_empty():
+		t = BRANCHWRITER
+	var kept := problems.duplicate()
+	var values := _resolve(t)
+	problems = kept
+	return values
 
 
 ## A value from a theme, checked: the key must be one BranchWriter has (so it's one the
@@ -469,7 +486,8 @@ static func _update_boxes() -> void:
 ## The theme for the whole window (set on the root window, so menus, popups, dialogs and
 ## tooltips get it too). Label styles of our own (theme_type_variation):
 ##   BWFieldLabel, BWLockLabel, BWProblemMark, BWGroupTitle, BWHelpHeading, BWHelpText,
-##   BWTopBar, BWStatusBar, BWBarText, BWStatusText, BWStatusMuted, BWBarButton
+##   BWTopBar, BWStatusBar, BWBarText, BWStatusText, BWStatusMuted, BWBarButton,
+##   BWNav (Preferences' page list), BWNote (a note under a setting), BWGroupLabel
 ## The controls only get styles for the colours the theme has; others keep Godot's look.
 static func build_godot_theme() -> Theme:
 	var t := Theme.new()
@@ -506,6 +524,29 @@ static func build_godot_theme() -> Theme:
 	_variation(t, "BWBarText", "Label", {"font_color": muted_colour})
 	_variation(t, "BWStatusText", "Label", {"font_color": text_colour}, font_size("font.size.status"))
 	_variation(t, "BWStatusMuted", "Label", {"font_color": muted_colour}, font_size("font.size.status"))
+	# Preferences: the page list on the left (a darker sidebar, roomy rows, the open page
+	# highlighted) and the small notes under the settings
+	t.set_type_variation("BWNav", "ItemList")
+	var nav := _flat("colour.bar.background", "")
+	nav.border_color = colour("colour.bar.line")
+	nav.border_width_right = BORDER
+	nav.set_content_margin_all(8)
+	t.set_stylebox("panel", "BWNav", nav)
+	t.set_stylebox("focus", "BWNav", StyleBoxEmpty.new())
+	# the open page: the accent bar, also while the mouse is still on it (the moment you click)
+	for item in ["selected", "selected_focus", "hovered_selected", "hovered_selected_focus"]:
+		var on := _flat("colour.control.hover")
+		on.border_color = colour("colour.focus")
+		on.border_width_left = 2
+		t.set_stylebox(item, "BWNav", on)
+	t.set_stylebox("hovered", "BWNav", _flat("colour.control.background"))  # hover alone: plain
+	t.set_constant("v_separation", "BWNav", 10)
+	t.set_constant("h_separation", "BWNav", 8)
+	t.set_color("font_color", "BWNav", colour("colour.text.muted"))
+	t.set_color("font_hovered_color", "BWNav", colour("colour.text.normal"))
+	t.set_color("font_selected_color", "BWNav", colour("colour.text.bright"))
+	_variation(t, "BWNote", "Label", {"font_color": muted_colour}, font_size("font.size.status"))
+	_variation(t, "BWGroupLabel", "Label", {"font_color": muted_colour}, font_size("font.size.small"))
 	# the icon buttons in the top bar: no background until you hover them
 	t.set_type_variation("BWBarButton", "Button")
 	var still := StyleBoxEmpty.new()

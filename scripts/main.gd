@@ -88,6 +88,9 @@ func _ready() -> void:
 	BWTheme.scan()
 	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
 	_build_ui()
+	graph.show_grid = get_setting("show_grid", graph.show_grid)  # (remembered: View menu, Preferences)
+	graph.snapping_enabled = get_setting("snap_to_grid", graph.snapping_enabled)
+	minimap.visible = get_setting("show_minimap", minimap.visible)
 	get_window().files_dropped.connect(_on_files_dropped)  # a theme's .json dropped on the window
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
@@ -626,9 +629,15 @@ func _on_view_menu(id: int) -> void:
 		ViewItem.ZOOM_IN: _zoom(graph.zoom_step)
 		ViewItem.ZOOM_OUT: _zoom(1.0 / graph.zoom_step)
 		ViewItem.ZOOM_RESET: _zoom(0.0)
-		ViewItem.GRID: graph.show_grid = not graph.show_grid
-		ViewItem.SNAP: graph.snapping_enabled = not graph.snapping_enabled
-		ViewItem.MINIMAP: minimap.visible = not minimap.visible
+		ViewItem.GRID:
+			graph.show_grid = not graph.show_grid
+			set_setting("show_grid", graph.show_grid)
+		ViewItem.SNAP:
+			graph.snapping_enabled = not graph.snapping_enabled
+			set_setting("snap_to_grid", graph.snapping_enabled)
+		ViewItem.MINIMAP:
+			minimap.visible = not minimap.visible
+			set_setting("show_minimap", minimap.visible)
 		ViewItem.LOOPS:
 			graph.loops_over = not graph.loops_over
 			set_setting("loops_over", graph.loops_over)
@@ -654,6 +663,26 @@ func _on_tidy_style_menu(id: int) -> void:
 	set_setting("tidy_style", style)
 	_sync_view_checks()
 	set_status("Tidy style: %s (press Ctrl+T to tidy)" % style)
+
+
+## The View menu's toggles, for Preferences > Canvas and Tidy (the same settings).
+func toggle_view(id: int) -> void:
+	_on_view_menu(id)
+
+
+func view_on(id: int) -> bool:
+	match id:
+		ViewItem.GRID: return graph.show_grid
+		ViewItem.SNAP: return graph.snapping_enabled
+		ViewItem.MINIMAP: return minimap.visible
+		ViewItem.LOOPS: return graph.loops_over
+		ViewItem.LOCK_DRAG: return get_setting("lock_stops_drag", true)
+		ViewItem.PROBLEM_MARKS: return checks.marks_on()
+	return false
+
+
+func tidy_choice(id: int) -> void:
+	_on_tidy_style_menu(id)
 
 
 ## Tick the View menu's check items to match the canvas.
