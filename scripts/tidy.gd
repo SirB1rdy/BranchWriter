@@ -18,7 +18,8 @@ var ed: BWEditor
 # ============================================================================
 
 ## Ctrl+T. With a group's box selected, only that group is tidied, inside its box.
-## Otherwise the whole chart, with every group kept together as one block.
+## Otherwise the whole chart, with every group kept together as one block (and, with
+## View > Tidy style > Also tidy inside each group, every open group tidied inside first).
 func auto_layout() -> void:
 	var f := ed.grouping.selected_frame()
 	if f and not f.get_meta("collapsed", false):
@@ -28,7 +29,8 @@ func auto_layout() -> void:
 	Log.d("layout", "Tidy layout requested (%d nodes, %d wires)" % [nodes.size(), ed.graph.get_connection_list().size()])
 	if nodes.is_empty():
 		return
-	await _slide_to(tidy_positions(nodes))
+	var targets := tidy_with_insides(nodes) if ed.get_setting("tidy_inside_groups", false) else tidy_positions(nodes)
+	await _slide_to(targets)
 	ed.set_status("Tidied %d nodes (%s; View > Tidy style to change)" % [nodes.size(), ed.get_setting("tidy_style", "spacious")])
 	Log.d("layout", "Tidy finished (%d crossings between columns)" % AutoLayout.last_crossings())
 	ed.commit()
@@ -48,6 +50,35 @@ func tidy_group(f: GraphFrame) -> void:
 	else:
 		ed.set_status("Tidied group '%s' (%d nodes)" % [group, nodes.size()])
 	ed.commit()
+
+
+## Where Tidy puts everything when it also tidies inside the groups: each open group's
+## inside is laid out on its own first, then the chart with every group as one block of
+## its new size. Nothing moves yet (node -> position, like tidy_positions()).
+func tidy_with_insides(nodes: Array) -> Dictionary:
+	var old := {}
+	for n in nodes:
+		old[n] = n.position_offset
+	# 1) every open group's inside, put in place for now so its box gets its new size
+	for g in ed.grouping.boxes:
+		var f: GraphFrame = ed.grouping.boxes[g]
+		if f.get_meta("collapsed", false):
+			continue
+		var members := ed.grouping.group_nodes(str(g)).filter(func(m): return old.has(m))
+		var inside := tidy_positions(members, "", false)
+		for m in inside:
+			m.position_offset = inside[m]
+	ed.grouping.fit_frames()
+	# 2) the whole chart, groups as blocks (the inside layouts move along with them)
+	var targets := tidy_positions(nodes)
+	for n in nodes:  # members that the whole-chart layout didn't move stay at their new inside spot
+		if not targets.has(n) and n.position_offset != old[n]:
+			targets[n] = n.position_offset
+	# 3) back to where they were, so Tidy can slide them there
+	for n in nodes:
+		n.position_offset = old[n]
+	ed.grouping.fit_frames()
+	return targets
 
 
 ## Does this group's box cover a node of another group (or none) or another box?

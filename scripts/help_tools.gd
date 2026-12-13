@@ -1,6 +1,6 @@
 extends Control
 class_name BWHelpTools
-## Help (Controls, README, About), Tools (Check and play a dialogue, Show problems) and the
+## Help (Controls, README, About), Tools > Check and play a dialogue, the Problems window and the
 ## welcome on the first launch.
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
@@ -45,7 +45,7 @@ const CONTROLS := [
 	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
 	["Tidy layout", "Ctrl+T or the Tidy button"],
 	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
-	["List the problems", "Tools > Show problems; click one (or use the arrow keys) to jump to its node"],
+	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
 	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
 	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
 	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
@@ -80,7 +80,7 @@ const CONTROLS := [
 	["Disconnect", "Drag a wire off its input dot"],
 	["Delete a wire", "Ctrl+right-click it, or right-click it for its menu (go to either end, delete)"],
 	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
-	["Tidy style", "View > Tidy style: compact, or spacious and easier to read"],
+	["Tidy style", "View > Tidy style: compact, or spacious and easier to read; and whether Tidy also tidies inside each group"],
 	["See a node's wires", "Select the node: its wires light up"],
 	["Files and undo", ""],
 	["New / Open", "Ctrl+N / Ctrl+O"],
@@ -317,7 +317,7 @@ func build_problems_panel(canvas: Control) -> void:
 	ed.panels.add_panel("problems", problems_panel, head, {"mode": "dock", "side": "right", "slot": "top"}, show_problems)
 
 
-## Tools > Show problems: every problem in the chart, checked in the editor (checks.gd),
+## Windows > Problems: every problem in the chart, checked in the editor (checks.gd),
 ## so it works without saving and without Python. The list updates while you work.
 func start_problems() -> void:
 	ed.panels.set_open("problems", true)  # (fills the list)
@@ -328,9 +328,20 @@ func start_problems() -> void:
 
 var _problem_count := 0
 
-func show_problems() -> void:
-	var problems: Array = ed.checks.problems()
+## `found`: the problems if they were just worked out (else they're worked out here).
+var _shown_problems := 0  # what the list shows (a hash); it's only made again when that changes
+
+
+func show_problems(found = null) -> void:
+	var problems: Array = found if found != null else ed.checks.problems()
 	_problem_count = problems.size()
+	var parts := [ed.current_file]
+	for p in problems:
+		parts.append([p["node"].get_instance_id() if p["node"] != null else 0, p["id"], p["message"]])
+	var shown := hash(parts)
+	if shown == _shown_problems and problems_list.item_count > 0:
+		return
+	_shown_problems = shown
 	problems_list.clear()
 	for p in problems:
 		var text := "%s: %s" % [p["id"], p["message"]] if p["id"] != "" else str(p["message"])

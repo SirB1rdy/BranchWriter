@@ -85,7 +85,20 @@ func set_open(open: bool) -> void:
 
 
 ## Fill the list again from the chart (keeps which variables were expanded and selected).
+var _shown := 0  # what the list shows (a hash); the list is only made again when it changes
+
+
 func refresh() -> void:
+	var vars: Dictionary = ed.checks.variables()
+	var parts := []
+	for v in vars:
+		parts.append(v)
+		for use in vars[v]:
+			parts.append([use["node"].get_instance_id(), use["node"].get_id(), use["port"], use["condition"]])
+	var shown := hash(parts)
+	if shown == _shown and tree.get_root() != null:
+		return  # (typing in a node changes nothing here, and on a big chart this list is long)
+	_shown = shown
 	var expanded := {}
 	var selected_name := _selected_variable()
 	var root_old := tree.get_root()
@@ -95,7 +108,6 @@ func refresh() -> void:
 				expanded[item.get_metadata(0)] = true
 	tree.clear()
 	var root := tree.create_item()
-	var vars: Dictionary = ed.checks.variables()
 	title.text = "Variables: %d" % vars.size()
 	rename_button.disabled = true
 	if vars.is_empty():

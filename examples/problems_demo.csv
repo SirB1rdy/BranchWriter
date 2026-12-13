@@ -1,5 +1,5 @@
 ﻿id,type,speaker,text,prompt,options,conditions,next,group,group_color,group_box,locked,x,y
-start_demo,Start,Narrator,"This dialogue has mistakes on purpose. Try Tools > Show problems, View > Show problems on nodes and View > Variables panel.",,,,door,,,,,0,0
+start_demo,Start,Narrator,"This dialogue has mistakes on purpose. Try Windows > Problems, View > Show problems on nodes and Windows > Variables.",,,,door,,,,,0,0
 door,Choice,Narrator,A heavy door blocks the way.,What now?,Use the key|Kick it|Wait,has_key|strength >=|,door_open|door_kicked|,,,,,480,0
 door_open,Line,Narrator,The door creaks open.,,,,hallway,,,,,960,-190
 door_kicked,Line,Narrator,Ouch. Nothing comes after this line: a dead end.,,,,,,,,,960,190

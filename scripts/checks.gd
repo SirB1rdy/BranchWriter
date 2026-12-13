@@ -4,7 +4,7 @@ class_name BWChecks
 ## used in conditions, and problems such as dead ends, nodes that can't be reached and
 ## conditions that don't make sense. The same rules as tools/dialogue_demo.py.
 ##
-## Used by the Variables panel (variables.gd), Tools > Show problems (help_tools.gd) and
+## Used by the Variables panel (variables.gd), the Problems window (help_tools.gd) and
 ## View > Show problems on nodes (the marks in the nodes' title bars, made here).
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
@@ -98,6 +98,9 @@ func problems() -> Array:
 	var nodes := ed.dialogue_nodes()
 	var by_id := {}
 	var count := {}
+	var has_exit := {}  # node names with at least one wire out (the wire list is read once)
+	for c in ed.graph.get_connection_list():
+		has_exit[str(c["from_node"])] = true
 	for node in nodes:
 		var id: String = node.get_id()
 		count[id] = count.get(id, 0) + 1
@@ -119,7 +122,7 @@ func problems() -> Array:
 				var err: String = read_condition(cond)["error"]
 				if err != "":
 					out.append(_problem(node, "option %d condition '%s': %s" % [port + 1, cond, err]))
-		if not _has_exit_wire(node):
+		if not has_exit.has(str(node.name)):
 			out.append(_problem(node, "dead end (not an End node, but nothing comes after it)"))
 
 	var start = find_start(nodes)
@@ -133,13 +136,6 @@ func problems() -> Array:
 
 func _problem(node, message: String) -> Dictionary:
 	return {"node": node, "id": node.get_id(), "message": message}
-
-
-func _has_exit_wire(node) -> bool:
-	for c in ed.graph.get_connection_list():
-		if str(c["from_node"]) == str(node.name):
-			return true
-	return false
 
 
 ## Where the dialogue starts: the first Start node, else the first id starting with
@@ -191,13 +187,14 @@ func chart_changed() -> void:
 
 func _refresh() -> void:
 	_refresh_queued = false
-	refresh_marks()
+	var found := problems() if marks_on() or ed.help_tools.problems_panel.visible else []  # once for both
+	refresh_marks(found)
 	if ed.variables.is_open():
 		ed.variables.refresh()
 	if ed.panels.is_open("groups"):
 		ed.windows.refresh_groups()
 	if ed.help_tools.problems_panel.visible:
-		ed.help_tools.show_problems()
+		ed.help_tools.show_problems(found)
 	if ed.wire_follow.find_bar.visible and ed.wire_follow.find_edit.text.strip_edges() != "":
 		ed.wire_follow.refresh_find()  # only while Find is open with something to look for
 
@@ -209,15 +206,24 @@ func marks_on() -> bool:
 
 ## Put a small orange "N problem(s)" in the title bar of each node that has problems
 ## (hover it for the list), or take them all away when the setting is off.
-func refresh_marks() -> void:
+## `found`: the problems if they were just worked out (else they're worked out here).
+var _marked := {}  # node -> the problems its mark shows ("" none), so only changed marks are touched
+
+
+func refresh_marks(found = null) -> void:
 	var by_node := {}
 	if marks_on():
-		for p in problems():
+		for p in (found if found != null else problems()):
 			if not by_node.has(p["node"]):
 				by_node[p["node"]] = []
 			by_node[p["node"]].append(p["message"])
+	var marked := {}
 	for node in ed.dialogue_nodes():
 		var messages: Array = by_node.get(node, [])
+		var text := "\n".join(PackedStringArray(messages))
+		marked[node] = text
+		if _marked.get(node, "") == text and (text == "" or node.has_meta("problem_label")):
+			continue
 		var label: Label = node.get_meta("problem_label") if node.has_meta("problem_label") else null
 		if messages.is_empty():
 			if label != null:
@@ -234,3 +240,4 @@ func refresh_marks() -> void:
 		label.text = "1 problem" if messages.size() == 1 else "%d problems" % messages.size()
 		label.tooltip_text = "\n".join(PackedStringArray(messages))
 		label.visible = true
+	_marked = marked

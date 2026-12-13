@@ -317,9 +317,23 @@ func import_json(path: String, ask_save := true) -> void:
 		show_file_dialog.call_deferred("save")  # after the Open dialog has closed
 
 
+## How long each part of the last opening took, in ms (for the developer checks).
+var open_times := {}
+var _open_t := 0
+
+
+func _open_mark(part: String) -> void:
+	var now := Time.get_ticks_usec()
+	open_times[part] = (now - _open_t) / 1000.0
+	_open_t = now
+
+
 func load_from(path: String) -> void:
 	Log.d("file", "Opening %s" % path)
+	open_times = {}
+	_open_t = Time.get_ticks_usec()
 	var rows := CsvIO.read_rows(path)
+	_open_mark("read")
 	if rows.is_empty():
 		ed.set_status("Nothing to open in %s" % path.get_file())
 		return
@@ -329,9 +343,12 @@ func load_from(path: String) -> void:
 ## Build the chart from rows (from a CSV, or from a JSON via json_rows()).
 func load_rows(rows: Array[Dictionary], path: String) -> void:
 
+	if _open_t == 0:
+		_open_t = Time.get_ticks_usec()
 	ed.clear_graph()
 	ed.lists.clear_learned()
 	ed.lists.use_folder(path.get_base_dir())  # the speaker list that belongs with this file
+	_open_mark("clear")
 	var node_by_id := {}
 	var highest := 0
 
@@ -369,13 +386,14 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 		for port in maxi(options.size(), maxi(conditions.size(), nexts.size())):
 			data["options"].append(options[port] if port < options.size() else "")
 			data["conditions"].append(conditions[port] if port < conditions.size() else "")
-		var node = ed.build_node(data, id)
+		var node = ed.build_node(data, id, "", true)  # light: lod.gd makes the ones near the view full
 		if node.get_type() == "" and node.type_from_rules() != "":
 			node.set_type(node.type_from_rules())  # e.g. an Auto node with "end" in its id becomes End
 		node_by_id[id] = node
 		if id.begins_with("n") and id.substr(1).is_valid_int():
 			highest = maxi(highest, id.substr(1).to_int())
 	ed.next_id = highest + 1
+	_open_mark("nodes")
 
 	# 2) Draw the wires using the "next" column.
 	var missing := 0
@@ -394,6 +412,7 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 				missing += 1
 				Log.warn("file", "Node '%s' points to unknown id '%s'" % [row.get("id", ""), target])
 
+	_open_mark("wires")
 	for g in group_boxes:
 		if ed.grouping.boxes.has(g):
 			ed.grouping.boxes[g].set_meta("extra", ed.grouping.box_from_text(group_boxes[g]))
@@ -406,8 +425,11 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 		for item in targets:
 			item.position_offset = targets[item]
 
+	_open_mark("groups")
 	ed.current_file = path
 	ed.reset_history()
+	_open_mark("history")
+	_open_t = 0
 	var msg := "Opened %s (%d nodes)" % [path.get_file(), rows.size()]
 	if not placed:
 		msg += ", no positions in the file so it was tidied"

@@ -9,11 +9,12 @@ class_name BWEditor
 ##   tidy.gd         tidying      Tidy (Ctrl+T), using auto_layout.gd
 ##   wire_follow.gd  wire_follow  lit-up wires, clicking a wire, F to focus, Find and replace
 ##   files.gd        files        new, open, save, Export clean, JSON, unsaved changes
-##   help_tools.gd   help_tools   Help, Check and play, Show problems, the welcome
+##   help_tools.gd   help_tools   Help, Check and play, the Problems window, the welcome
 ##   checks.gd       checks       problems and variables, checked in the editor; problem marks
 ##   variables.gd    variables    the Variables panel
 ##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
 ##   windows.gd      windows      the Windows menu, and the Groups window
+##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -53,6 +54,7 @@ var checks: BWChecks
 var variables: BWVariables
 var panels: BWPanels
 var windows: BWWindows
+var lod: BWLod
 
 
 func _ready() -> void:
@@ -74,6 +76,7 @@ func _ready() -> void:
 	variables = _add_part(BWVariables.new())
 	panels = _add_part(BWPanels.new())
 	windows = _add_part(BWWindows.new())
+	lod = _add_part(BWLod.new())
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
@@ -208,6 +211,7 @@ func _build_ui() -> void:
 	view.add_child(minimap)
 	wire_follow.build_find_bar(view)
 	panels.setup(canvas, view)  # Variables and Problems can be moved, resized and docked (panels.gd)
+	DialogueNode.measure_rows(graph, fields, lists, node_types)  # for light nodes (see dialogue_node.gd)
 	help_tools.build_problems_panel(canvas)
 	variables.build_panel(canvas)
 	help_tools.build_controls_panel(canvas)
@@ -306,7 +310,7 @@ enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT, EXPORT_JSON, IMPOR
 enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS, LOCK_DRAG, VARIABLES, PROBLEM_MARKS }
 enum NodeItem { ADD, DELETE, GROUP, UNGROUP, LOCK }
-enum ToolsItem { CHECKER, PROBLEMS, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
+enum ToolsItem { CHECKER, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
 # Developer tool, not part of the repo: only offered when this file exists locally.
 const TIDY_CHECK_SCRIPT := "res://scripts/tidy_check.gd"
 const GROUP_CHECK_SCRIPT := "res://scripts/group_check.gd"
@@ -316,6 +320,7 @@ enum HelpItem { CONTROLS, README, WELCOME, ABOUT }
 var edit_menu: PopupMenu
 var tidy_style_menu: PopupMenu   # View > Tidy style
 const TIDY_STYLES := ["compact", "spacious"]  # item order in that menu
+const TIDY_INSIDE_GROUPS := 10                 # the check item below them
 var _tidy_check  # Tools > Tidy check (local developer tool), kept until it is done
 var view_menu: PopupMenu
 var type_menu: PopupMenu  # Node > Set type of selected
@@ -393,6 +398,10 @@ func _build_menu_bar(bar: Control) -> void:
 	tidy_style_menu = PopupMenu.new()
 	tidy_style_menu.add_radio_check_item("Compact: close together", 0)
 	tidy_style_menu.add_radio_check_item("Spacious: more room, easier to read", 1)
+	tidy_style_menu.add_separator()
+	tidy_style_menu.add_check_item("Also tidy inside each group", TIDY_INSIDE_GROUPS)
+	tidy_style_menu.set_item_tooltip(tidy_style_menu.get_item_index(TIDY_INSIDE_GROUPS),
+		"Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first.")
 	tidy_style_menu.id_pressed.connect(_on_tidy_style_menu)
 	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu, 101)
 	view_menu.id_pressed.connect(_on_view_menu)
@@ -417,7 +426,6 @@ func _build_menu_bar(bar: Control) -> void:
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
 	var tools_menu := _add_menu(menubar, "Tools")
-	tools_menu.add_item("Show problems", ToolsItem.PROBLEMS)
 	tools_menu.add_item("Check and play a dialogue...", ToolsItem.CHECKER)
 	if OS.is_debug_build() and FileAccess.file_exists(TIDY_CHECK_SCRIPT):  # local developer tool only
 		tools_menu.add_separator()
@@ -432,7 +440,10 @@ func _build_menu_bar(bar: Control) -> void:
 	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
 
 	var help_menu := _add_menu(menubar, "Help")
-	help_menu.add_item("Controls...", HelpItem.CONTROLS)
+	help_menu.add_check_item("Controls", HelpItem.CONTROLS)  # the same item as Windows > Controls
+	help_menu.set_item_tooltip(help_menu.get_item_index(HelpItem.CONTROLS), "Every mouse action and shortcut")
+	help_menu.about_to_popup.connect(func():
+		help_menu.set_item_checked(help_menu.get_item_index(HelpItem.CONTROLS), panels.is_open("controls")))
 	help_menu.add_item("Open README", HelpItem.README)
 	help_menu.add_item("Welcome...", HelpItem.WELCOME)
 	help_menu.add_item("About", HelpItem.ABOUT)
@@ -514,6 +525,12 @@ func _on_view_menu(id: int) -> void:
 
 
 func _on_tidy_style_menu(id: int) -> void:
+	if id == TIDY_INSIDE_GROUPS:
+		var on: bool = not get_setting("tidy_inside_groups", false)
+		set_setting("tidy_inside_groups", on)
+		_sync_view_checks()
+		set_status("Tidy %s the inside of each group (press Ctrl+T to tidy)" % ("also tidies" if on else "keeps"))
+		return
 	var style: String = TIDY_STYLES[id]
 	set_setting("tidy_style", style)
 	_sync_view_checks()
@@ -524,6 +541,7 @@ func _on_tidy_style_menu(id: int) -> void:
 func _sync_view_checks() -> void:
 	for i in TIDY_STYLES.size():
 		tidy_style_menu.set_item_checked(i, TIDY_STYLES[i] == get_setting("tidy_style", "spacious"))
+	tidy_style_menu.set_item_checked(tidy_style_menu.get_item_index(TIDY_INSIDE_GROUPS), get_setting("tidy_inside_groups", false))
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.GRID), graph.show_grid)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.SNAP), graph.snapping_enabled)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), minimap.visible)
@@ -557,7 +575,6 @@ func _on_type_menu(id: int) -> void:
 func _on_tools_menu(id: int) -> void:
 	match id:
 		ToolsItem.CHECKER: help_tools.start_checker()
-		ToolsItem.PROBLEMS: help_tools.start_problems()
 		ToolsItem.TIDY_CHECK:
 			_tidy_check = load(TIDY_CHECK_SCRIPT).new()  # kept so it lives until done
 			_tidy_check.run(self)
@@ -574,7 +591,7 @@ func _on_tools_menu(id: int) -> void:
 
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
-		panels.set_open("controls", true)
+		panels.set_open("controls", not panels.is_open("controls"))
 	elif id == HelpItem.README:
 		help_tools.open_readme()
 	elif id == HelpItem.WELCOME:
@@ -937,7 +954,8 @@ func _zoom(factor: float) -> void:
 
 ## Fade the small grid lines out when zoomed far out, so it doesn't look like noise.
 func _process(_delta: float) -> void:
-	grouping.fit_frames()
+	if graph.is_layout_dirty():  # (only when something moved: the boxes follow their nodes)
+		grouping.fit_frames()
 	if is_equal_approx(graph.zoom, _last_zoom):
 		return
 	_last_zoom = graph.zoom
@@ -968,12 +986,13 @@ func add_node_at(pos: Vector2):
 	return node
 
 
-func _create_node(id: String, internal_name: String = ""):
+## light: start as a light node (lod.gd makes it full when it's near the view).
+func _create_node(id: String, internal_name: String = "", light := false):
 	if internal_name == "":
 		internal_name = "_g%d" % _next_internal
 		_next_internal += 1
 	var node := DialogueNode.new()
-	node.setup(internal_name, id, fields, node_color, color_rules, lists, node_types)
+	node.setup(internal_name, id, fields, node_color, color_rules, lists, node_types, light)
 	graph.add_child(node)
 	Log.d("node", "Created node %s (id '%s')" % [internal_name, id])
 	node.output_removed.connect(_on_output_removed.bind(node))
@@ -1140,29 +1159,20 @@ func _on_output_removed(port: int, node: GraphNode) -> void:
 # ============================================================================
 
 ## Everything about one node as plain data.
-func _node_data(node, names: Array = []) -> Dictionary:
-	if names.is_empty():
-		names = Schema.field_names(fields)
-	var values := {}
-	for f in names:
-		values[f] = node.get_field(f)
-	var options := []
-	var conditions := []
-	for port in node.output_count():
-		options.append(node.get_output_label(port))
-		conditions.append(node.get_output_condition(port))
+func _node_data(node) -> Dictionary:
+	var v: Dictionary = node.values()
 	var group := grouping.group_of(node)
 	return {
-		"name": str(node.name), "id": node.get_id(), "type": node.get_type(), "fields": values,
-		"options": options, "conditions": conditions, "pos": grouping.node_pos(node), "group": group,
+		"name": str(node.name), "id": v["id"], "type": v["type"], "fields": v["fields"],
+		"options": v["options"], "conditions": v["conditions"], "pos": grouping.node_pos(node), "group": group,
 		"locked": locks.is_locked(node),
 		"group_color": grouping.boxes[group].get_meta("color") if grouping.boxes.has(group) else "",
 	}
 
 
 ## Make a node from _node_data() output.
-func build_node(n: Dictionary, id: String, internal_name: String = ""):
-	var node = _create_node(id, internal_name)
+func build_node(n: Dictionary, id: String, internal_name: String = "", light := false):
+	var node = _create_node(id, internal_name, light)
 	node.position_offset = n["pos"]
 	for f in n["fields"]:
 		node.set_field(f, str(n["fields"][f]))
@@ -1197,37 +1207,110 @@ var redo_button: Button
 
 
 func snapshot() -> Dictionary:
-	var names := Schema.field_names(fields)
 	var nodes := []
 	for node in dialogue_nodes():
-		nodes.append(_node_data(node, names))
+		nodes.append(_node_data(node))
 	var wires := []
 	for c in graph.get_connection_list():
 		wires.append([str(c["from_node"]), c["from_port"], str(c["to_node"]), c["to_port"]])
 	return {"nodes": nodes, "wires": wires, "groups": grouping.groups_data(), "next_id": next_id, "next_internal": _next_internal}
 
 
+## Undo and redo: make the chart match a snapshot. Only what differs is changed: nodes
+## that only moved are moved, a changed node is made again on its own (in its place in the
+## order, so a saved file keeps its order), and only the wires that differ are connected or
+## disconnected. On a big chart that's instant instead of building every node again.
+## When the groups differ, or a group is folded, the whole chart is built again (that keeps
+## folding simple; it's what restoring always did).
 func restore(snap: Dictionary) -> void:
 	Log.d("undo", "Restoring snapshot: %d nodes, %d wires" % [snap["nodes"].size(), snap["wires"].size()])
+	if not _restore_in_place(snap):
+		Log.d("undo", "Groups changed or folded: building the whole chart again")
+		_restore_all(snap)
+	graph.content_version += 1
+	next_id = snap["next_id"]
+	_next_internal = snap["next_internal"]
+	graph.wires_maybe_changed.call_deferred()  # (and what moved is followed by wire_graph.gd itself)
+
+
+func _restore_all(snap: Dictionary) -> void:
 	clear_graph()
 	for n in snap["nodes"]:
-		build_node(n, n["id"], n["name"])
+		build_node(n, n["id"], n["name"], true)  # light: lod.gd makes the ones near the mouse full
 	for w in snap["wires"]:
 		graph.connect_node(w[0], w[1], w[2], w[3])
 	grouping.apply_groups_data(snap.get("groups", {}))
-	next_id = snap["next_id"]
-	_next_internal = snap["next_internal"]
-	graph.refresh_wires.call_deferred()
+
+
+func _restore_in_place(snap: Dictionary) -> bool:
+	var groups: Dictionary = snap.get("groups", {})
+	if groups != grouping.groups_data():
+		return false
+	for g in groups:
+		if groups[g].get("collapsed", false):
+			return false
+	var now := {}
+	for node in dialogue_nodes():
+		now[str(node.name)] = node
+	var wanted := {}
+	for n in snap["nodes"]:
+		wanted[n["name"]] = true
+	var changed := 0
+	for node_name in now:
+		if not wanted.has(node_name):
+			_remove_node(now[node_name])
+			changed += 1
+	var order := []
+	for n in snap["nodes"]:
+		var node = now.get(n["name"])
+		if node == null:
+			node = build_node(n, n["id"], n["name"], true)
+			changed += 1
+		else:
+			var have := _node_data(node)
+			if have != n:
+				var moved_only := have.duplicate()
+				moved_only["pos"] = n["pos"]
+				if moved_only == n:
+					node.position_offset = n["pos"]
+				else:
+					var at: int = node.get_index()
+					_remove_node(node)
+					node = build_node(n, n["id"], n["name"], true)
+					graph.move_child(node, at)
+				changed += 1
+		order.append(node)
+	if dialogue_nodes() != order:  # (after nodes came back: put them in the snapshot's order)
+		for node in order:
+			graph.move_child(node, graph.get_child_count() - 1)
+	var have_wires := {}
+	for c in graph.get_connection_list():
+		have_wires["%s|%d|%s|%d" % [c["from_node"], c["from_port"], c["to_node"], c["to_port"]]] = c
+	var want_wires := {}
+	for w in snap["wires"]:
+		want_wires["%s|%d|%s|%d" % w] = w
+	for k in have_wires:
+		if not want_wires.has(k):
+			var c: Dictionary = have_wires[k]
+			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+	for k in want_wires:
+		if not have_wires.has(k):
+			var w: Array = want_wires[k]
+			graph.connect_node(w[0], w[1], w[2], w[3])
+	grouping.apply_groups_data(groups)  # (a node made again may have taken a group's colour)
+	Log.d("undo", "Restored in place: %d node(s) changed" % changed)
+	return true
 
 
 ## Record the current state as an undo step (if anything changed).
 func commit() -> void:
 	edit_timer.stop()
-	graph.refresh_wires.call_deferred()  # a loop wire's lane depends on every node it passes over
+	graph.wires_maybe_changed.call_deferred()  # (moving things is followed by wire_graph.gd itself)
 	var snap := snapshot()
 	if not history.is_empty() and snap == history[-1]:
 		return
 	history.append(snap)
+	graph.content_version += 1
 	if history.size() > 1:
 		files.set_dirty(true)
 	Log.d("undo", "Step stored (%d undo steps)" % (history.size() - 1))
@@ -1239,6 +1322,7 @@ func commit() -> void:
 
 
 func reset_history() -> void:
+	graph.content_version += 1
 	graph.refresh_wires.call_deferred()
 	files.set_dirty(false)
 	edit_timer.stop()
@@ -1302,10 +1386,9 @@ func _nodes_payload(nodes: Array) -> Dictionary:
 	var inside := {}
 	for n in nodes:
 		inside[str(n.name)] = true
-	var names := Schema.field_names(fields)
 	var items := []
 	for n in nodes:
-		var d := _node_data(n, names)
+		var d := _node_data(n)
 		d["pos"] = [d["pos"].x, d["pos"].y]  # JSON has no Vector2
 		items.append(d)
 	var wires := []

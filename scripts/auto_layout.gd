@@ -299,19 +299,44 @@ class _Graph:
 		for i in col.size():
 			pos[col[i]] = i
 
-	# Crossings between column c and c+1: pairs of links whose ends are in opposite order.
+	# Crossings between column c and c+1: pairs of links whose ends are in opposite order
+	# (strictly: links that share an end don't cross). Counted by sorting the links by
+	# their left end and counting, for each one, the earlier links whose right end is
+	# lower (a Fenwick tree), instead of comparing every pair: fast on wide columns too.
 	func _crossings_between(c: int) -> int:
 		var links := []
 		for v in columns[c]:
 			for k in down[v]:
 				links.append(Vector2(pos[v] + _port_frac(v, k[1]), pos[k[0]]))
+		var n := links.size()
+		if n < 2:
+			return 0
+		links.sort_custom(func(a: Vector2, b: Vector2): return a.x < b.x)
+		var size: int = columns[c + 1].size() + 1
+		var tree := PackedInt32Array()
+		tree.resize(size + 1)
+		tree.fill(0)
+		var inserted := 0
 		var total := 0
-		for i in links.size():
-			var a: Vector2 = links[i]
-			for j in range(i + 1, links.size()):
-				var b: Vector2 = links[j]
-				if (a.x - b.x) * (a.y - b.y) < 0:
-					total += 1
+		var i := 0
+		while i < n:
+			var j := i
+			while j < n and links[j].x == links[i].x:
+				j += 1
+			for k in range(i, j):  # same left end: they don't cross each other, so look first...
+				var at := int(links[k].y) + 1
+				var below_or_same := 0
+				while at > 0:
+					below_or_same += tree[at]
+					at -= at & -at
+				total += inserted - below_or_same
+			for k in range(i, j):  # ...then add them
+				var at := int(links[k].y) + 1
+				while at <= size:
+					tree[at] += 1
+					at += at & -at
+				inserted += 1
+			i = j
 		return total
 
 	func _crossings() -> int:
@@ -374,9 +399,11 @@ class _Graph:
 			for c in columns.size():
 				var col: Array = columns[c]
 				for i in col.size() - 1:
-					var before := _local(c)
+					var u = col[i]
+					var v = col[i + 1]
+					var before := _pair_crossings(u, v)
 					_swap(col, i)
-					if _local(c) < before:
+					if _pair_crossings(u, v) < before:
 						improved = true
 					else:
 						_swap(col, i)
@@ -390,12 +417,23 @@ class _Graph:
 		pos[col[i]] = i
 		pos[col[i + 1]] = i + 1
 
-	func _local(c: int) -> int:
+	# Swapping two neighbours in a column only changes whether their own wires cross each
+	# other (every other pair keeps its order), so that's all that needs counting: the
+	# crossings between u's wires and v's wires, on both sides, where they are now.
+	func _pair_crossings(u, v) -> int:
 		var total := 0
-		if c > 0:
-			total += _crossings_between(c - 1)
-		if c < columns.size() - 1:
-			total += _crossings_between(c)
+		for a in up[u]:
+			var ax: float = pos[a[0]] + _port_frac(a[0], a[1])
+			for b in up[v]:
+				var bx: float = pos[b[0]] + _port_frac(b[0], b[1])
+				if (ax - bx) * (pos[u] - pos[v]) < 0:
+					total += 1
+		for a in down[u]:
+			var ax: float = pos[u] + _port_frac(u, a[1])
+			for b in down[v]:
+				var bx: float = pos[v] + _port_frac(v, b[1])
+				if (ax - bx) * (pos[a[0]] - pos[b[0]]) < 0:
+					total += 1
 		return total
 
 	func _copy(cols: Array) -> Array:
