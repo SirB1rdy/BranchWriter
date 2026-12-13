@@ -35,6 +35,7 @@ var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
 var controls_panel: PanelContainer  # Windows > Controls: a window you can dock or move
 var controls_dialog: AcceptDialog   # Help > Controls: the same list as a pop-up you close
+var _key_texts: Array = []  # [WeakRef to a Label, its text with {action} places]: refresh_controls()
 
 
 ## Help > Controls: a two-column table (what you want to do | how).
@@ -42,21 +43,21 @@ const CONTROLS := [
 	["Canvas", ""],
 	["Canvas menu", "Right-click empty canvas"],
 	["Pan", "Middle-mouse drag"],
-	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
-	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
-	["New node at the mouse", "Space or N"],
+	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; {view.zoom_in} / {view.zoom_out}, {view.zoom_reset} to reset"],
+	["Focus", "{view.focus}: zoom to the selected nodes (or the whole chart)"],
+	["New node at the mouse", "{node.add}"],
 	["New connected node", "Drag a wire onto empty canvas"],
-	["Tidy layout", "Ctrl+T or View > Tidy layout"],
+	["Tidy layout", "{view.tidy} or View > Tidy layout"],
 	["Tidy style", "View > Tidy style: compact, or spacious and easier to read; and whether Tidy also tidies inside each group"],
 	["Selecting", ""],
 	["Select", "Click a node; Ctrl+click to add"],
 	["Box select", "Left-drag on empty canvas"],
-	["Select all", "Ctrl+A"],
+	["Select all", "{edit.select_all}"],
 	["Nodes", ""],
 	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
-	["Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"],
-	["Duplicate", "Ctrl+D"],
-	["Delete selected", "Delete"],
+	["Copy / cut / paste", "{edit.copy} / {edit.cut} / {edit.paste}"],
+	["Duplicate", "{edit.duplicate}"],
+	["Delete selected", "{edit.delete}"],
 	["Delete one node", "Ctrl+right-click it"],
 	["Make a node bigger", "Drag its bottom-right corner (the text boxes grow with it)"],
 	["Wires", ""],
@@ -66,18 +67,18 @@ const CONTROLS := [
 	["See a node's wires", "Select the node: its wires light up"],
 	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
 	["Groups", ""],
-	["Group the selected nodes", "Ctrl+G (Node menu, or right-click a node)"],
+	["Group the selected nodes", "{node.group} (Node menu, or right-click a node)"],
 	["Add to / take out of a group", "Drag a node onto a group's box / drag it away from the group"],
-	["Take selected nodes out", "Ctrl+Shift+G"],
-	["Lock / unlock (Tidy leaves them alone)", "Ctrl+L on the selected nodes or group box (Node menu, right-click a node or a box)"],
+	["Take selected nodes out", "{node.ungroup}"],
+	["Lock / unlock (Tidy leaves them alone)", "{node.lock} on the selected nodes or group box (Node menu, right-click a node or a box)"],
 	["Select a group", "Click an empty spot inside its box"],
 	["Fold / open a group", "Click its title bar (dragging the bar moves the box), or right-click the box"],
 	["Make a group's box bigger", "Drag its left, right or bottom edge (or a corner)"],
 	["Rename, colour, ungroup", "Right-click the group's box"],
-	["Tidy inside one group", "Select its box (click an empty spot inside it), then Ctrl+T"],
+	["Tidy inside one group", "Select its box (click an empty spot inside it), then {view.tidy}"],
 	["Find", ""],
-	["Find a node", "Ctrl+F: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
-	["Find and replace", "Ctrl+H: Replace = the shown node, All = every found node (ids stay as they are)"],
+	["Find a node", "{edit.find}: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
+	["Find and replace", "{edit.replace}: Replace = the shown node, All = every found node (ids stay as they are)"],
 	["Problems and variables", ""],
 	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
 	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
@@ -89,14 +90,15 @@ const CONTROLS := [
 	["Dock or move a window", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
 	["Resize a window", "Drag its edges; a docked one's edge all the way makes it full height"],
 	["Files and undo", ""],
-	["New / Open", "Ctrl+N / Ctrl+O"],
-	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
+	["New / Open", "{file.new} / {file.open}"],
+	["Save / Save as", "{file.save} / {file.save_as}"],
 	["Export", "File > Export: Clean CSV, Clean JSON (for the game) or Full JSON (everything)"],
 	["Import a JSON", "File > Import JSON; it asks where to save it as a CSV"],
-	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z or the arrows in the top bar (in a text box: that text only)"],
-	["Quit", "Ctrl+Q, then Ctrl+Q again (or Quit) to confirm; with unsaved changes it asks to save"],
+	["Undo / redo", "{edit.undo} / {edit.redo} or the arrows in the top bar (in a text box: that text only)"],
+	["Quit", "{file.quit}, then {file.quit} again (or Quit) to confirm; with unsaved changes it asks to save"],
 	["Settings", ""],
-	["Preferences (theme)", "Ctrl+, or Edit > Preferences"],
+	["Preferences", "{edit.preferences} or Edit > Preferences: theme, canvas, Tidy and keys"],
+	["Change a shortcut", "Edit > Preferences > Keyboard; this list follows your keys"],
 ]
 
 
@@ -225,7 +227,9 @@ func _controls_list() -> ScrollContainer:
 		var what := Label.new()
 		var how := Label.new()
 		what.text = row[0]
-		how.text = row[1]
+		how.text = keys_in(row[1])
+		if "{" in row[1]:
+			_key_texts.append([weakref(how), row[1]])
 		# the same proportions on every row, so the two columns line up
 		for label in [what, how]:
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -237,6 +241,28 @@ func _controls_list() -> ScrollContainer:
 		line.add_child(how)
 		rows.add_child(panel)
 	return scroll
+
+
+## A row's text with each {action} replaced by its keys now ("Ctrl+Z", "Space or N").
+func keys_in(text: String) -> String:
+	var out := text
+	for id in ed.shortcuts.ids():
+		var place := "{%s}" % id
+		if place in out:
+			var keys: Array = ed.shortcuts.keys(id).map(func(k): return BWShortcuts.pretty(k))
+			out = out.replace(place, " or ".join(PackedStringArray(keys)) if not keys.is_empty() else "(no key)")
+	return out
+
+
+## A shortcut changed (Preferences > Keyboard): both Controls lists show the new keys.
+func refresh_controls() -> void:
+	var alive: Array = []
+	for entry in _key_texts:
+		var label = entry[0].get_ref()
+		if label != null:
+			label.text = keys_in(entry[1])
+			alive.append(entry)
+	_key_texts = alive
 
 
 ## Help > Open README: the README next to the .exe in your default app, or the GitHub page.

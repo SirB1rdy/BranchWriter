@@ -16,6 +16,7 @@ class_name BWEditor
 ##   windows.gd      windows      the Windows menu, and the Groups window
 ##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
 ##   preferences.gd  preferences  Edit > Preferences (Ctrl+,): the settings window
+##   shortcuts.gd    shortcuts    every keyboard shortcut in one list (changeable in Preferences)
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -57,6 +58,7 @@ var panels: BWPanels
 var windows: BWWindows
 var lod: BWLod
 var preferences: BWPreferences
+var shortcuts: BWShortcuts
 
 
 func _ready() -> void:
@@ -80,6 +82,8 @@ func _ready() -> void:
 	windows = _add_part(BWWindows.new())
 	lod = _add_part(BWLod.new())
 	preferences = _add_part(BWPreferences.new())
+	shortcuts = _add_part(BWShortcuts.new())
+	shortcuts.setup()  # (before the menus: they show its keys)
 	BWTheme.folder = app_dir().path_join("themes")  # your own theme files (theme.gd)
 	BWTheme.scan()
 	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
@@ -237,13 +241,13 @@ func _build_ui() -> void:
 	wire_follow.build_wire_menu()
 
 	menu = PopupMenu.new()
-	# The shortcut keys are shown as text only; _input() does the real work.
-	menu.add_item("Add node here        Space / N", MenuItem.ADD_NODE)
-	menu.add_item("Paste here               Ctrl+V", MenuItem.PASTE)
+	# The keys on the right come from shortcuts.gd (they follow Preferences > Keyboard).
+	shortcuts.add_menu_item(menu, "Add node here", MenuItem.ADD_NODE, "node.add")
+	shortcuts.add_menu_item(menu, "Paste here", MenuItem.PASTE, "edit.paste")
 	menu.add_separator()
-	menu.add_item("Tidy layout            Ctrl+T", MenuItem.AUTO_LAYOUT)
-	menu.add_item("Select all               Ctrl+A", MenuItem.SELECT_ALL)
-	menu.add_item("Delete selected       Delete", MenuItem.DELETE_SELECTED)
+	shortcuts.add_menu_item(menu, "Tidy layout", MenuItem.AUTO_LAYOUT, "view.tidy")
+	shortcuts.add_menu_item(menu, "Select all", MenuItem.SELECT_ALL, "edit.select_all")
+	shortcuts.add_menu_item(menu, "Delete selected", MenuItem.DELETE_SELECTED, "edit.delete")
 	menu.id_pressed.connect(_on_menu_item)
 	add_child(menu)
 
@@ -410,17 +414,18 @@ func _build_menu_bar(bar: Control) -> void:
 	var menubar := MenuBar.new()
 	menubar.flat = true
 	bar.add_child(menubar)
-	# The menus only *show* the shortcuts. The keys themselves are handled in _input() /
-	# _unhandled_key_input(), which skip text boxes (so e.g. Ctrl+D while typing doesn't duplicate nodes).
+	# The menus only *show* the shortcuts (from shortcuts.gd, which you can change in Preferences).
+	# The keys themselves are handled in _input() / _unhandled_key_input() through shortcuts.gd,
+	# which skips text boxes (so e.g. Ctrl+D while typing doesn't duplicate nodes).
 	menubar.set_process_shortcut_input.call_deferred(false)
 	# Each PopupMenu child becomes a menu; its name is the title.
 
 	var file_menu := _add_menu(menubar, "File")
-	_menu_item(file_menu, "New", FileItem.NEW, KEY_N, true, false)
-	_menu_item(file_menu, "Open...", FileItem.OPEN, KEY_O, true, false)
+	shortcuts.add_menu_item(file_menu, "New", FileItem.NEW, "file.new")
+	shortcuts.add_menu_item(file_menu, "Open...", FileItem.OPEN, "file.open")
 	file_menu.add_separator()
-	_menu_item(file_menu, "Save", FileItem.SAVE, KEY_S, true, false)
-	_menu_item(file_menu, "Save as...", FileItem.SAVE_AS, KEY_S, true, true)
+	shortcuts.add_menu_item(file_menu, "Save", FileItem.SAVE, "file.save")
+	shortcuts.add_menu_item(file_menu, "Save as...", FileItem.SAVE_AS, "file.save_as")
 	# File > Export: copies of the dialogue; the open file stays as it is.
 	var export_menu := PopupMenu.new()
 	export_menu.add_item("Clean CSV (for the game)...", FileItem.EXPORT_CLEAN)
@@ -435,33 +440,33 @@ func _build_menu_bar(bar: Control) -> void:
 	file_menu.set_item_tooltip(file_menu.get_item_index(FileItem.IMPORT_JSON),
 		"Open a dialogue JSON (from File > Export, clean or full); it asks where to save it as a CSV.")
 	file_menu.add_separator()
-	_menu_item(file_menu, "Quit", FileItem.QUIT, KEY_Q, true, false)
+	shortcuts.add_menu_item(file_menu, "Quit", FileItem.QUIT, "file.quit")
 	file_menu.id_pressed.connect(_on_file_menu)
 
 	edit_menu = _add_menu(menubar, "Edit")
-	_menu_item(edit_menu, "Undo", EditItem.UNDO, KEY_Z, true, false)
-	_menu_item(edit_menu, "Redo", EditItem.REDO, KEY_Z, true, true)
+	shortcuts.add_menu_item(edit_menu, "Undo", EditItem.UNDO, "edit.undo")
+	shortcuts.add_menu_item(edit_menu, "Redo", EditItem.REDO, "edit.redo")
 	edit_menu.add_separator()
-	_menu_item(edit_menu, "Cut", EditItem.CUT, KEY_X, true, false)
-	_menu_item(edit_menu, "Copy", EditItem.COPY, KEY_C, true, false)
-	_menu_item(edit_menu, "Paste", EditItem.PASTE, KEY_V, true, false)
-	_menu_item(edit_menu, "Duplicate", EditItem.DUPLICATE, KEY_D, true, false)
+	shortcuts.add_menu_item(edit_menu, "Cut", EditItem.CUT, "edit.cut")
+	shortcuts.add_menu_item(edit_menu, "Copy", EditItem.COPY, "edit.copy")
+	shortcuts.add_menu_item(edit_menu, "Paste", EditItem.PASTE, "edit.paste")
+	shortcuts.add_menu_item(edit_menu, "Duplicate", EditItem.DUPLICATE, "edit.duplicate")
 	edit_menu.add_separator()
-	_menu_item(edit_menu, "Find...", EditItem.FIND, KEY_F, true, false)
-	_menu_item(edit_menu, "Find and replace...", EditItem.REPLACE, KEY_H, true, false)
+	shortcuts.add_menu_item(edit_menu, "Find...", EditItem.FIND, "edit.find")
+	shortcuts.add_menu_item(edit_menu, "Find and replace...", EditItem.REPLACE, "edit.replace")
 	edit_menu.add_separator()
-	_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, KEY_A, true, false)
-	_menu_item(edit_menu, "Delete selected", EditItem.DELETE, KEY_DELETE, false, false)
+	shortcuts.add_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, "edit.select_all")
+	shortcuts.add_menu_item(edit_menu, "Delete selected", EditItem.DELETE, "edit.delete")
 	edit_menu.add_separator()
-	_menu_item(edit_menu, "Preferences...", EditItem.PREFERENCES, KEY_COMMA, true, false)
+	shortcuts.add_menu_item(edit_menu, "Preferences...", EditItem.PREFERENCES, "edit.preferences")
 	edit_menu.id_pressed.connect(_on_edit_menu)
 
 	view_menu = _add_menu(menubar, "View")
-	_menu_item(view_menu, "Tidy layout", ViewItem.TIDY, KEY_T, true, false)
+	shortcuts.add_menu_item(view_menu, "Tidy layout", ViewItem.TIDY, "view.tidy")
 	view_menu.add_separator()
-	_menu_item(view_menu, "Zoom in", ViewItem.ZOOM_IN, KEY_EQUAL, true, false)
-	_menu_item(view_menu, "Zoom out", ViewItem.ZOOM_OUT, KEY_MINUS, true, false)
-	_menu_item(view_menu, "Reset zoom", ViewItem.ZOOM_RESET, KEY_0, true, false)
+	shortcuts.add_menu_item(view_menu, "Zoom in", ViewItem.ZOOM_IN, "view.zoom_in")
+	shortcuts.add_menu_item(view_menu, "Zoom out", ViewItem.ZOOM_OUT, "view.zoom_out")
+	shortcuts.add_menu_item(view_menu, "Reset zoom", ViewItem.ZOOM_RESET, "view.zoom_reset")
 	view_menu.add_separator()
 	view_menu.add_check_item("Show grid", ViewItem.GRID)
 	view_menu.add_check_item("Snap to grid", ViewItem.SNAP)
@@ -503,7 +508,7 @@ func _build_menu_bar(bar: Control) -> void:
 	view_menu.about_to_popup.connect(_sync_view_checks)
 
 	var node_bar_menu := _add_menu(menubar, "Node")
-	_menu_item(node_bar_menu, "Add node", NodeItem.ADD, KEY_SPACE, false, false)
+	shortcuts.add_menu_item(node_bar_menu, "Add node", NodeItem.ADD, "node.add")
 	type_menu = PopupMenu.new()
 	type_menu.add_item("Auto (colour by id / options)", 0)
 	var i := 1
@@ -513,11 +518,11 @@ func _build_menu_bar(bar: Control) -> void:
 	type_menu.id_pressed.connect(_on_type_menu)
 	node_bar_menu.add_submenu_node_item("Set type of selected", type_menu, 102)
 	node_bar_menu.add_separator()
-	_menu_item(node_bar_menu, "Group selected...", NodeItem.GROUP, KEY_G, true, false)
-	_menu_item(node_bar_menu, "Remove selected from their group", NodeItem.UNGROUP, KEY_G, true, true)
-	_menu_item(node_bar_menu, "Lock / unlock selected", NodeItem.LOCK, KEY_L, true, false)
+	shortcuts.add_menu_item(node_bar_menu, "Group selected...", NodeItem.GROUP, "node.group")
+	shortcuts.add_menu_item(node_bar_menu, "Remove selected from their group", NodeItem.UNGROUP, "node.ungroup")
+	shortcuts.add_menu_item(node_bar_menu, "Lock / unlock selected", NodeItem.LOCK, "node.lock")
 	node_bar_menu.add_separator()
-	_menu_item(node_bar_menu, "Delete selected", NodeItem.DELETE, KEY_DELETE, false, false)
+	shortcuts.add_menu_item(node_bar_menu, "Delete selected", NodeItem.DELETE, "edit.delete")
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
 	var tools_menu := _add_menu(menubar, "Tools")
@@ -556,18 +561,6 @@ func _keep_open_on_ticks(parent: Node) -> void:
 		if child is PopupMenu:
 			child.hide_on_checkable_item_selection = false
 		_keep_open_on_ticks(child)
-
-
-## A menu item with its shortcut shown on the right (the key itself is handled in _input()).
-func _menu_item(m: PopupMenu, label: String, id: int, key: Key, ctrl: bool = false, shift: bool = false) -> void:
-	m.add_item(label, id)
-	var ev := InputEventKey.new()
-	ev.keycode = key
-	ev.ctrl_pressed = ctrl
-	ev.shift_pressed = shift
-	var sc := Shortcut.new()
-	sc.events = [ev]
-	m.set_item_shortcut(m.get_item_index(id), sc)
 
 
 func _add_menu(menubar: MenuBar, title: String) -> PopupMenu:
@@ -728,89 +721,45 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle_shortcut(k: InputEventKey) -> void:
-	if not k.pressed or k.echo or not k.is_command_or_control_pressed():
-		return
-	var key := k.keycode
-	var typing := _is_typing()
-	Log.d("keys", "Ctrl+%s%s pressed (typing in a text box: %s)" % ["Shift+" if k.shift_pressed else "", OS.get_keycode_string(key), typing])
-	if key == KEY_Z and not typing:          # in a text box, Ctrl+Z undoes the text instead
-		if k.shift_pressed:
-			redo_step()
-		else:
-			undo()
-	elif key == KEY_Y and not typing:
-		redo_step()
-	elif key == KEY_T:
-		tidying.auto_layout()
-	elif key == KEY_COMMA:                    # works while typing too
-		preferences.open()
-	elif key == KEY_N:
-		files.confirm_unsaved(files.on_new)
-	elif key == KEY_O:
-		files.confirm_unsaved(func(): files.show_file_dialog("open"))
-	elif key == KEY_Q:
-		files.ask_quit()
-	elif (key == KEY_EQUAL or key == KEY_PLUS or key == KEY_KP_ADD) and not typing:
-		_zoom(graph.zoom_step)
-	elif (key == KEY_MINUS or key == KEY_KP_SUBTRACT) and not typing:
-		_zoom(1.0 / graph.zoom_step)
-	elif (key == KEY_0 or key == KEY_KP_0) and not typing:
-		_zoom(0.0)
-	elif key == KEY_S:                        # works while typing too
-		if k.shift_pressed:
-			files.show_file_dialog("save")
-		else:
-			files.on_save()
-	elif key == KEY_A and not typing:
-		select_all_nodes(true)
-	elif key == KEY_C and not typing:          # in a text box these copy/paste text instead
-		_copy_nodes(selected_nodes())
-	elif key == KEY_X and not typing:
-		_copy_nodes(selected_nodes(), true)
-	elif key == KEY_V and not typing:
-		if mouse_over_graph():
-			_paste(mouse_canvas_pos())  # at the mouse
-		else:
-			_paste()                     # next to where they were copied from
-	elif key == KEY_F:                        # works while typing too
-		wire_follow.open_find()
-	elif key == KEY_H:
-		wire_follow.open_find(true)
-	elif key == KEY_G and not typing:
-		if k.shift_pressed:
-			grouping.ungroup_selected()
-		else:
-			grouping.group_selected()
-	elif key == KEY_L and not typing:
-		locks.toggle_lock_selected()
-	elif key == KEY_D and not typing:
-		_duplicate(selected_nodes())
-	else:
-		return
-	get_viewport().set_input_as_handled()
+	if shortcuts.handle(k, _is_typing()):  # keys with Ctrl or Alt (shortcuts.gd)
+		get_viewport().set_input_as_handled()
 
 
-## Space and N make a node at the mouse. These run only if no text box used the key,
-## so you can still type spaces and n's.
+## Keys without Ctrl (Space, N, F, Delete...) run only if no text box used the key, so you
+## can still type spaces and n's.
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if k == null or not k.pressed or k.echo or k.is_command_or_control_pressed():
-		return
-	if k.keycode == KEY_DELETE:
-		_delete_selected()
+	if k != null and shortcuts.handle_plain(k):
 		get_viewport().set_input_as_handled()
-		return
-	if k.keycode == KEY_F:
-		wire_follow.focus_selection()
-		get_viewport().set_input_as_handled()
-		return
-	if k.keycode == KEY_SPACE or k.keycode == KEY_N:
-		Log.d("keys", "%s pressed -> new node (mouse over canvas: %s)" % [OS.get_keycode_string(k.keycode), mouse_over_graph()])
-		if mouse_over_graph():
-			_user_add_node(mouse_canvas_pos())
-		else:
-			_user_add_node(_canvas_centre())
-		get_viewport().set_input_as_handled()
+
+
+# What the shortcuts do (shortcuts.gd), the same as their menu items.
+func copy_selection(cut: bool) -> void:
+	_copy_nodes(selected_nodes(), cut)
+
+
+func paste_here() -> void:
+	if mouse_over_graph():
+		_paste(mouse_canvas_pos())  # at the mouse
+	else:
+		_paste()                     # next to where they were copied from
+
+
+func duplicate_selection() -> void:
+	_duplicate(selected_nodes())
+
+
+func delete_selection() -> void:
+	_delete_selected()
+
+
+func zoom_by(factor: float) -> void:
+	_zoom(factor)
+
+
+func add_node_here() -> void:
+	Log.d("keys", "new node (mouse over canvas: %s)" % mouse_over_graph())
+	_user_add_node(mouse_canvas_pos() if mouse_over_graph() else _canvas_centre())
 
 
 func _is_typing() -> bool:
@@ -972,14 +921,19 @@ func _open_node_menu(node) -> void:
 	var current_id := NODE_MENU_AUTO if current == "" else node_types.keys().find(current) + 1
 	node_menu.set_item_checked(node_menu.get_item_index(current_id), true)
 	node_menu.add_separator()
-	node_menu.add_item("Duplicate        Ctrl+D", NODE_MENU_DUPLICATE)
-	node_menu.add_item("Copy               Ctrl+C", NODE_MENU_COPY)
-	node_menu.add_item("Cut                 Ctrl+X", NODE_MENU_CUT)
+	node_menu.add_item("Duplicate", NODE_MENU_DUPLICATE)
+	shortcuts.show_key(node_menu, NODE_MENU_DUPLICATE, "edit.duplicate")
+	node_menu.add_item("Copy", NODE_MENU_COPY)
+	shortcuts.show_key(node_menu, NODE_MENU_COPY, "edit.copy")
+	node_menu.add_item("Cut", NODE_MENU_CUT)
+	shortcuts.show_key(node_menu, NODE_MENU_CUT, "edit.cut")
 	node_menu.add_separator()
-	node_menu.add_item("Group selected...   Ctrl+G", NODE_MENU_GROUP)
+	node_menu.add_item("Group selected...", NODE_MENU_GROUP)
+	shortcuts.show_key(node_menu, NODE_MENU_GROUP, "node.group")
 	if grouping.group_of(node) != "":
 		node_menu.add_item("Remove from group '%s'" % grouping.group_of(node), NODE_MENU_UNGROUP)
-	node_menu.add_item(("Unlock" if locks.is_locked(node) else "Lock (Tidy leaves it alone)") + "   Ctrl+L", NODE_MENU_LOCK)
+	node_menu.add_item("Unlock" if locks.is_locked(node) else "Lock (Tidy leaves it alone)", NODE_MENU_LOCK)
+	shortcuts.show_key(node_menu, NODE_MENU_LOCK, "node.lock")
 	node_menu.add_separator()
 	node_menu.add_item("Delete node", NODE_MENU_DELETE)
 	Log.d("menu", "Opening node menu for %s (type '%s')" % [node.get_id(), current])
