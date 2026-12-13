@@ -87,6 +87,7 @@ func _ready() -> void:
 	get_window().files_dropped.connect(_on_files_dropped)  # a theme's .json dropped on the window
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
+	_set_window_icon()
 	# Resizable window: the layout fills it (no scaling, just more or less canvas).
 	get_window().min_size = Vector2i(900, 500)
 	reset_history()
@@ -97,6 +98,19 @@ func _ready() -> void:
 	Log.d("start", "Colour rules: %d" % color_rules.size())
 	Log.d("start", "Node types: %s" % ", ".join(PackedStringArray(node_types.keys())))
 	help_tools.show_welcome_once.call_deferred()
+
+
+## Our icon on the window (title bar, taskbar, Alt+Tab). An exported .exe has it already;
+## run from the Godot editor, the window belongs to Godot's program, so it's set here too.
+func _set_window_icon() -> void:
+	if not OS.has_feature("editor"):
+		return  # (an exported .exe has the icon built in)
+	if OS.get_name() == "Windows" and FileAccess.file_exists("res://branding/icon.ico"):
+		DisplayServer.set_native_icon(ProjectSettings.globalize_path("res://branding/icon.ico"))
+		return
+	var tex := load("res://branding/icon.svg") as Texture2D
+	if tex != null:
+		DisplayServer.set_icon(tex.get_image())
 
 
 ## Each part is an invisible Control under the editor, so it can add its own dialogs and
