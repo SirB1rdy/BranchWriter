@@ -170,6 +170,7 @@ func set_setting(key: String, value: Variant) -> void:
 func _build_ui() -> void:
 	var root := VBoxContainer.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_theme_constant_override("separation", 0)  # the bars touch the canvas; their borders divide them
 	add_child(root)
 
 	var bar_panel := PanelContainer.new()
@@ -319,9 +320,7 @@ const ICON_REDO := '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="1
 func _add_icon_button(bar: Control, svg: String, tooltip: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.theme_type_variation = "BWBarButton"
-	var image := Image.new()
-	image.load_svg_from_string(svg, maxf(1.0, get_window().content_scale_factor))
-	b.icon = ImageTexture.create_from_image(image)
+	b.icon = DPITexture.create_from_string(svg)  # (stays sharp and the same size at every interface size)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.custom_minimum_size = Vector2(28, 28)
 	b.tooltip_text = tooltip
@@ -336,7 +335,11 @@ func _add_icon_button(bar: Control, svg: String, tooltip: String, callback: Call
 # ============================================================================
 
 var file_label: Label     # top bar, right: the file's name
-var status_counts: Label  # status bar, right: nodes, selected, problems, zoom
+var status_counts: HBoxContainer  # status bar, right: nodes, selected, problems, zoom
+var _count_nodes: Label
+var _count_selected: Label
+var _count_problems: Button        # click: the Problems window
+var _count_zoom: Button            # click: back to 100%
 var _counts_queued := false
 
 
@@ -355,12 +358,37 @@ func _build_status_bar(root: Control) -> void:
 	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	status.custom_minimum_size = Vector2(80, 0)
 	row.add_child(status)
-	status_counts = Label.new()
-	status_counts.theme_type_variation = "BWStatusMuted"
+	status_counts = HBoxContainer.new()
+	status_counts.add_theme_constant_override("separation", 20)
 	row.add_child(status_counts)
+	_count_nodes = _status_label()
+	_count_selected = _status_label()
+	_count_problems = _status_link("Open the Problems window", func():
+		if not panels.is_open("problems"):
+			help_tools.start_problems())
+	_count_zoom = _status_link("Back to 100%", func(): zoom_by(0.0))
 	# Only when something changes (never every frame): selecting, and see queue_counts().
 	graph.node_selected.connect(func(_n: Node): queue_counts())
 	graph.node_deselected.connect(func(_n: Node): queue_counts())
+
+
+func _status_label() -> Label:
+	var l := Label.new()
+	l.theme_type_variation = "BWStatusMuted"
+	status_counts.add_child(l)
+	return l
+
+
+## Words in the status bar you can click (BWStatusLink: text only, brighter on hover).
+func _status_link(tip: String, on_click: Callable) -> Button:
+	var b := Button.new()
+	b.theme_type_variation = "BWStatusLink"
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.pressed.connect(on_click)
+	status_counts.add_child(b)
+	return b
 
 
 ## The counts in the status bar are worked out again once, at the end of this frame
@@ -376,14 +404,13 @@ func _update_counts() -> void:
 	_counts_queued = false
 	var nodes := dialogue_nodes()
 	var selected := nodes.filter(func(n): return n.selected).size()
-	var parts := PackedStringArray()
-	parts.append("1 node" if nodes.size() == 1 else "%d nodes" % nodes.size())
-	if selected > 0:
-		parts.append("%d selected" % selected)
-	if checks.problem_count >= 0:
-		parts.append("1 problem" if checks.problem_count == 1 else "%d problems" % checks.problem_count)
-	parts.append("Zoom %d%%" % roundi(graph.zoom * 100.0))
-	status_counts.text = "    ".join(parts)
+	_count_nodes.text = "1 node" if nodes.size() == 1 else "%d nodes" % nodes.size()
+	_count_selected.text = "%d selected" % selected
+	_count_selected.visible = selected > 0
+	var p := checks.problem_count
+	_count_problems.text = "1 problem" if p == 1 else "%d problems" % p
+	_count_problems.visible = p >= 0
+	_count_zoom.text = "Zoom %d%%" % roundi(graph.zoom * 100.0)
 
 
 ## The canvas only scrolls by panning; hide both of its scrollbars.

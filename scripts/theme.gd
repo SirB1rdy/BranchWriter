@@ -510,6 +510,11 @@ static func build_godot_theme() -> Theme:
 	var bar := _flat("colour.bar.background", "")
 	bar.border_color = colour("colour.bar.line")
 	bar.border_width_bottom = BORDER
+	# the menu titles and buttons have their own padding: the bar adds only a little at the ends
+	bar.content_margin_left = PADDING_X / 2.0
+	bar.content_margin_right = PADDING_X
+	bar.content_margin_top = 0
+	bar.content_margin_bottom = 0
 	t.set_stylebox("panel", "BWTopBar", bar)
 	var status_bar := _flat("colour.bar.background", "")
 	status_bar.border_color = colour("colour.bar.line")
@@ -547,6 +552,16 @@ static func build_godot_theme() -> Theme:
 	t.set_color("font_selected_color", "BWNav", colour("colour.text.bright"))
 	_variation(t, "BWNote", "Label", {"font_color": muted_colour}, font_size("font.size.status"))
 	_variation(t, "BWGroupLabel", "Label", {"font_color": muted_colour}, font_size("font.size.small"))
+	# words in the status bar you can click (problems, zoom): text only, brighter on hover
+	t.set_type_variation("BWStatusLink", "Button")
+	for item in ["normal", "hover", "pressed", "hover_pressed", "focus", "disabled"]:
+		t.set_stylebox(item, "BWStatusLink", StyleBoxEmpty.new())
+	t.set_font_size("font_size", "BWStatusLink", font_size("font.size.status"))
+	t.set_color("font_color", "BWStatusLink", muted_colour)
+	t.set_color("font_hover_color", "BWStatusLink", colour("colour.text.bright"))
+	t.set_color("font_pressed_color", "BWStatusLink", colour("colour.text.bright"))
+	t.set_color("font_hover_pressed_color", "BWStatusLink", colour("colour.text.bright"))
+	t.set_color("font_focus_color", "BWStatusLink", muted_colour)
 	# the icon buttons in the top bar: no background until you hover them
 	t.set_type_variation("BWBarButton", "Button")
 	var still := StyleBoxEmpty.new()
