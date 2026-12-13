@@ -10,14 +10,17 @@ class_name BWTheme
 ##   font.*     a font setting (font.size.* in pixels)      BWTheme.font_size("font.size.small")
 ## Asking for a key with the wrong kind (BWTheme.colour("size.radius.panel")) is an error.
 ##
-## A theme lists only what differs from the theme it's based on ("based_on"); BranchWriter
-## is complete. A theme changes only colours, corner rounding and font sizes: spacing is
+## Every theme is complete: it lists every value (no theme is built on another). Your own
+## themes are JSON files in the themes folder next to the app (BWTheme.folder):
+##   {"name": "Midnight", "values": {"colour.window.background": "#101418", ...every key...}}
+## Make one with "Duplicate current theme" (a full copy you then change), put it in the
+## folder or drop it on the window (it's copied there and applied). "name" is optional (the
+## file name is used). A value the file leaves out gets BranchWriter's, and is reported. A theme changes only colours, corner rounding and font sizes: spacing is
 ## fixed (PADDING_X and the others below), so switching themes never moves anything.
 
 const Log = preload("res://scripts/debug_log.gd")
 
-## BranchWriter: the look from the design. It's complete: every key has a value here, and
-## other themes are made from it ("based_on") by listing only what they change.
+## BranchWriter: the look from the design. Every theme lists every one of these keys.
 const BRANCHWRITER := {
 	"name": "BranchWriter",
 	"values": {
@@ -92,43 +95,79 @@ const BRANCHWRITER := {
 	},
 }
 
-## Classic: Godot's own gray colours, as BranchWriter looked before 1.3.0. Only colours and
-## rounding differ from BranchWriter, so nothing moves when you switch.
+## Classic: Godot's own gray colours, as BranchWriter looked before 1.3.0. A complete copy of
+## BranchWriter with only colours and rounding changed, so nothing moves when you switch.
 const CLASSIC := {
 	"name": "Classic",
-	"based_on": "BranchWriter",
 	"values": {
+		# the window, its top bar and the status bar
 		"colour.window.background": "#4d4d4d",
 		"colour.bar.background": "#4d4d4d",
 		"colour.bar.line": "#00000033",
+		# text
 		"colour.text.normal": "#dfdfdf",
-		"colour.text.bright": "#f2f2f2",
-		"colour.text.muted": "#dfdfdf99",
+		"colour.text.bright": "#f2f2f2",          # hovered and pressed
+		"colour.text.muted": "#dfdfdf99",           # hints, placeholders, the file's name
 		"colour.text.disabled": "#dfdfdf80",
 		"colour.text_selection": "#80808099",
-		"colour.focus": "#ffffffbf",
+		"colour.focus": "#ffffffbf",                # the outline of the text box you type in
+		# buttons and menu titles
 		"colour.control.background": "#1a1a1a99",
 		"colour.control.hover": "#39393999",
 		"colour.control.pressed": "#00000099",
+		# text boxes and lists
 		"colour.input.background": "#1a1a1a99",
 		"colour.input.border": "#00000000",
 		"colour.list.selected": "#ffffff26",
-		"colour.list.empty_text": "#ffffff80",
+		"colour.list.stripe": "#ffffff0f",         # every other row
+		"colour.list.empty_text": "#ffffff80",       # "No conditions use variables yet"
+		# menus, tooltips, dialogs
 		"colour.popup.background": "#404040",
 		"colour.popup.border": "#2d2d2d",
 		"colour.popup.hover": "#5a5a5a",
 		"colour.tooltip.background": "#404040",
 		"colour.scrollbar.grabber": "#666666",
 		"colour.scrollbar.grabber_hover": "#8c8c8c",
+		# floating panels (Find, Problems, Variables...) and the sidebars they dock in
 		"colour.panel.background": "#1c1c1ffa",
 		"colour.panel.border": "#ffffff1f",
 		"colour.sidebar.background": "#161618f7",
 		"colour.sidebar.border": "#ffffff1a",
-		"colour.help.heading": "#a6bfff",
+		"colour.dock_preview.fill": "#5999ff2e",   # where a panel lands when you drop it
+		"colour.dock_preview.border": "#73b3ffe6",
+		"colour.help.heading": "#a6bfff",          # section titles in the Controls list
 		"colour.help.text": "#ffffffbf",
-		"colour.node.field_label": "#ffffff99",
-		"colour.node.lock_label": "#ffffffbf",
-		"size.radius.popup": 3,
+		# wires and the dots they connect to
+		"colour.wire.lit": "#ffb833",              # a lit-up wire (hovered, or of a selected node)
+		"colour.wire.port": "#d9d9d9",             # the dots on the nodes
+		# nodes
+		"colour.node.body_fallback": "#1f1f21",    # only used if Godot's node style isn't a flat one
+		"colour.node.option_stripe": "#ffffff0f",  # every other option row
+		"colour.node.condition_tint": "#ffe68c",   # an option's condition box when it's filled in
+		"colour.node.field_label": "#ffffff99",      # the small names above the fields
+		"colour.node.lock_label": "#ffffffbf",       # "locked" in the title bar
+		"colour.node.problem_mark": "#ff9e40",     # "2 problems" in the title bar
+		# group boxes (their own colour comes from the group; these are how strong it is)
+		"colour.group.title_text": "#ffffff",
+		"opacity.group.body_open": 0.16,
+		"opacity.group.body_folded": 0.55,
+		# the minimap
+		"colour.minimap.background": "#141417d9",
+		"colour.minimap.border": "#ffffff26",
+		"colour.minimap.wire": "#ffffff40",
+		"colour.minimap.view": "#ffffffcc",
+		"colour.minimap.selected": "#ffffff",
+		# corner rounding
+		"size.radius.control": 3,                  # buttons, text boxes, menu titles
+		"size.radius.popup": 3,                    # menus, tooltips, dialogs
+		"size.radius.panel": 4,
+		"size.radius.dock_preview": 4,
+		"size.radius.node_title": 6,
+		"size.radius.group": 8,
+		# font sizes
+		"font.size.small": 12,                     # the labels in a node's title bar
+		"font.size.status": 13,                    # the status bar under the canvas
+		"font.size.heading": 17,                   # section titles in the Controls list
 	},
 }
 
@@ -147,6 +186,9 @@ const BUILT_IN := [BRANCHWRITER, CLASSIC]
 const DEFAULT_THEME := "BranchWriter"
 const KINDS := ["colour.", "size.", "opacity.", "font."]
 
+static var folder := ""          # where your own theme files are (set by the editor at start)
+static var _user_themes: Array = []  # the theme files found there (dictionaries like CLASSIC)
+static var problems: Array = []  # what was wrong with the last theme used or file read (for the status bar)
 static var theme_name := ""
 static var _values := {}        # the theme in use, complete: key -> Color or float
 static var godot_theme: Theme   # made from _values by build_godot_theme()
@@ -154,16 +196,106 @@ static var _boxes := {}         # shared styles: name -> StyleBoxFlat (updated i
 static var _tracked: Array = []  # [WeakRef to a StyleBoxFlat, colour key]: updated in place too
 
 
-## The names of the themes you can pick, in menu order.
+## The names of the themes you can pick, in menu order: the built-in ones, then yours.
 static func names() -> Array:
-	return BUILT_IN.map(func(t): return str(t["name"]))
+	return (BUILT_IN + _user_themes).map(func(t): return str(t["name"]))
+
+
+static func is_built_in(wanted: String) -> bool:
+	return BUILT_IN.any(func(t): return str(t["name"]) == wanted)
 
 
 static func _find(wanted: String) -> Dictionary:
-	for t in BUILT_IN:
+	for t in BUILT_IN + _user_themes:
 		if str(t["name"]) == wanted:
 			return t
 	return {}
+
+
+## Read the theme files in the folder again (at start, and when a menu or Preferences opens).
+static func scan() -> void:
+	_user_themes.clear()
+	problems.clear()
+	if folder == "" or not DirAccess.dir_exists_absolute(folder):
+		return
+	var files := Array(DirAccess.get_files_at(folder)).filter(func(f): return str(f).to_lower().ends_with(".json"))
+	files.sort_custom(func(a, b): return str(a).naturalnocasecmp_to(str(b)) < 0)
+	for file in files:
+		var t := read_file(folder.path_join(file))
+		if t.is_empty():
+			continue
+		if _find(str(t["name"])).is_empty():
+			_user_themes.append(t)
+		else:
+			problems.append("%s: there's already a theme called '%s'" % [file, t["name"]])
+
+
+## A theme file as a theme (like CLASSIC), or {} when it isn't one (the reason is in problems).
+static func read_file(path: String) -> Dictionary:
+	var text := FileAccess.get_file_as_string(path)
+	var data = JSON.parse_string(text)
+	if typeof(data) != TYPE_DICTIONARY or typeof(data.get("values")) != TYPE_DICTIONARY:
+		problems.append("%s isn't a theme (it needs a \"values\" list)" % path.get_file())
+		return {}
+	var t := {
+		"name": str(data.get("name", path.get_file().get_basename())).strip_edges(),
+		"values": data["values"],
+		"file": path,
+	}
+	if t["name"] == "":
+		t["name"] = path.get_file().get_basename()
+	return t
+
+
+## "Duplicate current theme": the whole theme in use, every value, as a new file in the
+## folder ("<name> copy.json", or "copy 2"...), to change and pick. Returns its path ("" = failed).
+static func save_copy() -> String:
+	DirAccess.make_dir_recursive_absolute(folder)
+	var base := "%s copy" % theme_name
+	var copy_name := base
+	var n := 2
+	while not _find(copy_name).is_empty() or FileAccess.file_exists(folder.path_join(copy_name + ".json")):
+		copy_name = "%s %d" % [base, n]
+		n += 1
+	var values := {}
+	for key in BRANCHWRITER["values"]:  # in BranchWriter's order, so every file reads the same
+		var v = _values[key]
+		if v is Color:
+			values[key] = "#" + v.to_html(v.a < 1.0)
+		elif is_equal_approx(v, roundf(v)):
+			values[key] = int(v)
+		else:
+			values[key] = v
+	var path := folder.path_join(copy_name + ".json")
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		problems = ["Couldn't write %s (error %d)" % [path.get_file(), FileAccess.get_open_error()]]
+		return ""
+	f.store_string(JSON.stringify({"name": copy_name, "values": values}, "\t", false))
+	f.close()
+	scan()
+	return path
+
+
+## A theme file dropped on the window: copy it into the folder (replacing an older copy of
+## the same file) and return the theme's name, or "" when it isn't a theme.
+static func add_file(path: String) -> String:
+	problems.clear()
+	var t := read_file(path)
+	if t.is_empty():
+		return ""
+	if is_built_in(str(t["name"])):
+		problems.append("'%s' is a built-in theme; give yours another name" % t["name"])
+		return ""
+	DirAccess.make_dir_recursive_absolute(folder)
+	var target := folder.path_join(path.get_file())
+	if path.simplify_path() != target.simplify_path():
+		var err := DirAccess.copy_absolute(path, target)
+		if err != OK:
+			problems.append("Couldn't copy %s into the themes folder (error %d)" % [path.get_file(), err])
+			return ""
+	scan()
+	return str(t["name"])
 
 
 ## Switch to a theme (by name; an unknown name gives Classic). Returns the name used.
@@ -172,19 +304,20 @@ static func use(wanted: String) -> String:
 	if t.is_empty():
 		Log.d("theme", "No theme called '%s'; using %s" % [wanted, DEFAULT_THEME])
 		t = _find(DEFAULT_THEME)
-	# the chain of themes it's based on, Classic first, so later ones overrule earlier ones
-	var chain: Array = [t]
-	while chain[0].has("based_on") and chain.size() < 8:
-		var base := _find(str(chain[0]["based_on"]))
-		if base.is_empty():
-			break
-		chain.push_front(base)
 	var values := {}
-	for link in chain:
-		for key in link["values"]:
-			var parsed = _parse(str(key), link["values"][key])
-			if parsed != null:
-				values[str(key)] = parsed
+	problems.clear()
+	for key in t["values"]:
+		var parsed = _parse(str(key), t["values"][key], t)
+		if parsed != null:
+			values[str(key)] = parsed
+	# a value the theme leaves out (or got wrong): BranchWriter's, so the editor always has one
+	var missing: Array = []
+	for key in BRANCHWRITER["values"]:
+		if not values.has(key):
+			values[key] = _parse(key, BRANCHWRITER["values"][key], BRANCHWRITER)
+			missing.append(key)
+	if not missing.is_empty():
+		problems.append("%d value(s) missing, BranchWriter's used (e.g. '%s')" % [missing.size(), missing.front()])
 	_values = values
 	theme_name = str(t["name"])
 	_update_boxes()
@@ -193,18 +326,21 @@ static func use(wanted: String) -> String:
 	return theme_name
 
 
-## A value from a theme file, checked against the kind its key says it is.
-static func _parse(key: String, raw: Variant) -> Variant:
+## A value from a theme, checked: the key must be one BranchWriter has (so it's one the
+## editor uses), and the value of the kind the key says. Anything else is left out and noted.
+static func _parse(key: String, raw: Variant, from: Dictionary) -> Variant:
+	var where := str(from.get("file", from["name"])).get_file()
+	if from.has("file") and not BRANCHWRITER["values"].has(key):  # (a theme file of yours)
+		problems.append("%s: '%s' isn't a theme value (only colour.*, size.radius.*, opacity.* and font.size.*)" % [where, key])
+		return null
 	if key.begins_with("colour."):
 		if typeof(raw) == TYPE_STRING and Color.html_is_valid(raw):
 			return Color.html(raw)
 	elif key.begins_with("size.") or key.begins_with("opacity.") or key.begins_with("font."):
 		if typeof(raw) == TYPE_INT or typeof(raw) == TYPE_FLOAT:
 			return float(raw)
-	else:
-		push_error("Theme key '%s' doesn't start with a kind (%s)" % [key, ", ".join(KINDS)])
-		return null
-	push_error("Theme key '%s' has a value of the wrong kind: %s" % [key, str(raw)])
+	problems.append("%s: '%s' should be %s, not %s" % [where, key,
+			"a colour like \"#26292d\"" if key.begins_with("colour.") else "a number", JSON.stringify(raw)])
 	return null
 
 

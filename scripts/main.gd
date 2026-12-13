@@ -80,8 +80,11 @@ func _ready() -> void:
 	windows = _add_part(BWWindows.new())
 	lod = _add_part(BWLod.new())
 	preferences = _add_part(BWPreferences.new())
+	BWTheme.folder = app_dir().path_join("themes")  # your own theme files (theme.gd)
+	BWTheme.scan()
 	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
 	_build_ui()
+	get_window().files_dropped.connect(_on_files_dropped)  # a theme's .json dropped on the window
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
 	# Resizable window: the layout fills it (no scaling, just more or less canvas).
@@ -470,9 +473,17 @@ func _build_menu_bar(bar: Control) -> void:
 	tidy_style_menu.id_pressed.connect(_on_tidy_style_menu)
 	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu, 101)
 	theme_menu = PopupMenu.new()
-	for theme_name in BWTheme.names():
-		theme_menu.add_radio_check_item(theme_name)
-	theme_menu.index_pressed.connect(func(i: int): apply_theme(theme_menu.get_item_text(i)))
+	_fill_theme_menu()
+	theme_menu.about_to_popup.connect(func():  # (theme files may have been added to the folder)
+		BWTheme.scan()
+		_fill_theme_menu())
+	theme_menu.id_pressed.connect(func(id: int):
+		if id == THEME_MENU_FOLDER:
+			open_themes_folder()
+		elif id == THEME_MENU_DUPLICATE:
+			duplicate_theme()
+		else:
+			apply_theme(theme_menu.get_item_text(theme_menu.get_item_index(id))))
 	view_menu.add_submenu_node_item("Theme", theme_menu, 102)
 	view_menu.id_pressed.connect(_on_view_menu)
 	view_menu.about_to_popup.connect(_sync_view_checks)
@@ -1020,6 +1031,57 @@ func popup_at_mouse(popup: PopupMenu) -> void:
 # Themes: the colours, sizes and fonts of everything (theme.gd)
 # ============================================================================
 
+const THEME_MENU_FOLDER := 1000     # View > Theme > Open themes folder
+const THEME_MENU_DUPLICATE := 1001  # View > Theme > Duplicate current theme
+
+
+## View > Theme: the themes (built-in, then yours), then "Duplicate current theme" and
+## "Open themes folder".
+func _fill_theme_menu() -> void:
+	theme_menu.clear()
+	var names := BWTheme.names()
+	for i in names.size():
+		theme_menu.add_radio_check_item(names[i], i)
+		theme_menu.set_item_checked(i, names[i] == BWTheme.theme_name)
+	theme_menu.add_separator()
+	theme_menu.add_item("Duplicate current theme", THEME_MENU_DUPLICATE)
+	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_DUPLICATE),
+		"Save the whole theme in use as a new file in the themes folder, to change and pick")
+	theme_menu.add_item("Open themes folder", THEME_MENU_FOLDER)
+	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_FOLDER),
+		"Put theme .json files here (or drop one on the window) and pick it from this menu")
+
+
+## The folder your theme files go in (made when it isn't there yet), in your file manager.
+func open_themes_folder() -> void:
+	DirAccess.make_dir_recursive_absolute(BWTheme.folder)
+	OS.shell_open(BWTheme.folder)
+
+
+## A full copy of the theme in use, as a file in the themes folder (then the folder opens,
+## so it can be changed straight away; pick it from View > Theme once it's saved).
+func duplicate_theme() -> void:
+	var path := BWTheme.save_copy()
+	if path == "":
+		set_status(BWTheme.problems[0] if not BWTheme.problems.is_empty() else "Couldn't save the copy")
+		return
+	set_status("Saved %s in the themes folder: change it, then pick it from View > Theme" % path.get_file())
+	open_themes_folder()
+
+
+## Files dropped on the window: a theme's .json is copied into the themes folder and applied.
+func _on_files_dropped(paths: PackedStringArray) -> void:
+	for path in paths:
+		if path.get_extension().to_lower() != "json":
+			continue
+		var theme_name := BWTheme.add_file(path)
+		if theme_name != "":
+			apply_theme(theme_name)
+		else:
+			set_status("Not added: %s" % (BWTheme.problems[0] if not BWTheme.problems.is_empty() else path.get_file()))
+		return
+
+
 ## Pick a theme and give the window its Godot theme (before or after the UI is built).
 func _use_theme(theme_name: String) -> void:
 	BWTheme.use(theme_name)
@@ -1052,7 +1114,12 @@ func apply_theme(theme_name: String) -> void:
 	help_tools.show_problems()
 	windows.refresh_groups()
 	_sync_view_checks()
-	set_status("Theme: %s" % BWTheme.theme_name)
+	if BWTheme.problems.is_empty():
+		set_status("Theme: %s" % BWTheme.theme_name)
+	else:  # values in a theme file that were left out (all of them are in the debug log)
+		for p in BWTheme.problems:
+			Log.d("theme", p)
+		set_status("Theme: %s (%d value(s) left out: %s)" % [BWTheme.theme_name, BWTheme.problems.size(), BWTheme.problems[0]])
 	Log.d("theme", "Switched to %s in %d ms" % [BWTheme.theme_name, Time.get_ticks_msec() - t0])
 
 
