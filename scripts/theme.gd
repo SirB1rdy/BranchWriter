@@ -48,6 +48,7 @@ const BRANCHWRITER := {
 		"size.radius.popup": 4,
 		"size.padding.control_x": 8,             # inside buttons and menu titles
 		"size.padding.control_y": 4,
+		"font.size.status": 13,                  # the status bar under the canvas
 		# floating panels, sidebars, nodes and lists (BranchWriter's own colours)
 		"colour.panel.background": "#1f2226fa",
 		"colour.panel.border": "#33373c",
@@ -150,6 +151,7 @@ const CLASSIC := {
 		"font.size.small": 12,                     # the labels in a node's title bar
 		"size.padding.control_x": 8,
 		"size.padding.control_y": 4,
+		"font.size.status": 14,
 	},
 }
 
@@ -322,7 +324,8 @@ static func _update_boxes() -> void:
 
 ## The theme for the whole window (set on the root window, so menus, popups, dialogs and
 ## tooltips get it too). Label styles of our own (theme_type_variation):
-##   BWFieldLabel, BWLockLabel, BWProblemMark, BWGroupTitle, BWHelpHeading, BWHelpText, BWTopBar
+##   BWFieldLabel, BWLockLabel, BWProblemMark, BWGroupTitle, BWHelpHeading, BWHelpText,
+##   BWTopBar, BWStatusBar, BWBarText, BWStatusText, BWStatusMuted, BWBarButton
 ## The controls only get styles for the colours the theme has; others keep Godot's look.
 static func build_godot_theme() -> Theme:
 	var t := Theme.new()
@@ -334,14 +337,50 @@ static func build_godot_theme() -> Theme:
 	_variation(t, "BWGroupTitle", "Label", {"font_color": colour("colour.group.title_text")})
 	_variation(t, "BWHelpHeading", "Label", {"font_color": colour("colour.help.heading")})
 	_variation(t, "BWHelpText", "Label", {"font_color": colour("colour.help.text")})
+	# the top bar and the status bar under the canvas
 	t.set_type_variation("BWTopBar", "PanelContainer")
+	t.set_type_variation("BWStatusBar", "PanelContainer")
 	if has("colour.bar.background"):
-		var bar := _flat("colour.bar.background")
+		var bar := _flat("colour.bar.background", "")
 		bar.border_color = colour("colour.bar.line")
 		bar.border_width_bottom = 1
 		t.set_stylebox("panel", "BWTopBar", bar)
-	else:
-		t.set_stylebox("panel", "BWTopBar", StyleBoxEmpty.new())  # Classic: no bar behind the menus
+		var status_bar := _flat("colour.bar.background", "")
+		status_bar.border_color = colour("colour.bar.line")
+		status_bar.border_width_top = 1
+		status_bar.content_margin_left = 12
+		status_bar.content_margin_right = 12
+		status_bar.content_margin_top = 3
+		status_bar.content_margin_bottom = 3
+		t.set_stylebox("panel", "BWStatusBar", status_bar)
+	else:  # Classic: nothing behind the bars
+		t.set_stylebox("panel", "BWTopBar", StyleBoxEmpty.new())
+		var status_bar := StyleBoxEmpty.new()
+		status_bar.content_margin_left = 8
+		status_bar.content_margin_right = 8
+		status_bar.content_margin_top = 2
+		status_bar.content_margin_bottom = 2
+		t.set_stylebox("panel", "BWStatusBar", status_bar)
+	var text_colour := colour("colour.text.normal") if has("colour.text.normal") else Color.WHITE
+	var muted_colour := colour("colour.text.muted") if has("colour.text.muted") else Color(1, 1, 1, 0.6)
+	_variation(t, "BWBarText", "Label", {"font_color": muted_colour})
+	_variation(t, "BWStatusText", "Label", {"font_color": text_colour}, font_size("font.size.status"))
+	_variation(t, "BWStatusMuted", "Label", {"font_color": muted_colour}, font_size("font.size.status"))
+	# the icon buttons in the top bar: no background until you hover them
+	t.set_type_variation("BWBarButton", "Button")
+	if has("colour.control.hover"):
+		var still := StyleBoxEmpty.new()
+		t.set_stylebox("normal", "BWBarButton", still)
+		t.set_stylebox("disabled", "BWBarButton", still)
+		for item in ["hover", "pressed", "hover_pressed"]:
+			var sb := _flat("colour.control.hover" if item == "hover" else "colour.control.pressed")
+			sb.set_content_margin_all(0)
+			t.set_stylebox(item, "BWBarButton", sb)
+		t.set_color("icon_normal_color", "BWBarButton", text_colour)
+		t.set_color("icon_hover_color", "BWBarButton", colour("colour.text.bright"))
+		t.set_color("icon_pressed_color", "BWBarButton", colour("colour.text.bright"))
+		t.set_color("icon_hover_pressed_color", "BWBarButton", colour("colour.text.bright"))
+		t.set_color("icon_disabled_color", "BWBarButton", colour("colour.text.disabled"))
 	if has("colour.text.normal"):
 		_text_colours(t)
 	if has("colour.control.background"):
@@ -367,7 +406,7 @@ static func _variation(t: Theme, type_name: String, base: String, colours: Dicti
 static func _flat(colour_key: String, radius_key := "size.radius.control") -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = colour(colour_key)
-	if has(radius_key):
+	if radius_key != "" and has(radius_key):
 		sb.set_corner_radius_all(int(size(radius_key)))
 	sb.content_margin_left = size("size.padding.control_x")
 	sb.content_margin_right = size("size.padding.control_x")

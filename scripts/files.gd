@@ -444,7 +444,6 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 # Unsaved changes: the * in the title, and asking before they are lost
 # ============================================================================
 
-var save_button: Button
 var unsaved_dialog: ConfirmationDialog
 var dirty := false                  # unsaved changes since the last save/open/new
 var _after_unsaved := Callable()     # what to do after the unsaved-changes question
@@ -453,10 +452,10 @@ var after_save := Callable()        # what to do after a Save-as dialog finishes
 
 func set_dirty(value: bool) -> void:
 	dirty = value
-	if save_button:
-		save_button.text = "Save *" if dirty else "Save"
 	var file_name := ed.current_file.get_file() if ed.current_file != "" else "Untitled"
 	get_window().title = "%s%s - BranchWriter" % [file_name, " *" if dirty else ""]
+	if ed.file_label:
+		ed.file_label.text = file_name + (" *" if dirty else "")  # the top bar, on the right
 
 
 var quit_dialog: ConfirmationDialog

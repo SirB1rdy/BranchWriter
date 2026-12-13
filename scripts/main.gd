@@ -152,28 +152,18 @@ func _build_ui() -> void:
 	bar_panel.add_child(bar)
 	_build_menu_bar(bar)
 	bar.add_child(VSeparator.new())
-	# the main buttons stay in the toolbar; everything else is in the menus
-	_add_toolbar_button(bar, "+ Add node", func(): _user_add_node(_canvas_centre())).tooltip_text = "Space / N"
-	files.save_button = _add_toolbar_button(bar, "Save", files.on_save)
-	files.save_button.tooltip_text = "Ctrl+S"
-	bar.add_child(VSeparator.new())
-	var tidy := _add_toolbar_button(bar, "Tidy", tidying.auto_layout)
-	tidy.tooltip_text = "Ctrl+T"
-	bar.add_child(VSeparator.new())
-	undo_button = _add_toolbar_button(bar, "Undo", undo)
-	undo_button.tooltip_text = "Ctrl+Z"
-	redo_button = _add_toolbar_button(bar, "Redo", redo_step)
-	redo_button.tooltip_text = "Ctrl+Shift+Z"
-	bar.add_child(VSeparator.new())
-
-	status = Label.new()
-	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	# Long messages get "..." instead of making the toolbar (and the whole window) wider.
-	status.clip_text = true
-	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	status.custom_minimum_size = Vector2(80, 0)
-	bar.add_child(status)
+	# Only undo and redo are buttons; Add node, Save and Tidy are in the menus and on keys.
+	undo_button = _add_icon_button(bar, ICON_UNDO, "Undo (Ctrl+Z)", undo)
+	redo_button = _add_icon_button(bar, ICON_REDO, "Redo (Ctrl+Shift+Z)", redo_step)
+	file_label = Label.new()  # the file's name on the right ("*" = unsaved changes); files.set_dirty()
+	file_label.theme_type_variation = "BWBarText"
+	file_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	file_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	file_label.clip_text = true
+	file_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	file_label.custom_minimum_size = Vector2(80, 0)
+	file_label.text = "Untitled"
+	bar.add_child(file_label)
 
 	graph = WireGraph.new()  # a GraphEdit that draws wires going back around the nodes
 	graph.loops_over = get_setting("loops_over", true)
@@ -199,6 +189,7 @@ func _build_ui() -> void:
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	canvas.clip_contents = true
 	root.add_child(canvas)
+	_build_status_bar(root)
 	var view := Control.new()
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(view)
@@ -273,13 +264,80 @@ func solid_panel(panel: PanelContainer) -> void:
 	panel.add_theme_stylebox_override("panel", BWTheme.box("panel"))
 
 
-func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Button:
+## The top bar's icons, drawn white; the theme tints them (icon_*_color of BWBarButton).
+const ICON_UNDO := '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 L2.5 7 L5.5 10 M2.5 7 H10 A3.5 3.5 0 0 1 10 14 H7"/></svg>'
+const ICON_REDO := '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 4 L13.5 7 L10.5 10 M13.5 7 H6 A3.5 3.5 0 0 0 6 14 H9"/></svg>'
+
+
+## A square icon button for the top bar (its name is in the tooltip).
+func _add_icon_button(bar: Control, svg: String, tooltip: String, callback: Callable) -> Button:
 	var b := Button.new()
-	b.text = text
+	b.theme_type_variation = "BWBarButton"
+	var image := Image.new()
+	image.load_svg_from_string(svg, maxf(1.0, get_window().content_scale_factor))
+	b.icon = ImageTexture.create_from_image(image)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.custom_minimum_size = Vector2(28, 28)
+	b.tooltip_text = tooltip
 	b.focus_mode = Control.FOCUS_NONE  # so Space doesn't "click" the last used button
 	b.pressed.connect(callback)
 	bar.add_child(b)
 	return b
+
+
+# ============================================================================
+# The status bar: messages on the left, what's in the chart on the right
+# ============================================================================
+
+var file_label: Label     # top bar, right: the file's name
+var status_counts: Label  # status bar, right: nodes, selected, problems, zoom
+var _counts_queued := false
+
+
+func _build_status_bar(root: Control) -> void:
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = "BWStatusBar"  # colour.bar.*
+	root.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	panel.add_child(row)
+	status = Label.new()
+	status.theme_type_variation = "BWStatusText"
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Long messages get "..." instead of making the window wider.
+	status.clip_text = true
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status.custom_minimum_size = Vector2(80, 0)
+	row.add_child(status)
+	status_counts = Label.new()
+	status_counts.theme_type_variation = "BWStatusMuted"
+	row.add_child(status_counts)
+	# Only when something changes (never every frame): selecting, and see queue_counts().
+	graph.node_selected.connect(func(_n: Node): queue_counts())
+	graph.node_deselected.connect(func(_n: Node): queue_counts())
+
+
+## The counts in the status bar are worked out again once, at the end of this frame
+## (selecting 500 nodes at once asks 500 times, but counts once).
+func queue_counts() -> void:
+	if _counts_queued:
+		return
+	_counts_queued = true
+	_update_counts.call_deferred()
+
+
+func _update_counts() -> void:
+	_counts_queued = false
+	var nodes := dialogue_nodes()
+	var selected := nodes.filter(func(n): return n.selected).size()
+	var parts := PackedStringArray()
+	parts.append("1 node" if nodes.size() == 1 else "%d nodes" % nodes.size())
+	if selected > 0:
+		parts.append("%d selected" % selected)
+	if checks.problem_count >= 0:
+		parts.append("1 problem" if checks.problem_count == 1 else "%d problems" % checks.problem_count)
+	parts.append("Zoom %d%%" % roundi(graph.zoom * 100.0))
+	status_counts.text = "    ".join(parts)
 
 
 ## The canvas only scrolls by panning; hide both of its scrollbars.
@@ -1022,6 +1080,7 @@ func _process(_delta: float) -> void:
 	if is_equal_approx(graph.zoom, _last_zoom):
 		return
 	_last_zoom = graph.zoom
+	queue_counts()  # (the zoom in the status bar)
 	var spacing := graph.snapping_distance * graph.zoom
 	var t := clampf((spacing - GRID_FADE_START) / (GRID_FADE_END - GRID_FADE_START), 0.0, 1.0)
 	var c := _grid_minor_base
