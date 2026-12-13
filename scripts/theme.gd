@@ -379,7 +379,8 @@ static func _update_boxes() -> void:
 ## tooltips get it too). Label styles of our own (theme_type_variation):
 ##   BWFieldLabel, BWLockLabel, BWProblemMark, BWGroupTitle, BWHelpHeading, BWHelpText,
 ##   BWTopBar, BWStatusBar, BWBarText, BWStatusText, BWStatusMuted, BWBarButton,
-##   BWNav (Preferences' page list), BWNote (a note under a setting), BWGroupLabel
+##   BWPage (Preferences' background), BWNav (its page list), BWNote (a note under a setting),
+##   BWGroupLabel, BWListRow (a row with a line under it)
 ## The controls only get styles for the colours the theme has; others keep Godot's look.
 static func build_godot_theme() -> Theme:
 	var t := Theme.new()
@@ -423,6 +424,18 @@ static func build_godot_theme() -> Theme:
 	_variation(t, "BWStatusMuted", "Label", {"font_color": muted_colour}, font_size("font.size.status"))
 	# Preferences: the page list on the left (a darker sidebar, roomy rows, the open page
 	# highlighted) and the small notes under the settings
+	t.set_type_variation("BWPage", "PanelContainer")
+	var page := StyleBoxFlat.new()
+	page.bg_color = colour("colour.window.background")
+	t.set_stylebox("panel", "BWPage", page)
+	t.set_type_variation("BWListRow", "PanelContainer")
+	var list_row := StyleBoxFlat.new()
+	list_row.draw_center = false
+	list_row.border_color = colour("colour.bar.line")
+	list_row.border_width_bottom = BORDER
+	list_row.content_margin_top = 2
+	list_row.content_margin_bottom = 3
+	t.set_stylebox("panel", "BWListRow", list_row)
 	t.set_type_variation("BWNav", "ItemList")
 	var nav := _flat("colour.bar.background", "")
 	nav.border_color = colour("colour.bar.line")
@@ -442,6 +455,7 @@ static func build_godot_theme() -> Theme:
 	t.set_color("font_color", "BWNav", colour("colour.text.muted"))
 	t.set_color("font_hovered_color", "BWNav", colour("colour.text.normal"))
 	t.set_color("font_selected_color", "BWNav", colour("colour.text.selected"))
+	t.set_color("font_hovered_selected_color", "BWNav", colour("colour.text.selected"))
 	_variation(t, "BWNote", "Label", {"font_color": muted_colour}, font_size("font.size.status"))
 	_variation(t, "BWGroupLabel", "Label", {"font_color": muted_colour}, font_size("font.size.small"))
 	# words in the status bar you can click (problems, zoom): text only, brighter on hover
@@ -521,6 +535,8 @@ static func _text_colours(t: Theme) -> void:
 		t.set_color("font_color", type, normal)
 		t.set_color("font_hovered_color", type, selected)
 		t.set_color("font_selected_color", type, selected)
+		if type == "ItemList":
+			t.set_color("font_hovered_selected_color", type, selected)
 	t.set_color("font_color", "PopupMenu", normal)
 	# (Godot draws a hovered menu row's text in font_color, so the hover box is made to suit
 	# the normal text: in high contrast it's the background with an edge, not a light fill)

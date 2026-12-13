@@ -64,7 +64,7 @@ func update() -> void:
 	# (not while a mouse button is held: panning or box-selecting moves nodes past the mouse)
 	var busy := Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) \
 			or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
-	var hovering := not busy and z >= FULL_ZOOM and ed.graph.get_global_rect().has_point(ed.graph.get_global_mouse_position())
+	var hovering := not busy and not ed.preferences.is_open() and z >= FULL_ZOOM and ed.graph.get_global_rect().has_point(ed.graph.get_global_mouse_position())
 	if hovering:
 		var mouse := (ed.graph.get_local_mouse_position() + ed.graph.scroll_offset) / z
 		near = Rect2(mouse, Vector2.ZERO).grow(HOVER_MARGIN / z)

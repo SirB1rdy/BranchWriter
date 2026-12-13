@@ -15,8 +15,9 @@ class_name BWEditor
 ##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
 ##   windows.gd      windows      the Windows menu, and the Groups window
 ##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
-##   preferences.gd  preferences  Edit > Preferences (Ctrl+,): the settings window
+##   preferences.gd  preferences  Edit > Preferences (Ctrl+,): the settings, over the whole window
 ##   shortcuts.gd    shortcuts    every keyboard shortcut in one list (changeable in Preferences)
+##   command_search.gd command_search  Shift+: search for an action and run it
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -87,6 +88,8 @@ func _ready() -> void:
 	BWTheme.folder = app_dir().path_join("themes").path_join("user")  # your own theme files (theme.gd)
 	BWTheme.scan()
 	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
+	# Preferences > Appearance > Interface size (in steps of 25%: sizes between look blurry)
+	get_window().content_scale_factor = clampf(snappedf(float(get_setting("ui_scale", 1.0)), 0.25), 0.25, 3.0)
 	_build_ui()
 	graph.show_grid = get_setting("show_grid", graph.show_grid)  # (remembered: View menu, Preferences)
 	graph.snapping_enabled = get_setting("snap_to_grid", graph.snapping_enabled)
@@ -167,8 +170,17 @@ func set_setting(key: String, value: Variant) -> void:
 # The window: top bar, canvas, status bar and dialogs
 # ============================================================================
 
+var _root: VBoxContainer  # the bars and the canvas
+
+
+## Whether the keyboard can go to anything in the bars and the canvas (not while Preferences covers them).
+func set_window_focusable(on: bool) -> void:
+	_root.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED if on else Control.FOCUS_BEHAVIOR_DISABLED
+
+
 func _build_ui() -> void:
 	var root := VBoxContainer.new()
+	_root = root
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_theme_constant_override("separation", 0)  # the bars touch the canvas; their borders divide them
 	add_child(root)
@@ -287,7 +299,7 @@ func _build_ui() -> void:
 
 
 # Two kinds of windows, so each kind works the same everywhere:
-#   temporary window: shows something (Preferences, Help > Controls, About). Closes with the
+#   temporary window: shows something (About, Search for an action). Closes with the
 #     title bar's x, Esc or a click outside it, and has no Close button.
 #   dialog: asks something (unsaved changes, quit, a group's name, renaming a variable, the
 #     welcome's choice). Stays open until you answer; a click outside does nothing.
@@ -429,6 +441,7 @@ func _hide_scrollbars(parent: Node = null) -> void:
 
 func set_status(text: String) -> void:
 	status.text = text
+	preferences.show_message(text)
 
 
 # ============================================================================
@@ -591,7 +604,7 @@ func _build_menu_bar(bar: Control) -> void:
 	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
 
 	help_menu = _add_menu(menubar, "Help")
-	help_menu.add_item("Controls...", HelpItem.CONTROLS)  # a pop-up; Windows > Controls is the dockable window
+	help_menu.add_item("Controls...", HelpItem.CONTROLS)  # a page in Preferences; Windows > Controls is the dockable window
 	help_menu.set_item_tooltip(help_menu.get_item_index(HelpItem.CONTROLS), "Every mouse action and shortcut")
 	help_menu.add_item("Open README", HelpItem.README)
 	help_menu.add_item("Welcome...", HelpItem.WELCOME)
@@ -599,7 +612,6 @@ func _build_menu_bar(bar: Control) -> void:
 	help_menu.id_pressed.connect(_on_help_menu)
 
 	help_tools.build_about_dialog()
-	help_tools.build_controls_dialog()
 	preferences.build()
 	_keep_open_on_ticks(menubar)
 
@@ -770,7 +782,7 @@ func _on_tools_menu(id: int) -> void:
 
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
-		help_tools.show_controls_dialog()
+		preferences.open("Controls")
 	elif id == HelpItem.README:
 		help_tools.open_readme()
 	elif id == HelpItem.WELCOME:
@@ -785,6 +797,10 @@ func _on_help_menu(id: int) -> void:
 
 ## Shortcuts are handled here, before any button or text box can take the key.
 func _input(event: InputEvent) -> void:
+	if preferences.is_open():  # (it covers the canvas: no shortcuts or canvas clicks)
+		if event is InputEventKey:
+			preferences.handle_key(event)
+		return
 	if event is InputEventKey:
 		_handle_shortcut(event)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
@@ -806,7 +822,7 @@ func _handle_shortcut(k: InputEventKey) -> void:
 ## can still type spaces and n's.
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if k != null and shortcuts.handle_plain(k):
+	if k != null and not preferences.is_open() and shortcuts.handle_plain(k):
 		get_viewport().set_input_as_handled()
 
 
@@ -1107,6 +1123,72 @@ func open_themes_folder() -> void:
 	OS.shell_open(BWTheme.folder)
 
 
+## Preferences > Appearance > Interface size: everything bigger or smaller (1.0 = 100%).
+## A new size is a try-out: it's only kept (saved) when you say so within KEEP_SECONDS,
+## otherwise it goes back by itself, so a size too big to reach the slider can't trap you.
+const KEEP_SECONDS := 10
+var _scale_dialog: ConfirmationDialog
+var _scale_timer: Timer
+var _scale_before := 1.0
+var _scale_left := 0
+
+
+func try_ui_scale(factor: float) -> void:
+	if _scale_dialog == null:
+		_scale_dialog = ConfirmationDialog.new()
+		_scale_dialog.title = "Interface size"
+		_scale_dialog.ok_button_text = "Keep"
+		_scale_dialog.cancel_button_text = "Go back"
+		dialog_window(_scale_dialog)
+		_scale_dialog.confirmed.connect(func():
+			_scale_timer.stop()
+			set_ui_scale(get_window().content_scale_factor))
+		_scale_dialog.canceled.connect(_scale_go_back)  # (also the x and Esc)
+		add_child(_scale_dialog)
+		_scale_timer = Timer.new()
+		_scale_timer.wait_time = 1.0
+		_scale_timer.timeout.connect(_scale_tick)
+		add_child(_scale_timer)
+	if not _scale_timer.is_stopped():
+		pass  # (another try while one is open: go back to the size from before the first)
+	else:
+		_scale_before = float(get_setting("ui_scale", 1.0))
+	get_window().content_scale_factor = factor
+	_scale_left = KEEP_SECONDS
+	_scale_dialog.dialog_text = _scale_text()
+	_scale_dialog.popup_centered()
+	_scale_timer.start()
+
+
+func _scale_text() -> String:
+	return "Keep the interface at %d%%?\nGoing back to %d%% in %d s." % [
+			roundi(get_window().content_scale_factor * 100.0), roundi(_scale_before * 100.0), _scale_left]
+
+
+func _scale_tick() -> void:
+	_scale_left -= 1
+	if _scale_left <= 0:
+		_scale_dialog.hide()
+		_scale_go_back()
+	else:
+		_scale_dialog.dialog_text = _scale_text()
+
+
+func _scale_go_back() -> void:
+	_scale_timer.stop()
+	get_window().content_scale_factor = _scale_before
+	set_status("Interface size back to %d%%" % roundi(_scale_before * 100.0))
+	preferences.show_scale()
+
+
+## Keep a size (or Ctrl+Shift+0: back to 100%, from anywhere).
+func set_ui_scale(factor: float) -> void:
+	get_window().content_scale_factor = factor
+	set_setting("ui_scale", factor)
+	set_status("Interface size: %d%%" % roundi(factor * 100.0))
+	preferences.show_scale()
+
+
 ## Read the theme files again and apply the one in use (you changed its file).
 func reload_theme() -> void:
 	BWTheme.reload()
@@ -1134,6 +1216,8 @@ func _on_files_dropped(paths: PackedStringArray) -> void:
 		var theme_name := BWTheme.add_file(path)
 		if theme_name != "":
 			apply_theme(theme_name)
+			if preferences.is_open():
+				preferences.show_page("Appearance")
 		else:
 			set_status("Not added: %s" % (BWTheme.problems[0] if not BWTheme.problems.is_empty() else path.get_file()))
 		return

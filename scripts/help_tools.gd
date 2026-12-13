@@ -29,12 +29,11 @@ const WHATS_NEW := [
 	"Interface size in Preferences > Appearance, for large or sharp screens",
 	"Click the problem count in the status bar for the Problems window, the zoom for 100%",
 	"Menus stay open while you tick options, like the Windows menu",
-	"Help > Controls opens as a pop-up with clearer categories; Windows > Controls stays a window you can dock",
+	"Help > Controls is a page in Preferences with clearer categories; Windows > Controls stays a window you can dock",
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
 var controls_panel: PanelContainer  # Windows > Controls: a window you can dock or move
-var controls_dialog: AcceptDialog   # Help > Controls: the same list as a pop-up you close
 var _key_texts: Array = []  # [WeakRef to a Label, its text with {action} places]: refresh_controls()
 
 
@@ -97,7 +96,8 @@ const CONTROLS := [
 	["Undo / redo", "{edit.undo} / {edit.redo} or the arrows in the top bar (in a text box: that text only)"],
 	["Quit", "{file.quit}, then {file.quit} again (or Quit) to confirm; with unsaved changes it asks to save"],
 	["Settings", ""],
-	["Preferences", "{edit.preferences} or Edit > Preferences: theme, canvas, Tidy and keys"],
+	["Preferences", "{edit.preferences} or Edit > Preferences: theme, canvas, Tidy and keys; Esc closes it"],
+	["Interface size", "Edit > Preferences > Appearance; {view.ui_scale_reset} puts it back to 100%"],
 	["Change a shortcut", "Edit > Preferences > Keyboard; this list follows your keys"],
 ]
 
@@ -160,38 +160,22 @@ func build_controls_panel(canvas: Control) -> void:
 	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(func(): ed.panels.set_open("controls", false))
 	head.add_child(close)
-	var scroll := _controls_list()
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size = Vector2(0, 40)
+	scroll.add_child(controls_rows())
 	box.add_child(scroll)
 	canvas.add_child(controls_panel)
 	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
 
 
-## Help > Controls: the same list in a plain pop-up (it doesn't dock or move like a window).
-func build_controls_dialog() -> void:
-	controls_dialog = AcceptDialog.new()
-	controls_dialog.title = "Controls"
-	ed.temporary_window(controls_dialog)
-	var scroll := _controls_list()
-	scroll.custom_minimum_size = Vector2(640, 480)
-	controls_dialog.add_child(scroll)
-	add_child(controls_dialog)
-
-
-func show_controls_dialog() -> void:
-	controls_dialog.popup_centered()
-
-
-## The list of controls (a two-column table that scrolls), for the window and the pop-up.
-func _controls_list() -> ScrollContainer:
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+## The list of controls (a two-column table), for the window and for Preferences > Controls.
+func controls_rows() -> VBoxContainer:
 	# One row per control, every other row a bit lighter so it's clear which keys go with which line
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 0)
-	scroll.add_child(rows)
 	var stripe := 0
 	var first := true
 	for row in CONTROLS:
@@ -237,7 +221,7 @@ func _controls_list() -> ScrollContainer:
 		line.add_child(what)
 		line.add_child(how)
 		rows.add_child(panel)
-	return scroll
+	return rows
 
 
 ## A row's text with each {action} replaced by its keys now ("Ctrl+Z", "Space or N").
