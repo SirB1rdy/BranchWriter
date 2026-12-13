@@ -60,6 +60,7 @@ var windows: BWWindows
 var lod: BWLod
 var preferences: BWPreferences
 var shortcuts: BWShortcuts
+var command_search: BWCommandSearch
 
 
 func _ready() -> void:
@@ -85,6 +86,7 @@ func _ready() -> void:
 	preferences = _add_part(BWPreferences.new())
 	shortcuts = _add_part(BWShortcuts.new())
 	shortcuts.setup()  # (before the menus: they show its keys)
+	command_search = _add_part(BWCommandSearch.new())
 	BWTheme.folder = app_dir().path_join("themes").path_join("user")  # your own theme files (theme.gd)
 	BWTheme.scan()
 	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
@@ -451,7 +453,7 @@ func set_status(text: String) -> void:
 
 # Item ids of the menu bar menus
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT, EXPORT_JSON, IMPORT_JSON, EXPORT_JSON_FULL }
-enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE, PREFERENCES }
+enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE, PREFERENCES, COMMANDS }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS, LOCK_DRAG, VARIABLES, PROBLEM_MARKS }
 enum NodeItem { ADD, DELETE, GROUP, UNGROUP, LOCK }
 enum ToolsItem { CHECKER, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
@@ -520,6 +522,7 @@ func _build_menu_bar(bar: Control) -> void:
 	shortcuts.add_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, "edit.select_all")
 	shortcuts.add_menu_item(edit_menu, "Delete selected", EditItem.DELETE, "edit.delete")
 	edit_menu.add_separator()
+	shortcuts.add_menu_item(edit_menu, "Search for an action...", EditItem.COMMANDS, "edit.commands")
 	shortcuts.add_menu_item(edit_menu, "Preferences...", EditItem.PREFERENCES, "edit.preferences")
 	edit_menu.id_pressed.connect(_on_edit_menu)
 
@@ -613,6 +616,7 @@ func _build_menu_bar(bar: Control) -> void:
 
 	help_tools.build_about_dialog()
 	preferences.build()
+	command_search.build()
 	_keep_open_on_ticks(menubar)
 
 
@@ -661,6 +665,7 @@ func _on_edit_menu(id: int) -> void:
 		EditItem.SELECT_ALL: select_all_nodes(true)
 		EditItem.DELETE: _delete_selected()
 		EditItem.PREFERENCES: preferences.open()
+		EditItem.COMMANDS: command_search.open()
 
 
 func _on_view_menu(id: int) -> void:

@@ -97,6 +97,7 @@ const CONTROLS := [
 	["Quit", "{file.quit}, then {file.quit} again (or Quit) to confirm; with unsaved changes it asks to save"],
 	["Settings", ""],
 	["Preferences", "{edit.preferences} or Edit > Preferences: theme, canvas, Tidy and keys; Esc closes it"],
+	["Search for an action", "{edit.commands}: type part of its name, Enter runs it (themes too)"],
 	["Interface size", "Edit > Preferences > Appearance; {view.ui_scale_reset} puts it back to 100%"],
 	["Change a shortcut", "Edit > Preferences > Keyboard; this list follows your keys"],
 ]

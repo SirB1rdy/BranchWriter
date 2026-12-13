@@ -29,6 +29,7 @@ const ACTIONS := [
 	["edit.select_all", "Select all", "Edit", [[KEY_A, true, false]], false],
 	["edit.delete", "Delete selected", "Edit", [[KEY_DELETE, false, false]], false],
 	["edit.preferences", "Preferences...", "Edit", [[KEY_COMMA, true, false]], true],
+	["edit.commands", "Search for an action...", "Edit", [[KEY_SEMICOLON, false, true]], false],
 	["view.tidy", "Tidy layout", "View", [[KEY_T, true, false]], true],
 	["view.zoom_in", "Zoom in", "View", [[KEY_EQUAL, true, false], [KEY_PLUS, true, false], [KEY_KP_ADD, true, false]], false],
 	["view.zoom_out", "Zoom out", "View", [[KEY_MINUS, true, false], [KEY_KP_SUBTRACT, true, false]], false],
@@ -68,6 +69,7 @@ func setup() -> void:
 		"edit.select_all": func(): ed.select_all_nodes(true),
 		"edit.delete": func(): ed.delete_selection(),
 		"edit.preferences": func(): ed.preferences.open(),
+		"edit.commands": func(): ed.command_search.open(),
 		"view.tidy": func(): ed.tidying.auto_layout(),
 		"view.zoom_in": func(): ed.zoom_by(ed.graph.zoom_step),
 		"view.zoom_out": func(): ed.zoom_by(1.0 / ed.graph.zoom_step),
@@ -240,6 +242,12 @@ func handle_plain(k: InputEventKey) -> bool:
 	if recording or not k.pressed or k.echo or k.is_command_or_control_pressed() or k.alt_pressed:
 		return false
 	return _run_key(combo_of(k), false)
+
+
+## Run an action (the command search uses this).
+func run(id: String) -> void:
+	if _run.has(id):
+		_run[id].call()
 
 
 func _run_key(key: String, typing: bool) -> bool:
