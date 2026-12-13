@@ -88,6 +88,7 @@ const BRANCHWRITER := {
 		# font sizes
 		"font.size.small": 12,                     # the labels in a node's title bar
 		"font.size.status": 13,                    # the status bar under the canvas
+		"font.size.heading": 17,                   # section titles in the Controls list
 	},
 }
 
@@ -256,7 +257,8 @@ static func font_size(key: String) -> int:
 
 ## A style shared by everything that looks the same (the floating panels, the sidebars...).
 ## It's changed in place when the theme changes, so whatever uses it follows along.
-## name: "panel" (a floating window), "panel.docked" and "panel.docked_bottom" (a window in
+## name: "list.heading" and "list.heading_first" (a category title in the Controls list, with a
+## line under it; the first one has less room above it), "panel" (a floating window), "panel.docked" and "panel.docked_bottom" (a window in
 ## a sidebar: no box of its own, the sidebar is its background; the bottom one has a line
 ## above it), "sidebar.left", "sidebar.right", "dock_preview".
 static func box(box_name: String) -> StyleBoxFlat:
@@ -295,6 +297,15 @@ static func _update_boxes() -> void:
 					sb.border_width_top = BORDER
 				sb.set_corner_radius_all(0)
 				sb.set_content_margin_all(PANEL_MARGIN)
+			"list.heading", "list.heading_first":
+				sb.bg_color = Color(0, 0, 0, 0)
+				sb.border_color = colour("colour.panel.border")
+				sb.set_border_width_all(0)
+				sb.border_width_bottom = BORDER
+				sb.content_margin_left = PADDING_X
+				sb.content_margin_right = PADDING_X
+				sb.content_margin_top = 6 if box_name == "list.heading_first" else 18
+				sb.content_margin_bottom = 4
 			"sidebar.left", "sidebar.right":
 				sb.bg_color = colour("colour.sidebar.background")
 				sb.border_color = colour("colour.sidebar.border")
@@ -332,7 +343,12 @@ static func build_godot_theme() -> Theme:
 	_variation(t, "BWProblemMark", "Label", {"font_color": colour("colour.node.problem_mark")},
 			font_size("font.size.small"))
 	_variation(t, "BWGroupTitle", "Label", {"font_color": colour("colour.group.title_text")})
-	_variation(t, "BWHelpHeading", "Label", {"font_color": colour("colour.help.heading")})
+	_variation(t, "BWHelpHeading", "Label", {"font_color": colour("colour.help.heading")},
+			font_size("font.size.heading"))
+	var bold := FontVariation.new()  # the default font, a bit heavier
+	bold.base_font = ThemeDB.fallback_font
+	bold.variation_embolden = 0.6
+	t.set_font("font", "BWHelpHeading", bold)
 	_variation(t, "BWHelpText", "Label", {"font_color": colour("colour.help.text")})
 	# the top bar and the status bar under the canvas
 	t.set_type_variation("BWTopBar", "PanelContainer")

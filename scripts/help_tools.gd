@@ -32,39 +32,38 @@ const WHATS_NEW := [
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
-var controls_panel: PanelContainer  # Help > Controls / Windows > Controls
+var controls_panel: PanelContainer  # Windows > Controls: a window you can dock or move
+var controls_dialog: AcceptDialog   # Help > Controls: the same list as a pop-up you close
 
 
 ## Help > Controls: a two-column table (what you want to do | how).
 const CONTROLS := [
 	["Canvas", ""],
 	["Canvas menu", "Right-click empty canvas"],
-	["New node at the mouse", "Space or N"],
-	["New connected node", "Drag a wire onto empty canvas"],
 	["Pan", "Middle-mouse drag"],
 	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
-	["Tidy layout", "Ctrl+T or View > Tidy layout"],
 	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
-	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
-	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
-	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
-	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
-	["Groups list", "Windows > Groups: click a group to go to it; double-click to fold or open it"],
-	["Dock or move a window", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
-	["Resize a window", "Drag its edges; a docked one's edge all the way makes it full height"],
-	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
-	["Nodes", ""],
-	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
+	["New node at the mouse", "Space or N"],
+	["New connected node", "Drag a wire onto empty canvas"],
+	["Tidy layout", "Ctrl+T or View > Tidy layout"],
+	["Tidy style", "View > Tidy style: compact, or spacious and easier to read; and whether Tidy also tidies inside each group"],
+	["Selecting", ""],
 	["Select", "Click a node; Ctrl+click to add"],
 	["Box select", "Left-drag on empty canvas"],
 	["Select all", "Ctrl+A"],
-	["Find a node", "Ctrl+F: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
-	["Find and replace", "Ctrl+H: Replace = the shown node, All = every found node (ids stay as they are)"],
+	["Nodes", ""],
+	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
 	["Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"],
 	["Duplicate", "Ctrl+D"],
 	["Delete selected", "Delete"],
 	["Delete one node", "Ctrl+right-click it"],
 	["Make a node bigger", "Drag its bottom-right corner (the text boxes grow with it)"],
+	["Wires", ""],
+	["Connect", "Drag from an output dot to an input dot"],
+	["Disconnect", "Drag a wire off its input dot"],
+	["Delete a wire", "Ctrl+right-click it, or right-click it for its menu (go to either end, delete)"],
+	["See a node's wires", "Select the node: its wires light up"],
+	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
 	["Groups", ""],
 	["Group the selected nodes", "Ctrl+G (Node menu, or right-click a node)"],
 	["Add to / take out of a group", "Drag a node onto a group's box / drag it away from the group"],
@@ -75,21 +74,28 @@ const CONTROLS := [
 	["Make a group's box bigger", "Drag its left, right or bottom edge (or a corner)"],
 	["Rename, colour, ungroup", "Right-click the group's box"],
 	["Tidy inside one group", "Select its box (click an empty spot inside it), then Ctrl+T"],
-	["Wires", ""],
-	["Connect", "Drag from an output dot to an input dot"],
-	["Disconnect", "Drag a wire off its input dot"],
-	["Delete a wire", "Ctrl+right-click it, or right-click it for its menu (go to either end, delete)"],
-	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
-	["Tidy style", "View > Tidy style: compact, or spacious and easier to read; and whether Tidy also tidies inside each group"],
-	["See a node's wires", "Select the node: its wires light up"],
+	["Find", ""],
+	["Find a node", "Ctrl+F: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
+	["Find and replace", "Ctrl+H: Replace = the shown node, All = every found node (ids stay as they are)"],
+	["Problems and variables", ""],
+	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
+	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
+	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
+	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
+	["Windows", ""],
+	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
+	["Groups list", "Windows > Groups: click a group to go to it; double-click to fold or open it"],
+	["Dock or move a window", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
+	["Resize a window", "Drag its edges; a docked one's edge all the way makes it full height"],
 	["Files and undo", ""],
 	["New / Open", "Ctrl+N / Ctrl+O"],
 	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
 	["Export", "File > Export: Clean CSV, Clean JSON (for the game) or Full JSON (everything)"],
 	["Import a JSON", "File > Import JSON; it asks where to save it as a CSV"],
 	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z or the arrows in the top bar (in a text box: that text only)"],
-	["Preferences (theme)", "Ctrl+, or Edit > Preferences"],
 	["Quit", "Ctrl+Q, then Ctrl+Q again (or Quit) to confirm; with unsaved changes it asks to save"],
+	["Settings", ""],
+	["Preferences (theme)", "Ctrl+, or Edit > Preferences"],
 ]
 
 
@@ -154,8 +160,31 @@ func build_controls_panel(canvas: Control) -> void:
 	close.focus_mode = Control.FOCUS_NONE
 	close.pressed.connect(func(): ed.panels.set_open("controls", false))
 	head.add_child(close)
-	var scroll := ScrollContainer.new()
+	var scroll := _controls_list()
 	scroll.custom_minimum_size = Vector2(0, 40)
+	box.add_child(scroll)
+	canvas.add_child(controls_panel)
+	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
+
+
+## Help > Controls: the same list in a plain pop-up (it doesn't dock or move like a window).
+func build_controls_dialog() -> void:
+	controls_dialog = AcceptDialog.new()
+	controls_dialog.title = "Controls"
+	controls_dialog.ok_button_text = "Close"
+	var scroll := _controls_list()
+	scroll.custom_minimum_size = Vector2(640, 480)
+	controls_dialog.add_child(scroll)
+	add_child(controls_dialog)
+
+
+func show_controls_dialog() -> void:
+	controls_dialog.popup_centered()
+
+
+## The list of controls (a two-column table that scrolls), for the window and the pop-up.
+func _controls_list() -> ScrollContainer:
+	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	# One row per control, every other row a bit lighter so it's clear which keys go with which line
@@ -163,25 +192,31 @@ func build_controls_panel(canvas: Control) -> void:
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 0)
 	scroll.add_child(rows)
-	box.add_child(scroll)
 	var stripe := 0
+	var first := true
 	for row in CONTROLS:
 		var header: bool = row[1] == ""
 		var panel := PanelContainer.new()
-		var striped := not header and stripe % 2 == 0
+		if header:
+			# a category: bold, larger, the full width, a line under it and room above it
+			panel.add_theme_stylebox_override("panel", BWTheme.box("list.heading_first" if first else "list.heading"))
+			var title := Label.new()
+			title.text = row[0]
+			title.theme_type_variation = "BWHelpHeading"
+			panel.add_child(title)
+			rows.add_child(panel)
+			stripe = 0  # each category starts with a light row
+			first = false
+			continue
+		var striped := stripe % 2 == 0
 		var style := BWTheme.tracked_box("colour.list.stripe") if striped else StyleBoxFlat.new()
 		style.content_margin_left = 8
 		style.content_margin_right = 8
 		style.content_margin_top = 4
 		style.content_margin_bottom = 4
-		if header:
+		if not striped:
 			style.bg_color = Color(0, 0, 0, 0)
-			style.content_margin_top = 12 if stripe > 0 else 4
-			stripe = 0  # each section starts with a light row
-		else:
-			if not striped:
-				style.bg_color = Color(0, 0, 0, 0)
-			stripe += 1
+		stripe += 1
 		panel.add_theme_stylebox_override("panel", style)
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 12)
@@ -196,15 +231,11 @@ func build_controls_panel(canvas: Control) -> void:
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		what.size_flags_stretch_ratio = 2.0
 		how.size_flags_stretch_ratio = 3.0
-		if header:
-			what.theme_type_variation = "BWHelpHeading"
-		else:
-			what.theme_type_variation = "BWHelpText"
+		what.theme_type_variation = "BWHelpText"
 		line.add_child(what)
 		line.add_child(how)
 		rows.add_child(panel)
-	canvas.add_child(controls_panel)
-	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
+	return scroll
 
 
 ## Help > Open README: the README next to the .exe in your default app, or the GitHub page.

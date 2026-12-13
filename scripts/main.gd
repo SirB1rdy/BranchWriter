@@ -510,16 +510,15 @@ func _build_menu_bar(bar: Control) -> void:
 	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
 
 	help_menu = _add_menu(menubar, "Help")
-	help_menu.add_check_item("Controls", HelpItem.CONTROLS)  # the same item as Windows > Controls
+	help_menu.add_item("Controls...", HelpItem.CONTROLS)  # a pop-up; Windows > Controls is the dockable window
 	help_menu.set_item_tooltip(help_menu.get_item_index(HelpItem.CONTROLS), "Every mouse action and shortcut")
-	help_menu.about_to_popup.connect(func():
-		help_menu.set_item_checked(help_menu.get_item_index(HelpItem.CONTROLS), panels.is_open("controls")))
 	help_menu.add_item("Open README", HelpItem.README)
 	help_menu.add_item("Welcome...", HelpItem.WELCOME)
 	help_menu.add_item("About", HelpItem.ABOUT)
 	help_menu.id_pressed.connect(_on_help_menu)
 
 	help_tools.build_about_dialog()
+	help_tools.build_controls_dialog()
 	preferences.build()
 	_keep_open_on_ticks(menubar)
 
@@ -676,8 +675,7 @@ func _on_tools_menu(id: int) -> void:
 
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
-		panels.set_open("controls", not panels.is_open("controls"))
-		help_menu.set_item_checked(help_menu.get_item_index(HelpItem.CONTROLS), panels.is_open("controls"))
+		help_tools.show_controls_dialog()
 	elif id == HelpItem.README:
 		help_tools.open_readme()
 	elif id == HelpItem.WELCOME:
