@@ -21,7 +21,7 @@ class_name BWPanels
 var ed: BWEditor
 
 const MARGIN := 12.0       # how far a floating window stays inside the canvas
-const GAP := 4.0           # space between a top and a bottom window in a sidebar
+const GAP := 0.0           # space between a top and a bottom window in a sidebar (a line divides them)
 const EDGE := 10.0         # how close to a window's edge the mouse must be to resize it
 const UNDOCK_DISTANCE := 8.0  # how far a docked window must be dragged before it comes off its side
 const SNAP := 60.0         # how close to a canvas side a dragged window docks
@@ -158,6 +158,13 @@ func _process(_delta: float) -> void:
 		var p: Dictionary = panels[key]
 		if not p["panel"].visible:
 			continue
+		# a docked window has no box of its own: the sidebar is its background (theme.gd)
+		var style := "panel"
+		if p["mode"] == "dock":
+			style = "panel.docked_bottom" if p["slot"] == "bottom" else "panel.docked"
+		if p.get("style", "") != style:
+			p["style"] = style
+			p["panel"].add_theme_stylebox_override("panel", BWTheme.box(style))
 		var r := _rect_of(key)
 		if p["panel"].position != r.position or p["panel"].size != r.size:
 			p["panel"].position = r.position

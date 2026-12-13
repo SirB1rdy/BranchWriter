@@ -179,7 +179,7 @@ func style_frame(f: GraphFrame) -> void:
 		bar.content_margin_bottom = 6
 		var body := StyleBoxFlat.new()
 		body.bg_color = Color(c, BWTheme.opacity("opacity.group.body_folded" if collapsed else "opacity.group.body_open"))
-		body.set_border_width_all(int(BWTheme.size("size.border.group_folded" if collapsed else "size.border.group")))
+		body.set_border_width_all(BWTheme.GROUP_BORDER_FOLDED if collapsed else BWTheme.GROUP_BORDER)
 		body.border_color = c.lightened(0.5) if selected else c
 		body.set_corner_radius_all(int(BWTheme.size("size.radius.group")))
 		body.content_margin_left = 12

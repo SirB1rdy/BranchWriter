@@ -16,7 +16,7 @@ var ed: BWEditor
 # Following wires: light up on hover and for selected nodes, click to jump, F to focus
 # ============================================================================
 
-# (the lit wire's colour and the wire thickness come from the theme: colour.wire.lit, size.wire.thickness)
+# (the lit wire's colour comes from the theme: colour.wire.lit; the thickness is BWTheme.WIRE_THICKNESS)
 const WIRE_HOVER_DISTANCE := 10.0        # how close (in pixels) the mouse must be to a wire
 const MAX_LIT_SELECTED := 8              # light up the wires of at most this many selected nodes
 const READABLE_ZOOM := 0.8               # Find and Problems zoom in to at least this

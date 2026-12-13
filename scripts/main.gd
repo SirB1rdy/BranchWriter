@@ -1087,7 +1087,7 @@ func _process(_delta: float) -> void:
 	c.a *= t
 	graph.add_theme_color_override("grid_minor", c)
 	# Wires are drawn equally thick at every zoom; make them thinner when zoomed out.
-	var thickness := BWTheme.size("size.wire.thickness")
+	var thickness := BWTheme.WIRE_THICKNESS
 	graph.connection_lines_thickness = clampf(thickness * graph.zoom, 1.5, thickness)
 	Log.d("grid", "Zoom %.2f -> small grid opacity %.0f%%" % [graph.zoom, t * 100])
 
