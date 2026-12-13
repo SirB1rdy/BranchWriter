@@ -29,8 +29,7 @@ signal id_finished
 
 const ComboField = preload("res://scripts/combo_field.gd")
 const Log = preload("res://scripts/debug_log.gd")
-const PORT_COLOR := Color(0.85, 0.85, 0.85)
-const OPTION_STRIPE := Color(1, 1, 1, 0.06)  # every other option row, so it's clear which dot is whose
+# (colours and sizes come from the theme: theme.gd, colour.node.* and colour.wire.port)
 const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  reputation >= 3 and not angry\nLeave empty to always show it."
 
 var _id_edit: LineEdit
@@ -50,7 +49,6 @@ var _dragged_height := 0.0       # how tall you made the node by dragging its co
 static var row_sizes := {}
 ## Sizes inside the full rows, so a light node can draw what they look like (measure_rows()).
 static var row_parts := {}
-const CONDITION_TINT := Color(1.0, 0.9, 0.55)
 static var _tinted_boxes := {}   # tint -> the text box style with that tint (drawn by light nodes)
 var full := true
 var _data := {"id": "", "fields": {}, "options": [""], "conditions": [""]}  # a light node's values
@@ -152,6 +150,7 @@ func _build_light() -> void:
 func _placeholder(key: String) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = row_sizes.get(key, Vector2(0, 30))
+	c.set_meta("row_key", key)  # (restyle() sizes it again when the theme changes)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE  # clicks go to the node (select, drag)
 	return c
 
@@ -290,7 +289,7 @@ func _add_field(field: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	var label := Label.new()
 	label.text = field_name
-	label.modulate = Color(1, 1, 1, 0.6)
+	label.theme_type_variation = "BWFieldLabel"
 	box.add_child(label)
 
 	var editor: Control
@@ -544,7 +543,7 @@ func outputs_hidden() -> bool:
 
 ## A filled-in condition gets a yellow tint so conditional options stand out.
 func _tint_condition(le: LineEdit) -> void:
-	le.modulate = Color(1.0, 0.9, 0.55) if le.text.strip_edges() != "" else Color.WHITE
+	le.modulate = BWTheme.colour("colour.node.condition_tint") if le.text.strip_edges() != "" else Color.WHITE
 
 
 ## Colour from the first rule in node_types.json that matches this node.
@@ -597,10 +596,11 @@ func _any_match(needles, test: Callable) -> bool:
 
 func _refresh_slots() -> void:
 	clear_all_slots()
-	set_slot(0, not input_hidden(), 0, PORT_COLOR, false, 0, PORT_COLOR)  # no entry dot for e.g. Start
+	var port_colour := BWTheme.colour("colour.wire.port")
+	set_slot(0, not input_hidden(), 0, port_colour, false, 0, port_colour)  # no entry dot for e.g. Start
 	var hide_outputs := outputs_hidden()
 	for row in _output_rows:
-		set_slot(row.get_index(), false, 0, PORT_COLOR, not hide_outputs, 0, PORT_COLOR)
+		set_slot(row.get_index(), false, 0, port_colour, not hide_outputs, 0, port_colour)
 		if full:  # the remove button is greyed out when this is the only exit
 			(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
 		row.queue_redraw()  # which rows are striped depends on their order
@@ -614,7 +614,7 @@ func _draw_option_stripe(row: Control) -> void:
 		return
 	var gap := float(get_theme_constant("separation"))
 	# the row draws it under its text boxes, stretched from the node's left edge to its right edge
-	row.draw_rect(Rect2(Vector2(-row.position.x, -gap / 2.0), Vector2(size.x, row.size.y + gap)), OPTION_STRIPE)
+	row.draw_rect(Rect2(Vector2(-row.position.x, -gap / 2.0), Vector2(size.x, row.size.y + gap)), BWTheme.colour("colour.node.option_stripe"))
 
 
 ## Godot's default node background is see-through, so wires behind a node show through
@@ -633,7 +633,7 @@ func _make_opaque() -> void:
 				solid = sb.duplicate()
 			else:
 				solid = StyleBoxFlat.new()
-				solid.bg_color = Color(0.12, 0.12, 0.13)
+				solid.bg_color = BWTheme.colour("colour.node.body_fallback")
 				solid.set_content_margin_all(12)
 			solid.bg_color.a = 1.0
 			_opaque[style_name] = solid
@@ -664,8 +664,8 @@ func _apply_color(hex: String) -> void:
 			sb.content_margin_right = 10
 			sb.content_margin_top = 6
 			sb.content_margin_bottom = 6
-			sb.corner_radius_top_left = 6
-			sb.corner_radius_top_right = 6
+			sb.corner_radius_top_left = int(BWTheme.size("size.radius.node_title"))
+			sb.corner_radius_top_right = sb.corner_radius_top_left
 			pair[style_name] = sb
 		_title_styles[hex] = pair
 	for style_name in ["titlebar", "titlebar_selected"]:
@@ -747,7 +747,7 @@ func _draw_field_row(c: Control, field_name: String) -> void:
 	var font := _font(c, "Label")
 	var fs := _font_size(c, "Label")
 	var y := (label_size.y - font.get_height(fs)) / 2.0 + font.get_ascent(fs)
-	c.draw_string(font, Vector2(0, y), field_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.6))
+	c.draw_string(font, Vector2(0, y), field_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, BWTheme.colour("colour.node.field_label"))
 	var top: float = label_size.y + row_parts.get("vsep", 4.0)
 	var r := Rect2(0, top, c.size.x, c.size.y - top)
 	var value := get_field(field_name)
@@ -802,8 +802,37 @@ func _draw_option_row(c: Control) -> void:
 	var text_w := avail * 1.4 / 2.4  # the option text gets 1.4 parts, the condition 1
 	var cond := get_output_condition(port)
 	_draw_box(c, Rect2(0, 0, text_w, c.size.y), get_output_label(port), "option (empty = just next)")
-	_draw_box(c, Rect2(text_w + sep, 0, avail - text_w, c.size.y), cond, "if... (optional)", CONDITION_TINT if cond != "" else Color.WHITE)
+	_draw_box(c, Rect2(text_w + sep, 0, avail - text_w, c.size.y), cond, "if... (optional)", BWTheme.colour("colour.node.condition_tint") if cond != "" else Color.WHITE)
 	_draw_button(c, Rect2(c.size.x - remove_w, 0, remove_w, c.size.y), "x", _output_rows.size() <= 1)
+
+
+## The theme changed: forget the styles made from the old one (see restyle()).
+static func clear_style_caches() -> void:
+	_opaque.clear()
+	_title_styles.clear()
+	_tinted_boxes.clear()
+
+
+## The theme changed (BWEditor.apply_theme()): take its styles, colours and the row
+## sizes measured in it (measure_rows() runs first).
+func restyle() -> void:
+	for style_name in ["panel", "panel_selected"]:
+		remove_theme_stylebox_override(style_name)  # so _make_opaque() starts from the new theme
+	_make_opaque()
+	if _current_color != "":
+		_apply_color(_current_color)
+	_refresh_slots()
+	if full:
+		for row in _output_rows:
+			_tint_condition(row.get_child(1) as LineEdit)
+	else:
+		for child in get_children():
+			if child.has_meta("row_key"):
+				var row := child as Control
+				row.custom_minimum_size = row_sizes.get(row.get_meta("row_key"), row.custom_minimum_size)
+	for child in get_children():
+		(child as CanvasItem).queue_redraw()
+	size = Vector2(size.x, _dragged_height)  # the rows may need more or less room now (never less than that)
 
 
 ## Measure a full node's rows once (with these fields, in this theme), so light nodes

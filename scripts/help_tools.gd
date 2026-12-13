@@ -167,7 +167,8 @@ func build_controls_panel(canvas: Control) -> void:
 	for row in CONTROLS:
 		var header: bool = row[1] == ""
 		var panel := PanelContainer.new()
-		var style := StyleBoxFlat.new()
+		var striped := not header and stripe % 2 == 0
+		var style := BWTheme.tracked_box("colour.list.stripe") if striped else StyleBoxFlat.new()
 		style.content_margin_left = 8
 		style.content_margin_right = 8
 		style.content_margin_top = 4
@@ -177,7 +178,8 @@ func build_controls_panel(canvas: Control) -> void:
 			style.content_margin_top = 12 if stripe > 0 else 4
 			stripe = 0  # each section starts with a light row
 		else:
-			style.bg_color = Color(1, 1, 1, 0.06 if stripe % 2 == 0 else 0.0)
+			if not striped:
+				style.bg_color = Color(0, 0, 0, 0)
 			stripe += 1
 		panel.add_theme_stylebox_override("panel", style)
 		var line := HBoxContainer.new()
@@ -194,9 +196,9 @@ func build_controls_panel(canvas: Control) -> void:
 		what.size_flags_stretch_ratio = 2.0
 		how.size_flags_stretch_ratio = 3.0
 		if header:
-			what.add_theme_color_override("font_color", Color(0.65, 0.75, 1.0))
+			what.theme_type_variation = "BWHelpHeading"
 		else:
-			what.modulate = Color(1, 1, 1, 0.75)
+			what.theme_type_variation = "BWHelpText"
 		line.add_child(what)
 		line.add_child(how)
 		rows.add_child(panel)
@@ -349,7 +351,7 @@ func show_problems(found = null) -> void:
 		problems_list.set_item_metadata(i, p["node"])
 		problems_list.set_item_tooltip(i, text)
 		if i % 2 == 0:  # every other line a bit lighter, like the Controls list
-			problems_list.set_item_custom_bg_color(i, Color(1, 1, 1, 0.06))
+			problems_list.set_item_custom_bg_color(i, BWTheme.colour("colour.list.stripe"))
 	var file_name := ed.current_file.get_file() if ed.current_file != "" else "this dialogue"
 	problems_title.text = "Problems in %s: %d" % [file_name, _problem_count]
 	if _problem_count == 0:

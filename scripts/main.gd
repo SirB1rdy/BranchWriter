@@ -77,6 +77,7 @@ func _ready() -> void:
 	panels = _add_part(BWPanels.new())
 	windows = _add_part(BWWindows.new())
 	lod = _add_part(BWLod.new())
+	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
 	_build_ui()
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
@@ -144,8 +145,11 @@ func _build_ui() -> void:
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
 
+	var bar_panel := PanelContainer.new()
+	bar_panel.theme_type_variation = "BWTopBar"  # colour.bar.* (Classic: nothing behind the bar)
+	root.add_child(bar_panel)
 	var bar := HBoxContainer.new()
-	root.add_child(bar)
+	bar_panel.add_child(bar)
 	_build_menu_bar(bar)
 	bar.add_child(VSeparator.new())
 	# the main buttons stay in the toolbar; everything else is in the menus
@@ -263,14 +267,9 @@ func _build_ui() -> void:
 
 ## A solid background for the panels that float over the canvas (Find, Problems,
 ## Variables), so the nodes behind them don't show through their text.
+## (One style shared by all of them, from the theme: colour.panel.*, size.*.panel.)
 func solid_panel(panel: PanelContainer) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.11, 0.11, 0.12, 0.98)
-	sb.border_color = Color(1, 1, 1, 0.12)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.set_content_margin_all(8)
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", BWTheme.box("panel"))
 
 
 func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Button:
@@ -323,6 +322,7 @@ const TIDY_STYLES := ["compact", "spacious"]  # item order in that menu
 const TIDY_INSIDE_GROUPS := 10                 # the check item below them
 var _tidy_check  # Tools > Tidy check (local developer tool), kept until it is done
 var view_menu: PopupMenu
+var theme_menu: PopupMenu  # View > Theme: one radio item per theme (BWTheme.names())
 var type_menu: PopupMenu  # Node > Set type of selected
 
 
@@ -404,6 +404,11 @@ func _build_menu_bar(bar: Control) -> void:
 		"Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first.")
 	tidy_style_menu.id_pressed.connect(_on_tidy_style_menu)
 	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu, 101)
+	theme_menu = PopupMenu.new()
+	for theme_name in BWTheme.names():
+		theme_menu.add_radio_check_item(theme_name)
+	theme_menu.index_pressed.connect(func(i: int): apply_theme(theme_menu.get_item_text(i)))
+	view_menu.add_submenu_node_item("Theme", theme_menu, 102)
 	view_menu.id_pressed.connect(_on_view_menu)
 	view_menu.about_to_popup.connect(_sync_view_checks)
 
@@ -548,6 +553,8 @@ func _sync_view_checks() -> void:
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOOPS), graph.loops_over)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOCK_DRAG), get_setting("lock_stops_drag", true))
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.PROBLEM_MARKS), checks.marks_on())
+	for i in theme_menu.item_count:
+		theme_menu.set_item_checked(i, theme_menu.get_item_text(i) == BWTheme.theme_name)
 
 
 func _on_node_bar_menu(id: int) -> void:
@@ -929,6 +936,46 @@ func popup_at_mouse(popup: PopupMenu) -> void:
 
 
 # ============================================================================
+# Themes: the colours, sizes and fonts of everything (theme.gd)
+# ============================================================================
+
+## Pick a theme and give the window its Godot theme (before or after the UI is built).
+func _use_theme(theme_name: String) -> void:
+	BWTheme.use(theme_name)
+	get_window().theme = BWTheme.godot_theme  # the root window: menus, popups and dialogs get it too
+	RenderingServer.set_default_clear_color(BWTheme.colour("colour.window.background"))
+
+
+## View > Theme: switch to another theme while the editor runs, and remember it.
+func apply_theme(theme_name: String) -> void:
+	var t0 := Time.get_ticks_msec()
+	_use_theme(theme_name)
+	set_setting("theme", BWTheme.theme_name)
+	# the canvas: lit wires, the grid (worked out again from the theme's own grid colour)
+	graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
+	graph.remove_theme_color_override("grid_minor")
+	_grid_minor_base = graph.get_theme_color("grid_minor")
+	_last_zoom = -1.0  # _process() sets the grid and the wire thickness again
+	# nodes: shared styles made again, and the light nodes' row sizes measured again
+	DialogueNode.clear_style_caches()
+	DialogueNode.measure_rows(graph, fields, lists, node_types)
+	for n in dialogue_nodes():
+		n.restyle()
+	for f in grouping.boxes.values():
+		grouping.style_frame(f)
+	minimap.call("restyle")  # (minimap is typed as a plain Control)
+	# the lists that colour their own rows
+	variables._shown = 0
+	variables.refresh()
+	help_tools._shown_problems = 0
+	help_tools.show_problems()
+	windows.refresh_groups()
+	_sync_view_checks()
+	set_status("Theme: %s" % BWTheme.theme_name)
+	Log.d("theme", "Switched to %s in %d ms" % [BWTheme.theme_name, Time.get_ticks_msec() - t0])
+
+
+# ============================================================================
 # Canvas view: positions, zoom and the fading grid
 # ============================================================================
 
@@ -965,7 +1012,8 @@ func _process(_delta: float) -> void:
 	c.a *= t
 	graph.add_theme_color_override("grid_minor", c)
 	# Wires are drawn equally thick at every zoom; make them thinner when zoomed out.
-	graph.connection_lines_thickness = clampf(BWWireFollow.WIRE_THICKNESS * graph.zoom, 1.5, BWWireFollow.WIRE_THICKNESS)
+	var thickness := BWTheme.size("size.wire.thickness")
+	graph.connection_lines_thickness = clampf(thickness * graph.zoom, 1.5, thickness)
 	Log.d("grid", "Zoom %.2f -> small grid opacity %.0f%%" % [graph.zoom, t * 100])
 
 

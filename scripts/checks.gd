@@ -13,7 +13,6 @@ class_name BWChecks
 
 var ed: BWEditor
 
-const MARK_COLOR := Color(1.0, 0.62, 0.25)
 ## Words in a condition that aren't variables.
 const KEYWORDS := ["and", "or", "not", "true", "false", "null"]
 
@@ -231,8 +230,7 @@ func refresh_marks(found = null) -> void:
 			continue
 		if label == null:
 			label = Label.new()
-			label.add_theme_font_size_override("font_size", 12)
-			label.add_theme_color_override("font_color", MARK_COLOR)
+			label.theme_type_variation = "BWProblemMark"  # colour.node.problem_mark, font.size.small
 			label.mouse_filter = Control.MOUSE_FILTER_STOP  # its own tooltip: hover it for the reasons
 			label.mouse_default_cursor_shape = Control.CURSOR_HELP
 			node.get_titlebar_hbox().add_child(label)

@@ -51,25 +51,13 @@ func setup(p_canvas: Control, p_view: Control) -> void:
 	view = p_view
 	for side in ["left", "right"]:
 		var bg := Panel.new()
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.085, 0.085, 0.095, 0.97)
-		sb.border_color = Color(1, 1, 1, 0.1)
-		if side == "left":
-			sb.border_width_right = 1
-		else:
-			sb.border_width_left = 1
-		bg.add_theme_stylebox_override("panel", sb)
+		bg.add_theme_stylebox_override("panel", BWTheme.box("sidebar." + side))  # colour.sidebar.*
 		bg.mouse_filter = Control.MOUSE_FILTER_STOP  # clicks on an empty part don't reach the chart
 		bg.visible = false
 		canvas.add_child(bg)
 		backgrounds[side] = bg
 	preview = Panel.new()
-	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.35, 0.6, 1.0, 0.18)
-	psb.border_color = Color(0.45, 0.7, 1.0, 0.9)
-	psb.set_border_width_all(2)
-	psb.set_corner_radius_all(4)
-	preview.add_theme_stylebox_override("panel", psb)
+	preview.add_theme_stylebox_override("panel", BWTheme.box("dock_preview"))  # colour.dock_preview.*
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	preview.visible = false
 	canvas.add_child(preview)

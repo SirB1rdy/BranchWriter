@@ -6,10 +6,7 @@ extends Control
 const WIDTH := 240.0           # the map box; its height follows the canvas shape
 const ZOOM_OUT := 1.5            # map shows this many times the canvas at its furthest zoom-out
 const PADDING := 40.0           # graph units kept between the view box and the map edge
-const BG := Color(0.08, 0.08, 0.09, 0.85)
-const BORDER := Color(1, 1, 1, 0.15)
-const WIRE := Color(1, 1, 1, 0.25)
-const VIEW := Color(1, 1, 1, 0.8)
+# (its colours come from the theme: colour.minimap.*)
 
 var graph: GraphEdit
 var _bounds := Rect2()          # graph-space area the map shows
@@ -111,31 +108,38 @@ func _to_graph(p: Vector2) -> Vector2:
 func _draw() -> void:
 	var nodes := _nodes()
 	_update_transform(nodes)
-	draw_rect(Rect2(Vector2.ZERO, size), BG)
+	draw_rect(Rect2(Vector2.ZERO, size), BWTheme.colour("colour.minimap.background"))
 
 	var by_name := {}
 	for n in nodes:
 		by_name[str(n.name)] = n
+	var wire_colour := BWTheme.colour("colour.minimap.wire")
 	for c in graph.get_connection_list():
 		var a: GraphNode = by_name.get(str(c["from_node"]))
 		var b: GraphNode = by_name.get(str(c["to_node"]))
 		if a and b:
 			var from := _to_map(a.position_offset + Vector2(a.size.x, a.size.y / 2.0))
 			var to := _to_map(b.position_offset + Vector2(0, b.size.y / 2.0))
-			draw_line(from, to, WIRE, 1.0, true)
+			draw_line(from, to, wire_colour, 1.0, true)
 
 	for n in nodes:
 		var r := Rect2(_to_map(n.position_offset), n.size * _scale)
 		var col: Color = n.call("get_color") if n.has_method("get_color") else Color.GRAY
 		draw_rect(r, col.darkened(0.2))
 		if n.selected:
-			draw_rect(r, Color.WHITE, false, 1.0)
+			draw_rect(r, BWTheme.colour("colour.minimap.selected"), false, 1.0)
 
 	# The part of the canvas that is on screen right now.
 	var view := Rect2(graph.scroll_offset / graph.zoom, graph.size / graph.zoom)
 	var vr := Rect2(_to_map(view.position), view.size * _scale)
-	draw_rect(vr, VIEW, false, 1.5)
-	draw_rect(Rect2(Vector2.ZERO, size), BORDER, false, 1.0)
+	draw_rect(vr, BWTheme.colour("colour.minimap.view"), false, 1.5)
+	draw_rect(Rect2(Vector2.ZERO, size), BWTheme.colour("colour.minimap.border"), false, 1.0)
+
+
+## The theme changed: draw again even though the chart didn't change.
+func restyle() -> void:
+	_last_state = 0
+	queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:

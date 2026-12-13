@@ -27,8 +27,7 @@ func set_locked(node, on: bool) -> void:
 	if label == null:
 		label = Label.new()
 		label.text = "locked"
-		label.add_theme_font_size_override("font_size", 12)
-		label.modulate = Color(1, 1, 1, 0.75)
+		label.theme_type_variation = "BWLockLabel"  # colour.node.lock_label, font.size.small
 		label.tooltip_text = "Locked: Tidy doesn't move it (Ctrl+L to unlock)"
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		bar.add_child(label)

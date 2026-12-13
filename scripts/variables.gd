@@ -115,7 +115,7 @@ func refresh() -> void:
 		none.set_text(0, "No conditions use variables yet")
 		none.set_selectable(0, false)
 		none.set_selectable(1, false)
-		none.set_custom_color(0, Color(1, 1, 1, 0.5))
+		none.set_custom_color(0, BWTheme.colour("colour.list.empty_text"))
 		return
 	var row := 0
 	for v in vars:
@@ -126,8 +126,8 @@ func refresh() -> void:
 		item.set_text(1, "used once" if uses.size() == 1 else "%d uses" % uses.size())
 		item.set_text_alignment(1, HORIZONTAL_ALIGNMENT_RIGHT)
 		if row % 2 == 0:  # every other variable a bit lighter, like the other lists
-			item.set_custom_bg_color(0, Color(1, 1, 1, 0.06))
-			item.set_custom_bg_color(1, Color(1, 1, 1, 0.06))
+			item.set_custom_bg_color(0, BWTheme.colour("colour.list.stripe"))
+			item.set_custom_bg_color(1, BWTheme.colour("colour.list.stripe"))
 		row += 1
 		for use in uses:
 			var child := tree.create_item(item)
