@@ -237,6 +237,7 @@ func _build_ui() -> void:
 	add_child(menu)
 
 	node_menu = PopupMenu.new()
+	node_menu.hide_on_checkable_item_selection = false  # pick a type and see it, like the Windows menu
 	node_menu.id_pressed.connect(_on_node_menu_item)
 	add_child(node_menu)
 
@@ -322,6 +323,7 @@ const TIDY_STYLES := ["compact", "spacious"]  # item order in that menu
 const TIDY_INSIDE_GROUPS := 10                 # the check item below them
 var _tidy_check  # Tools > Tidy check (local developer tool), kept until it is done
 var view_menu: PopupMenu
+var help_menu: PopupMenu
 var theme_menu: PopupMenu  # View > Theme: one radio item per theme (BWTheme.names())
 var type_menu: PopupMenu  # Node > Set type of selected
 
@@ -444,7 +446,7 @@ func _build_menu_bar(bar: Control) -> void:
 
 	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
 
-	var help_menu := _add_menu(menubar, "Help")
+	help_menu = _add_menu(menubar, "Help")
 	help_menu.add_check_item("Controls", HelpItem.CONTROLS)  # the same item as Windows > Controls
 	help_menu.set_item_tooltip(help_menu.get_item_index(HelpItem.CONTROLS), "Every mouse action and shortcut")
 	help_menu.about_to_popup.connect(func():
@@ -455,6 +457,17 @@ func _build_menu_bar(bar: Control) -> void:
 	help_menu.id_pressed.connect(_on_help_menu)
 
 	help_tools.build_about_dialog()
+	_keep_open_on_ticks(menubar)
+
+
+## Like the Windows menu: clicking a tick box or radio item keeps the menu open, so you can
+## change several (click outside or press Esc to close). Plain actions still close it.
+## Goes through the submenus too (Tidy style, Theme, Export...).
+func _keep_open_on_ticks(parent: Node) -> void:
+	for child in parent.get_children():
+		if child is PopupMenu:
+			child.hide_on_checkable_item_selection = false
+		_keep_open_on_ticks(child)
 
 
 ## A menu item with its shortcut shown on the right (the key itself is handled in _input()).
@@ -599,6 +612,7 @@ func _on_tools_menu(id: int) -> void:
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
 		panels.set_open("controls", not panels.is_open("controls"))
+		help_menu.set_item_checked(help_menu.get_item_index(HelpItem.CONTROLS), panels.is_open("controls"))
 	elif id == HelpItem.README:
 		help_tools.open_readme()
 	elif id == HelpItem.WELCOME:
@@ -922,6 +936,8 @@ func _on_node_menu_item(id: int) -> void:
 	_apply_type(node, type_name)
 	commit()
 	set_status("%s is now %s" % [node.get_id(), type_name if type_name != "" else "Auto"])
+	for i in node_types.size() + 1:  # the menu stays open: move the tick to the new type
+		node_menu.set_item_checked(node_menu.get_item_index(i), i == id)
 
 
 ## Open a popup menu just below-right of the mouse. Popups are separate OS windows
