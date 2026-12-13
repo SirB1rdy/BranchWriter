@@ -13,7 +13,7 @@ var _themes: ItemList
 func build() -> void:
 	dialog = AcceptDialog.new()
 	dialog.title = "Preferences"
-	dialog.ok_button_text = "Close"
+	ed.temporary_window(dialog)
 	dialog.min_size = Vector2i(420, 240)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)

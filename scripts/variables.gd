@@ -63,6 +63,7 @@ func build_panel(canvas: Control) -> void:
 	rename_dialog = ConfirmationDialog.new()
 	rename_dialog.title = "Rename variable"
 	rename_dialog.ok_button_text = "Rename"
+	ed.dialog_window(rename_dialog)
 	var rename_box := VBoxContainer.new()
 	rename_label = Label.new()
 	rename_box.add_child(rename_label)

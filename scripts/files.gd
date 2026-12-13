@@ -474,6 +474,7 @@ func ask_quit() -> void:
 		quit_dialog.title = "Quit"
 		quit_dialog.dialog_text = "Quit BranchWriter?\n(Press Ctrl+Q again to quit.)"
 		quit_dialog.ok_button_text = "Quit"
+		ed.dialog_window(quit_dialog)
 		quit_dialog.confirmed.connect(func(): get_tree().quit())
 		quit_dialog.window_input.connect(func(event: InputEvent):
 			var k := event as InputEventKey

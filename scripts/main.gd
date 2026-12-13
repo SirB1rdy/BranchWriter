@@ -278,7 +278,26 @@ func _build_ui() -> void:
 	files.unsaved_dialog.add_button("Don't save", true, "discard")
 	files.unsaved_dialog.confirmed.connect(files.on_unsaved_save)
 	files.unsaved_dialog.custom_action.connect(files.on_unsaved_custom_action)
+	dialog_window(files.unsaved_dialog)
 	add_child(files.unsaved_dialog)
+
+
+# Two kinds of windows, so each kind works the same everywhere:
+#   temporary window: shows something (Preferences, Help > Controls, About). Closes with the
+#     title bar's x, Esc or a click outside it, and has no Close button.
+#   dialog: asks something (unsaved changes, quit, a group's name, renaming a variable, the
+#     welcome's choice). Stays open until you answer; a click outside does nothing.
+# (The windows that dock in a sidebar, like Windows > Controls, are panels: panels.gd.)
+
+func temporary_window(w: AcceptDialog) -> void:
+	w.exclusive = false
+	w.popup_window = true      # a click outside closes it
+	w.get_ok_button().hide()   # (the x, Esc or a click outside close it)
+
+
+func dialog_window(w: AcceptDialog) -> void:
+	w.popup_window = false
+	w.exclusive = true         # the rest of the window waits for the answer
 
 
 ## A solid background for the panels that float over the canvas (Find, Problems,

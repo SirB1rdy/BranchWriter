@@ -105,10 +105,7 @@ const CONTROLS := [
 func build_about_dialog() -> void:
 	about_dialog = AcceptDialog.new()
 	about_dialog.title = "About BranchWriter"
-	about_dialog.ok_button_text = "Close"
-	var buttons := about_dialog.get_ok_button().get_parent() as HBoxContainer
-	if buttons:
-		buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	ed.temporary_window(about_dialog)
 	about_text = RichTextLabel.new()
 	about_text.bbcode_enabled = true
 	about_text.fit_content = true
@@ -174,7 +171,7 @@ func build_controls_panel(canvas: Control) -> void:
 func build_controls_dialog() -> void:
 	controls_dialog = AcceptDialog.new()
 	controls_dialog.title = "Controls"
-	controls_dialog.ok_button_text = "Close"
+	ed.temporary_window(controls_dialog)
 	var scroll := _controls_list()
 	scroll.custom_minimum_size = Vector2(640, 480)
 	controls_dialog.add_child(scroll)
@@ -466,6 +463,7 @@ func show_welcome() -> void:
 		welcome_dialog.title = "Welcome to BranchWriter"
 		welcome_dialog.ok_button_text = "Open the example"
 		welcome_dialog.cancel_button_text = "Start blank"
+		ed.dialog_window(welcome_dialog)  # (a choice: closing it with the x means Start blank)
 		var text := RichTextLabel.new()
 		text.bbcode_enabled = true
 		text.text = WELCOME_TEXT

@@ -61,6 +61,7 @@ func build_group_ui() -> void:
 	add_child(group_menu)
 	name_dialog = ConfirmationDialog.new()
 	name_dialog.title = "Group name"
+	ed.dialog_window(name_dialog)
 	name_edit = LineEdit.new()
 	name_edit.custom_minimum_size = Vector2(320, 0)
 	name_edit.text_submitted.connect(func(_t: String):
