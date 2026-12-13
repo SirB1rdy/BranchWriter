@@ -27,9 +27,9 @@ mono_crash.*.json
 # BranchWriter: export settings are kept locally (releases are built by hand in Godot)
 export_presets.cfg
 
-# BranchWriter: saves, speaker lists and your own themes
+# BranchWriter: saves, speaker lists and your own themes (the built-in ones are in themes/)
 saves/
-themes/
+themes/user/
 speakers.json
 
 # Local developer tools

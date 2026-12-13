@@ -167,8 +167,14 @@ func _build_appearance(box: Control) -> void:
 	var row := HBoxContainer.new()
 	_button(row, "Duplicate current theme", _duplicate_theme,
 		"Save the whole theme in use as a new file in the themes folder, to change and pick")
+	_button(row, "Reload theme", _reload_theme, "Read the theme files again and apply the one in use: after you changed its file")
 	_button(row, "Open themes folder", ed.open_themes_folder)
 	box.add_child(row)
+
+
+func _reload_theme() -> void:
+	ed.reload_theme()
+	_fill_cards()
 
 
 func _duplicate_theme() -> void:

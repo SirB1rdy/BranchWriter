@@ -84,7 +84,7 @@ func _ready() -> void:
 	preferences = _add_part(BWPreferences.new())
 	shortcuts = _add_part(BWShortcuts.new())
 	shortcuts.setup()  # (before the menus: they show its keys)
-	BWTheme.folder = app_dir().path_join("themes")  # your own theme files (theme.gd)
+	BWTheme.folder = app_dir().path_join("themes").path_join("user")  # your own theme files (theme.gd)
 	BWTheme.scan()
 	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
 	_build_ui()
@@ -550,6 +550,8 @@ func _build_menu_bar(bar: Control) -> void:
 			open_themes_folder()
 		elif id == THEME_MENU_DUPLICATE:
 			duplicate_theme()
+		elif id == THEME_MENU_RELOAD:
+			reload_theme()
 		else:
 			apply_theme(theme_menu.get_item_text(theme_menu.get_item_index(id))))
 	view_menu.add_submenu_node_item("Theme", theme_menu, 102)
@@ -1076,6 +1078,7 @@ func popup_at_mouse(popup: PopupMenu) -> void:
 
 const THEME_MENU_FOLDER := 1000     # View > Theme > Open themes folder
 const THEME_MENU_DUPLICATE := 1001  # View > Theme > Duplicate current theme
+const THEME_MENU_RELOAD := 1002     # View > Theme > Reload theme
 
 
 ## View > Theme: the themes (built-in, then yours), then "Duplicate current theme" and
@@ -1087,6 +1090,9 @@ func _fill_theme_menu() -> void:
 		theme_menu.add_radio_check_item(names[i], i)
 		theme_menu.set_item_checked(i, names[i] == BWTheme.theme_name)
 	theme_menu.add_separator()
+	theme_menu.add_item("Reload theme", THEME_MENU_RELOAD)
+	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_RELOAD),
+		"Read the theme files again and apply the one in use: after you changed its file")
 	theme_menu.add_item("Duplicate current theme", THEME_MENU_DUPLICATE)
 	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_DUPLICATE),
 		"Save the whole theme in use as a new file in the themes folder, to change and pick")
@@ -1099,6 +1105,14 @@ func _fill_theme_menu() -> void:
 func open_themes_folder() -> void:
 	DirAccess.make_dir_recursive_absolute(BWTheme.folder)
 	OS.shell_open(BWTheme.folder)
+
+
+## Read the theme files again and apply the one in use (you changed its file).
+func reload_theme() -> void:
+	BWTheme.reload()
+	apply_theme(BWTheme.theme_name)
+	if BWTheme.problems.is_empty():
+		set_status("Theme reloaded: %s" % BWTheme.theme_name)
 
 
 ## A full copy of the theme in use, as a file in the themes folder (then the folder opens,

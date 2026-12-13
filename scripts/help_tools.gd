@@ -22,7 +22,7 @@ const README_URL := REPO_URL + "#readme"
 ## Help > About: what's new in this version (update it with each release).
 const WHATS_NEW := [
 	"A new look and its own icon: a slim top bar with undo and redo, and a status bar with nodes, selection, problems and zoom",
-	"Themes: View > Theme switches between BranchWriter and Classic; duplicate one into a file and change it, or drop a theme file on the window",
+	"Themes: View > Theme switches between BranchWriter, Classic and High contrast; duplicate one into a file and change it, or drop a theme file on the window",
 	"Edit > Preferences (Ctrl+,): theme, canvas, Tidy and keyboard settings in one place",
 	"Change any shortcut in Preferences > Keyboard; the Controls list follows your keys",
 	"Search for an action (Shift+:): type part of its name and press Enter",

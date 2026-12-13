@@ -10,166 +10,18 @@ class_name BWTheme
 ##   font.*     a font setting (font.size.* in pixels)      BWTheme.font_size("font.size.small")
 ## Asking for a key with the wrong kind (BWTheme.colour("size.radius.panel")) is an error.
 ##
-## Every theme is complete: it lists every value (no theme is built on another). Your own
-## themes are JSON files in the themes folder next to the app (BWTheme.folder):
+## Every theme is a complete JSON file: it lists every value (no theme is built on another).
+##   themes/          the built-in ones (BranchWriter.json, Classic.json), part of the app
+##   themes/user/     yours, next to the app (BWTheme.folder): "Duplicate current theme"
+##                    saves a full copy there to change, and a theme file dropped on the
+##                    window is copied there and applied
 ##   {"name": "Midnight", "values": {"colour.window.background": "#101418", ...every key...}}
-## Make one with "Duplicate current theme" (a full copy you then change), put it in the
-## folder or drop it on the window (it's copied there and applied). "name" is optional (the
-## file name is used). A value the file leaves out gets BranchWriter's, and is reported. A theme changes only colours, corner rounding and font sizes: spacing is
+## "name" is optional (the file name is used). BranchWriter.json is the reference: it has
+## every key the editor uses, and a value another theme leaves out gets BranchWriter's (and
+## is reported). A theme changes only colours, corner rounding and font sizes: spacing is
 ## fixed (PADDING_X and the others below), so switching themes never moves anything.
 
 const Log = preload("res://scripts/debug_log.gd")
-
-## BranchWriter: the look from the design. Every theme lists every one of these keys.
-const BRANCHWRITER := {
-	"name": "BranchWriter",
-	"values": {
-		# the window, its top bar and the status bar
-		"colour.window.background": "#26292d",
-		"colour.bar.background": "#1f2226",
-		"colour.bar.line": "#33373c",
-		# text
-		"colour.text.normal": "#d9dde2",
-		"colour.text.bright": "#f2f4f6",          # hovered and pressed
-		"colour.text.muted": "#9aa0a8",           # hints, placeholders, the file's name
-		"colour.text.disabled": "#5c626b",
-		"colour.text_selection": "#4cc38a59",
-		"colour.focus": "#4cc38a",                # the outline of the text box you type in
-		# buttons and menu titles
-		"colour.control.background": "#2c3035",
-		"colour.control.hover": "#33373c",
-		"colour.control.pressed": "#3a3f46",
-		# text boxes and lists
-		"colour.input.background": "#16181c",
-		"colour.input.border": "#33373c",
-		"colour.list.selected": "#33373c",
-		"colour.list.stripe": "#ffffff0f",         # every other row
-		"colour.list.empty_text": "#9aa0a8",       # "No conditions use variables yet"
-		# menus, tooltips, dialogs
-		"colour.popup.background": "#1f2226",
-		"colour.popup.border": "#33373c",
-		"colour.popup.hover": "#33373c",
-		"colour.tooltip.background": "#1a1c1f",
-		"colour.scrollbar.grabber": "#454a52",
-		"colour.scrollbar.grabber_hover": "#5c626b",
-		# floating panels (Find, Problems, Variables...) and the sidebars they dock in
-		"colour.panel.background": "#1f2226fa",
-		"colour.panel.border": "#33373c",
-		"colour.sidebar.background": "#1f2226",
-		"colour.sidebar.border": "#33373c",
-		"colour.dock_preview.fill": "#5999ff2e",   # where a panel lands when you drop it
-		"colour.dock_preview.border": "#73b3ffe6",
-		"colour.help.heading": "#f2f4f6",          # section titles in the Controls list
-		"colour.help.text": "#d9dde2",
-		# wires and the dots they connect to
-		"colour.wire.lit": "#ffb833",              # a lit-up wire (hovered, or of a selected node)
-		"colour.wire.port": "#d9d9d9",             # the dots on the nodes
-		# nodes
-		"colour.node.body_fallback": "#1f1f21",    # only used if Godot's node style isn't a flat one
-		"colour.node.option_stripe": "#ffffff0f",  # every other option row
-		"colour.node.condition_tint": "#ffe68c",   # an option's condition box when it's filled in
-		"colour.node.field_label": "#9aa0a8",      # the small names above the fields
-		"colour.node.lock_label": "#9aa0a8",       # "locked" in the title bar
-		"colour.node.problem_mark": "#ff9e40",     # "2 problems" in the title bar
-		# group boxes (their own colour comes from the group; these are how strong it is)
-		"colour.group.title_text": "#ffffff",
-		"opacity.group.body_open": 0.16,
-		"opacity.group.body_folded": 0.55,
-		# the minimap
-		"colour.minimap.background": "#141417d9",
-		"colour.minimap.border": "#ffffff26",
-		"colour.minimap.wire": "#ffffff40",
-		"colour.minimap.view": "#ffffffcc",
-		"colour.minimap.selected": "#ffffff",
-		# corner rounding
-		"size.radius.control": 3,                  # buttons, text boxes, menu titles
-		"size.radius.popup": 4,                    # menus, tooltips, dialogs
-		"size.radius.panel": 4,
-		"size.radius.dock_preview": 4,
-		"size.radius.node_title": 6,
-		"size.radius.group": 8,
-		# font sizes
-		"font.size.small": 12,                     # the labels in a node's title bar
-		"font.size.status": 13,                    # the status bar under the canvas
-		"font.size.heading": 17,                   # section titles in the Controls list
-	},
-}
-
-## Classic: Godot's own gray colours, as BranchWriter looked before 1.3.0. A complete copy of
-## BranchWriter with only colours and rounding changed, so nothing moves when you switch.
-const CLASSIC := {
-	"name": "Classic",
-	"values": {
-		# the window, its top bar and the status bar
-		"colour.window.background": "#4d4d4d",
-		"colour.bar.background": "#4d4d4d",
-		"colour.bar.line": "#00000033",
-		# text
-		"colour.text.normal": "#dfdfdf",
-		"colour.text.bright": "#f2f2f2",          # hovered and pressed
-		"colour.text.muted": "#dfdfdf99",           # hints, placeholders, the file's name
-		"colour.text.disabled": "#dfdfdf80",
-		"colour.text_selection": "#80808099",
-		"colour.focus": "#ffffffbf",                # the outline of the text box you type in
-		# buttons and menu titles
-		"colour.control.background": "#1a1a1a99",
-		"colour.control.hover": "#39393999",
-		"colour.control.pressed": "#00000099",
-		# text boxes and lists
-		"colour.input.background": "#1a1a1a99",
-		"colour.input.border": "#00000000",
-		"colour.list.selected": "#ffffff26",
-		"colour.list.stripe": "#ffffff0f",         # every other row
-		"colour.list.empty_text": "#ffffff80",       # "No conditions use variables yet"
-		# menus, tooltips, dialogs
-		"colour.popup.background": "#404040",
-		"colour.popup.border": "#2d2d2d",
-		"colour.popup.hover": "#5a5a5a",
-		"colour.tooltip.background": "#404040",
-		"colour.scrollbar.grabber": "#666666",
-		"colour.scrollbar.grabber_hover": "#8c8c8c",
-		# floating panels (Find, Problems, Variables...) and the sidebars they dock in
-		"colour.panel.background": "#1c1c1ffa",
-		"colour.panel.border": "#ffffff1f",
-		"colour.sidebar.background": "#161618f7",
-		"colour.sidebar.border": "#ffffff1a",
-		"colour.dock_preview.fill": "#5999ff2e",   # where a panel lands when you drop it
-		"colour.dock_preview.border": "#73b3ffe6",
-		"colour.help.heading": "#a6bfff",          # section titles in the Controls list
-		"colour.help.text": "#ffffffbf",
-		# wires and the dots they connect to
-		"colour.wire.lit": "#ffb833",              # a lit-up wire (hovered, or of a selected node)
-		"colour.wire.port": "#d9d9d9",             # the dots on the nodes
-		# nodes
-		"colour.node.body_fallback": "#1f1f21",    # only used if Godot's node style isn't a flat one
-		"colour.node.option_stripe": "#ffffff0f",  # every other option row
-		"colour.node.condition_tint": "#ffe68c",   # an option's condition box when it's filled in
-		"colour.node.field_label": "#ffffff99",      # the small names above the fields
-		"colour.node.lock_label": "#ffffffbf",       # "locked" in the title bar
-		"colour.node.problem_mark": "#ff9e40",     # "2 problems" in the title bar
-		# group boxes (their own colour comes from the group; these are how strong it is)
-		"colour.group.title_text": "#ffffff",
-		"opacity.group.body_open": 0.16,
-		"opacity.group.body_folded": 0.55,
-		# the minimap
-		"colour.minimap.background": "#141417d9",
-		"colour.minimap.border": "#ffffff26",
-		"colour.minimap.wire": "#ffffff40",
-		"colour.minimap.view": "#ffffffcc",
-		"colour.minimap.selected": "#ffffff",
-		# corner rounding
-		"size.radius.control": 3,                  # buttons, text boxes, menu titles
-		"size.radius.popup": 3,                    # menus, tooltips, dialogs
-		"size.radius.panel": 4,
-		"size.radius.dock_preview": 4,
-		"size.radius.node_title": 6,
-		"size.radius.group": 8,
-		# font sizes
-		"font.size.small": 12,                     # the labels in a node's title bar
-		"font.size.status": 13,                    # the status bar under the canvas
-		"font.size.heading": 17,                   # section titles in the Controls list
-	},
-}
 
 ## Spacing is the same in every theme, so switching never moves anything; a theme only
 ## changes colours (colour.*, opacity.*), corner rounding (size.radius.*) and font sizes (font.size.*).
@@ -182,12 +34,13 @@ const GROUP_BORDER := 2
 const GROUP_BORDER_FOLDED := 4
 const WIRE_THICKNESS := 4.0  # at 100% zoom; thinner when zoomed out
 
-const BUILT_IN := [BRANCHWRITER, CLASSIC]
-const DEFAULT_THEME := "BranchWriter"
+const BUILT_IN_FOLDER := "res://themes"  # the built-in theme files (inside the app)
+const DEFAULT_THEME := "BranchWriter"         # also the reference: it has every key
 const KINDS := ["colour.", "size.", "opacity.", "font."]
 
-static var folder := ""          # where your own theme files are (set by the editor at start)
-static var _user_themes: Array = []  # the theme files found there (dictionaries like CLASSIC)
+static var folder := ""          # where your own theme files are: themes/user next to the app (set at start)
+static var _built_in: Array = []  # the built-in theme files, read once (dictionaries: name, values, file)
+static var _user_themes: Array = []  # your theme files, read again by scan()
 static var problems: Array = []  # what was wrong with the last theme used or file read (for the status bar)
 static var theme_name := ""
 static var _values := {}        # the theme in use, complete: key -> Color or float
@@ -196,24 +49,61 @@ static var _boxes := {}         # shared styles: name -> StyleBoxFlat (updated i
 static var _tracked: Array = []  # [WeakRef to a StyleBoxFlat, colour key]: updated in place too
 
 
-## The names of the themes you can pick, in menu order: the built-in ones, then yours.
+## The names of the themes you can pick, in menu order: the built-in ones (BranchWriter
+## first), then yours.
 static func names() -> Array:
-	return (BUILT_IN + _user_themes).map(func(t): return str(t["name"]))
+	_read_built_in()
+	return (_built_in + _user_themes).map(func(t): return str(t["name"]))
 
 
 static func is_built_in(wanted: String) -> bool:
-	return BUILT_IN.any(func(t): return str(t["name"]) == wanted)
+	_read_built_in()
+	return _built_in.any(func(t): return str(t["name"]) == wanted)
 
 
 static func _find(wanted: String) -> Dictionary:
-	for t in BUILT_IN + _user_themes:
+	_read_built_in()
+	for t in _built_in + _user_themes:
 		if str(t["name"]) == wanted:
 			return t
 	return {}
 
 
-## Read the theme files in the folder again (at start, and when a menu or Preferences opens).
+## BranchWriter's theme: the reference for which keys there are, and their fallback values.
+static func _reference() -> Dictionary:
+	_read_built_in()
+	for t in _built_in:
+		if str(t["name"]) == DEFAULT_THEME:
+			return t
+	return {"name": DEFAULT_THEME, "values": {}}
+
+
+static func _read_built_in() -> void:
+	if not _built_in.is_empty():
+		return
+	var files := Array(DirAccess.get_files_at(BUILT_IN_FOLDER)).filter(func(f): return str(f).to_lower().ends_with(".json"))
+	for file in files:
+		var t := read_file(BUILT_IN_FOLDER.path_join(file))
+		if not t.is_empty():
+			_built_in.append(t)
+	_built_in.sort_custom(func(a, b):
+		if str(a["name"]) == DEFAULT_THEME or str(b["name"]) == DEFAULT_THEME:
+			return str(a["name"]) == DEFAULT_THEME
+		return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
+	if _reference()["values"].is_empty():
+		push_error("BWTheme: %s/%s.json is missing; every colour will show as magenta" % [BUILT_IN_FOLDER, DEFAULT_THEME])
+
+
+## Read every theme file again, the built-in ones too (View > Theme > Reload theme: you
+## changed a theme's file and want to see it).
+static func reload() -> void:
+	_built_in.clear()
+	scan()
+
+
+## Read your theme files again (at start, and when a menu or Preferences opens).
 static func scan() -> void:
+	_read_built_in()
 	_user_themes.clear()
 	problems.clear()
 	if folder == "" or not DirAccess.dir_exists_absolute(folder):
@@ -230,7 +120,7 @@ static func scan() -> void:
 			problems.append("%s: there's already a theme called '%s'" % [file, t["name"]])
 
 
-## A theme file as a theme (like CLASSIC), or {} when it isn't one (the reason is in problems).
+## A theme file as a theme ({name, values, file}), or {} when it isn't one (the reason is in problems).
 static func read_file(path: String) -> Dictionary:
 	var text := FileAccess.get_file_as_string(path)
 	var data = JSON.parse_string(text)
@@ -247,7 +137,7 @@ static func read_file(path: String) -> Dictionary:
 	return t
 
 
-## "Duplicate current theme": the whole theme in use, every value, as a new file in the
+## "Duplicate current theme": the whole theme in use, every value, as a new file in your
 ## folder ("<name> copy.json", or "copy 2"...), to change and pick. Returns its path ("" = failed).
 static func save_copy() -> String:
 	DirAccess.make_dir_recursive_absolute(folder)
@@ -258,7 +148,7 @@ static func save_copy() -> String:
 		copy_name = "%s %d" % [base, n]
 		n += 1
 	var values := {}
-	for key in BRANCHWRITER["values"]:  # in BranchWriter's order, so every file reads the same
+	for key in _reference()["values"]:  # in BranchWriter's order, so every file reads the same
 		var v = _values[key]
 		if v is Color:
 			values[key] = "#" + v.to_html(v.a < 1.0)
@@ -277,7 +167,7 @@ static func save_copy() -> String:
 	return path
 
 
-## A theme file dropped on the window: copy it into the folder (replacing an older copy of
+## A theme file dropped on the window: copy it into your folder (replacing an older copy of
 ## the same file) and return the theme's name, or "" when it isn't a theme.
 static func add_file(path: String) -> String:
 	problems.clear()
@@ -298,7 +188,7 @@ static func add_file(path: String) -> String:
 	return str(t["name"])
 
 
-## Switch to a theme (by name; an unknown name gives Classic). Returns the name used.
+## Switch to a theme (by name; an unknown name gives BranchWriter). Returns the name used.
 static func use(wanted: String) -> String:
 	var t := _find(wanted)
 	if t.is_empty():
@@ -323,9 +213,10 @@ static func _resolve(t: Dictionary) -> Dictionary:
 			values[str(key)] = parsed
 	# a value the theme leaves out (or got wrong): BranchWriter's, so the editor always has one
 	var missing: Array = []
-	for key in BRANCHWRITER["values"]:
+	var ref := _reference()
+	for key in ref["values"]:
 		if not values.has(key):
-			values[key] = _parse(key, BRANCHWRITER["values"][key], BRANCHWRITER)
+			values[key] = _parse(key, ref["values"][key], ref)
 			missing.append(key)
 	if not missing.is_empty():
 		problems.append("%d value(s) missing, BranchWriter's used (e.g. '%s')" % [missing.size(), missing.front()])
@@ -336,7 +227,7 @@ static func _resolve(t: Dictionary) -> Dictionary:
 static func values_of(wanted: String) -> Dictionary:
 	var t := _find(wanted)
 	if t.is_empty():
-		t = BRANCHWRITER
+		t = _reference()
 	var kept := problems.duplicate()
 	var values := _resolve(t)
 	problems = kept
@@ -347,7 +238,8 @@ static func values_of(wanted: String) -> Dictionary:
 ## editor uses), and the value of the kind the key says. Anything else is left out and noted.
 static func _parse(key: String, raw: Variant, from: Dictionary) -> Variant:
 	var where := str(from.get("file", from["name"])).get_file()
-	if from.has("file") and not BRANCHWRITER["values"].has(key):  # (a theme file of yours)
+	var ref := _reference()
+	if from.get("file", "") != ref.get("file", "") and not ref["values"].has(key):  # (BranchWriter itself is the list of keys)
 		problems.append("%s: '%s' isn't a theme value (only colour.*, size.radius.*, opacity.* and font.size.*)" % [where, key])
 		return null
 	if key.begins_with("colour."):
@@ -549,7 +441,7 @@ static func build_godot_theme() -> Theme:
 	t.set_constant("h_separation", "BWNav", 8)
 	t.set_color("font_color", "BWNav", colour("colour.text.muted"))
 	t.set_color("font_hovered_color", "BWNav", colour("colour.text.normal"))
-	t.set_color("font_selected_color", "BWNav", colour("colour.text.bright"))
+	t.set_color("font_selected_color", "BWNav", colour("colour.text.selected"))
 	_variation(t, "BWNote", "Label", {"font_color": muted_colour}, font_size("font.size.status"))
 	_variation(t, "BWGroupLabel", "Label", {"font_color": muted_colour}, font_size("font.size.small"))
 	# words in the status bar you can click (problems, zoom): text only, brighter on hover
@@ -572,9 +464,9 @@ static func build_godot_theme() -> Theme:
 		sb.set_content_margin_all(0)
 		t.set_stylebox(item, "BWBarButton", sb)
 	t.set_color("icon_normal_color", "BWBarButton", text_colour)
-	t.set_color("icon_hover_color", "BWBarButton", colour("colour.text.bright"))
-	t.set_color("icon_pressed_color", "BWBarButton", colour("colour.text.bright"))
-	t.set_color("icon_hover_pressed_color", "BWBarButton", colour("colour.text.bright"))
+	t.set_color("icon_hover_color", "BWBarButton", colour("colour.text.selected"))
+	t.set_color("icon_pressed_color", "BWBarButton", colour("colour.text.selected"))
+	t.set_color("icon_hover_pressed_color", "BWBarButton", colour("colour.text.selected"))
 	t.set_color("icon_disabled_color", "BWBarButton", colour("colour.text.disabled"))
 	_text_colours(t)
 	_buttons(t)
@@ -610,12 +502,13 @@ static func _text_colours(t: Theme) -> void:
 	var bright := colour("colour.text.bright")
 	var muted := colour("colour.text.muted")
 	var disabled := colour("colour.text.disabled")
+	var selected := colour("colour.text.selected")  # on colour.control.hover / pressed / list.selected
 	t.set_color("font_color", "Label", normal)
 	for type in ["Button", "MenuBar", "OptionButton", "CheckBox", "CheckButton", "MenuButton", "LinkButton"]:
 		t.set_color("font_color", type, normal)
-		t.set_color("font_hover_color", type, bright)
-		t.set_color("font_pressed_color", type, bright)
-		t.set_color("font_hover_pressed_color", type, bright)
+		t.set_color("font_hover_color", type, selected)
+		t.set_color("font_pressed_color", type, selected)
+		t.set_color("font_hover_pressed_color", type, selected)
 		t.set_color("font_focus_color", type, bright)
 		t.set_color("font_disabled_color", type, disabled)
 	for type in ["LineEdit", "TextEdit"]:
@@ -626,10 +519,12 @@ static func _text_colours(t: Theme) -> void:
 		t.set_color("selection_color", type, colour("colour.text_selection"))
 	for type in ["ItemList", "Tree"]:
 		t.set_color("font_color", type, normal)
-		t.set_color("font_hovered_color", type, bright)
-		t.set_color("font_selected_color", type, bright)
+		t.set_color("font_hovered_color", type, selected)
+		t.set_color("font_selected_color", type, selected)
 	t.set_color("font_color", "PopupMenu", normal)
-	t.set_color("font_hover_color", "PopupMenu", bright)
+	# (Godot draws a hovered menu row's text in font_color, so the hover box is made to suit
+	# the normal text: in high contrast it's the background with an edge, not a light fill)
+	t.set_color("font_hover_color", "PopupMenu", normal)
 	t.set_color("font_disabled_color", "PopupMenu", disabled)
 	t.set_color("font_separator_color", "PopupMenu", muted)
 	t.set_color("font_accelerator_color", "PopupMenu", muted)
@@ -639,11 +534,11 @@ static func _text_colours(t: Theme) -> void:
 
 static func _buttons(t: Theme) -> void:
 	for type in ["Button", "OptionButton", "MenuButton"]:
-		t.set_stylebox("normal", type, _flat("colour.control.background"))
-		t.set_stylebox("hover", type, _flat("colour.control.hover"))
-		t.set_stylebox("pressed", type, _flat("colour.control.pressed"))
-		t.set_stylebox("hover_pressed", type, _flat("colour.control.pressed"))
-		var off := _flat("colour.control.background")
+		t.set_stylebox("normal", type, _edged(_flat("colour.control.background")))
+		t.set_stylebox("hover", type, _edged(_flat("colour.control.hover")))
+		t.set_stylebox("pressed", type, _edged(_flat("colour.control.pressed")))
+		t.set_stylebox("hover_pressed", type, _edged(_flat("colour.control.pressed")))
+		var off := _edged(_flat("colour.control.background"))
 		off.bg_color.a *= 0.5
 		t.set_stylebox("disabled", type, off)
 		t.set_stylebox("focus", type, _focus_ring())
@@ -661,6 +556,14 @@ static func _buttons(t: Theme) -> void:
 	var hline: StyleBoxLine = line.duplicate()
 	hline.vertical = false
 	t.set_stylebox("separator", "HSeparator", hline)
+
+
+## A button's edge (colour.control.border: see-through in most themes, so only themes that
+## want edges show them; the padding stays the same, so nothing moves).
+static func _edged(sb: StyleBoxFlat) -> StyleBoxFlat:
+	sb.border_color = colour("colour.control.border")
+	sb.set_border_width_all(BORDER)
+	return sb
 
 
 ## No background, but the same padding as _flat(), so a control is the same size in every state.
@@ -710,7 +613,7 @@ static func _popups(t: Theme) -> void:
 	panel.set_border_width_all(BORDER)
 	panel.set_content_margin_all(4)
 	t.set_stylebox("panel", "PopupMenu", panel)
-	t.set_stylebox("hover", "PopupMenu", _flat("colour.popup.hover"))
+	t.set_stylebox("hover", "PopupMenu", _edged(_flat("colour.popup.hover")))
 	var sep := StyleBoxLine.new()
 	sep.color = colour("colour.popup.border")
 	t.set_stylebox("separator", "PopupMenu", sep)
