@@ -16,8 +16,7 @@ var ed: BWEditor
 # Following wires: light up on hover and for selected nodes, click to jump, F to focus
 # ============================================================================
 
-const WIRE_THICKNESS := 4.0              # at 100% zoom; thinner when zoomed out
-const WIRE_LIT := Color(1.0, 0.72, 0.2)  # colour of a lit-up wire
+# (the lit wire's colour comes from the theme: colour.wire.lit; the thickness is BWTheme.WIRE_THICKNESS)
 const WIRE_HOVER_DISTANCE := 10.0        # how close (in pixels) the mouse must be to a wire
 const MAX_LIT_SELECTED := 8              # light up the wires of at most this many selected nodes
 const READABLE_ZOOM := 0.8               # Find and Problems zoom in to at least this
@@ -30,7 +29,7 @@ var _lit_wires := []     # connections that are lit up now
 
 func setup_wire_highlight() -> void:
 	# GraphEdit mixes a wire's colour towards "activity" by its activity amount (0..1).
-	ed.graph.add_theme_color_override("activity", WIRE_LIT)
+	ed.graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
 	ed.graph.node_selected.connect(func(n: Node):
 		if n != _pinned_node:
 			pinned_wire = {}  # you selected another node yourself: show its wires again

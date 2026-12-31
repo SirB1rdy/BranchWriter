@@ -1,6 +1,6 @@
 extends Control
 class_name BWEditor
-## The editor window: menu bar, toolbar and the flowchart canvas. Everything is built in
+## The editor window: the top bar (menus, undo/redo), the flowchart canvas and the status bar. Everything is built in
 ## code. This file holds the core, top to bottom: start-up, the window, the menus, keys and
 ## mouse, the canvas, nodes and wires, undo and copy/paste. Each bigger feature has its
 ## own file, a "part" of the editor that reaches back here through its `ed` variable:
@@ -9,12 +9,15 @@ class_name BWEditor
 ##   tidy.gd         tidying      Tidy (Ctrl+T), using auto_layout.gd
 ##   wire_follow.gd  wire_follow  lit-up wires, clicking a wire, F to focus, Find and replace
 ##   files.gd        files        new, open, save, Export clean, JSON, unsaved changes
-##   help_tools.gd   help_tools   Help, Check and play, the Problems window, the welcome
+##   help_tools.gd   help_tools   Help, Preview dialogue, the Problems window, the welcome
 ##   checks.gd       checks       problems and variables, checked in the editor; problem marks
 ##   variables.gd    variables    the Variables panel
 ##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
 ##   windows.gd      windows      the Windows menu, and the Groups window
 ##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
+##   preferences.gd  preferences  Edit > Preferences (Ctrl+,): the settings, over the whole window
+##   shortcuts.gd    shortcuts    every keyboard shortcut in one list (changeable in Preferences)
+##   command_search.gd command_search  Shift+: search for an action and run it
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -55,6 +58,9 @@ var variables: BWVariables
 var panels: BWPanels
 var windows: BWWindows
 var lod: BWLod
+var preferences: BWPreferences
+var shortcuts: BWShortcuts
+var command_search: BWCommandSearch
 
 
 func _ready() -> void:
@@ -77,9 +83,23 @@ func _ready() -> void:
 	panels = _add_part(BWPanels.new())
 	windows = _add_part(BWWindows.new())
 	lod = _add_part(BWLod.new())
+	preferences = _add_part(BWPreferences.new())
+	shortcuts = _add_part(BWShortcuts.new())
+	shortcuts.setup()  # (before the menus: they show its keys)
+	command_search = _add_part(BWCommandSearch.new())
+	BWTheme.folder = app_dir().path_join("themes").path_join("user")  # your own theme files (theme.gd)
+	BWTheme.scan()
+	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
+	# Preferences > Appearance > Interface size (in steps of 25%: sizes between look blurry)
+	get_window().content_scale_factor = clampf(snappedf(float(get_setting("ui_scale", 1.0)), 0.25), 0.25, 3.0)
 	_build_ui()
+	graph.show_grid = get_setting("show_grid", graph.show_grid)  # (remembered: View menu, Preferences)
+	graph.snapping_enabled = get_setting("snap_to_grid", graph.snapping_enabled)
+	minimap.visible = get_setting("show_minimap", minimap.visible)
+	get_window().files_dropped.connect(_on_files_dropped)  # a theme's .json dropped on the window
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
+	_set_window_icon()
 	# Resizable window: the layout fills it (no scaling, just more or less canvas).
 	get_window().min_size = Vector2i(900, 500)
 	reset_history()
@@ -90,6 +110,19 @@ func _ready() -> void:
 	Log.d("start", "Colour rules: %d" % color_rules.size())
 	Log.d("start", "Node types: %s" % ", ".join(PackedStringArray(node_types.keys())))
 	help_tools.show_welcome_once.call_deferred()
+
+
+## Our icon on the window (title bar, taskbar, Alt+Tab). An exported .exe has it already;
+## run from the Godot editor, the window belongs to Godot's program, so it's set here too.
+func _set_window_icon() -> void:
+	if not OS.has_feature("editor"):
+		return  # (an exported .exe has the icon built in)
+	if OS.get_name() == "Windows" and FileAccess.file_exists("res://branding/icon.ico"):
+		DisplayServer.set_native_icon(ProjectSettings.globalize_path("res://branding/icon.ico"))
+		return
+	var tex := load("res://branding/icon.svg") as Texture2D
+	if tex != null:
+		DisplayServer.set_icon(tex.get_image())
 
 
 ## Each part is an invisible Control under the editor, so it can add its own dialogs and
@@ -136,47 +169,50 @@ func set_setting(key: String, value: Variant) -> void:
 
 
 # ============================================================================
-# The window: toolbar, canvas and dialogs
+# The window: top bar, canvas, status bar and dialogs
 # ============================================================================
+
+var _root: VBoxContainer  # the bars and the canvas
+
+
+## Whether the keyboard can go to anything in the bars and the canvas (not while Preferences covers them).
+func set_window_focusable(on: bool) -> void:
+	_root.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED if on else Control.FOCUS_BEHAVIOR_DISABLED
+
 
 func _build_ui() -> void:
 	var root := VBoxContainer.new()
+	_root = root
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_theme_constant_override("separation", 0)  # the bars touch the canvas; their borders divide them
 	add_child(root)
 
+	var bar_panel := PanelContainer.new()
+	bar_panel.theme_type_variation = "BWTopBar"  # colour.bar.* (Classic: nothing behind the bar)
+	root.add_child(bar_panel)
 	var bar := HBoxContainer.new()
-	root.add_child(bar)
+	bar_panel.add_child(bar)
 	_build_menu_bar(bar)
 	bar.add_child(VSeparator.new())
-	# the main buttons stay in the toolbar; everything else is in the menus
-	_add_toolbar_button(bar, "+ Add node", func(): _user_add_node(_canvas_centre())).tooltip_text = "Space / N"
-	files.save_button = _add_toolbar_button(bar, "Save", files.on_save)
-	files.save_button.tooltip_text = "Ctrl+S"
-	bar.add_child(VSeparator.new())
-	var tidy := _add_toolbar_button(bar, "Tidy", tidying.auto_layout)
-	tidy.tooltip_text = "Ctrl+T"
-	bar.add_child(VSeparator.new())
-	undo_button = _add_toolbar_button(bar, "Undo", undo)
-	undo_button.tooltip_text = "Ctrl+Z"
-	redo_button = _add_toolbar_button(bar, "Redo", redo_step)
-	redo_button.tooltip_text = "Ctrl+Shift+Z"
-	bar.add_child(VSeparator.new())
-
-	status = Label.new()
-	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	# Long messages get "..." instead of making the toolbar (and the whole window) wider.
-	status.clip_text = true
-	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	status.custom_minimum_size = Vector2(80, 0)
-	bar.add_child(status)
+	# Only undo and redo are buttons; Add node, Save and Tidy are in the menus and on keys.
+	undo_button = _add_icon_button(bar, ICON_UNDO, "Undo (Ctrl+Z)", undo)
+	redo_button = _add_icon_button(bar, ICON_REDO, "Redo (Ctrl+Shift+Z)", redo_step)
+	file_label = Label.new()  # the file's name on the right ("*" = unsaved changes); files.set_dirty()
+	file_label.theme_type_variation = "BWBarText"
+	file_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	file_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	file_label.clip_text = true
+	file_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	file_label.custom_minimum_size = Vector2(80, 0)
+	file_label.text = "Untitled"
+	bar.add_child(file_label)
 
 	graph = WireGraph.new()  # a GraphEdit that draws wires going back around the nodes
 	graph.loops_over = get_setting("loops_over", true)
 	graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	graph.right_disconnects = true      # drag a wire off an input to remove it
 	# Godot's built-in "Arrange nodes" button uses a different (vertical) layout and
-	# isn't undoable, so hide it; the toolbar's Tidy button and Ctrl+T use ours.
+	# isn't undoable, so hide it; View > Tidy layout and Ctrl+T use ours.
 	graph.show_arrange_button = false
 	# Godot's own zoom/grid/minimap toolbar on the canvas: those options are in the View menu now
 	graph.show_menu = false
@@ -195,6 +231,7 @@ func _build_ui() -> void:
 	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	canvas.clip_contents = true
 	root.add_child(canvas)
+	_build_status_bar(root)
 	var view := Control.new()
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	canvas.add_child(view)
@@ -222,17 +259,18 @@ func _build_ui() -> void:
 	wire_follow.build_wire_menu()
 
 	menu = PopupMenu.new()
-	# The shortcut keys are shown as text only; _input() does the real work.
-	menu.add_item("Add node here        Space / N", MenuItem.ADD_NODE)
-	menu.add_item("Paste here               Ctrl+V", MenuItem.PASTE)
+	# The keys on the right come from shortcuts.gd (they follow Preferences > Keyboard).
+	shortcuts.add_menu_item(menu, "Add node here", MenuItem.ADD_NODE, "node.add")
+	shortcuts.add_menu_item(menu, "Paste here", MenuItem.PASTE, "edit.paste")
 	menu.add_separator()
-	menu.add_item("Tidy layout            Ctrl+T", MenuItem.AUTO_LAYOUT)
-	menu.add_item("Select all               Ctrl+A", MenuItem.SELECT_ALL)
-	menu.add_item("Delete selected       Delete", MenuItem.DELETE_SELECTED)
+	shortcuts.add_menu_item(menu, "Tidy layout", MenuItem.AUTO_LAYOUT, "view.tidy")
+	shortcuts.add_menu_item(menu, "Select all", MenuItem.SELECT_ALL, "edit.select_all")
+	shortcuts.add_menu_item(menu, "Delete selected", MenuItem.DELETE_SELECTED, "edit.delete")
 	menu.id_pressed.connect(_on_menu_item)
 	add_child(menu)
 
 	node_menu = PopupMenu.new()
+	node_menu.hide_on_checkable_item_selection = false  # pick a type and see it, like the Windows menu
 	node_menu.id_pressed.connect(_on_node_menu_item)
 	add_child(node_menu)
 
@@ -258,28 +296,135 @@ func _build_ui() -> void:
 	files.unsaved_dialog.add_button("Don't save", true, "discard")
 	files.unsaved_dialog.confirmed.connect(files.on_unsaved_save)
 	files.unsaved_dialog.custom_action.connect(files.on_unsaved_custom_action)
+	dialog_window(files.unsaved_dialog)
 	add_child(files.unsaved_dialog)
+
+
+# Two kinds of windows, so each kind works the same everywhere:
+#   temporary window: shows something (About, Search for an action). Closes with the
+#     title bar's x, Esc or a click outside it, and has no Close button.
+#   dialog: asks something (unsaved changes, quit, a group's name, renaming a variable, the
+#     welcome's choice). Stays open until you answer; a click outside does nothing.
+# (The windows that dock in a sidebar, like Windows > Controls, are panels: panels.gd.)
+
+func temporary_window(w: AcceptDialog) -> void:
+	w.exclusive = false
+	w.popup_window = true      # a click outside closes it
+	w.get_ok_button().hide()   # (the x, Esc or a click outside close it)
+
+
+func dialog_window(w: AcceptDialog) -> void:
+	w.popup_window = false
+	w.exclusive = true         # the rest of the window waits for the answer
 
 
 ## A solid background for the panels that float over the canvas (Find, Problems,
 ## Variables), so the nodes behind them don't show through their text.
+## (One style shared by all of them, from the theme: colour.panel.*, size.*.panel.)
 func solid_panel(panel: PanelContainer) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.11, 0.11, 0.12, 0.98)
-	sb.border_color = Color(1, 1, 1, 0.12)
-	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(4)
-	sb.set_content_margin_all(8)
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", BWTheme.box("panel"))
 
 
-func _add_toolbar_button(bar: Control, text: String, callback: Callable) -> Button:
+## The top bar's icons, drawn white; the theme tints them (icon_*_color of BWBarButton).
+const ICON_UNDO := '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 4 L2.5 7 L5.5 10 M2.5 7 H10 A3.5 3.5 0 0 1 10 14 H7"/></svg>'
+const ICON_REDO := '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 4 L13.5 7 L10.5 10 M13.5 7 H6 A3.5 3.5 0 0 0 6 14 H9"/></svg>'
+
+
+## A square icon button for the top bar (its name is in the tooltip).
+func _add_icon_button(bar: Control, svg: String, tooltip: String, callback: Callable) -> Button:
 	var b := Button.new()
-	b.text = text
+	b.theme_type_variation = "BWBarButton"
+	b.icon = DPITexture.create_from_string(svg)  # (stays sharp and the same size at every interface size)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.custom_minimum_size = Vector2(28, 28)
+	b.tooltip_text = tooltip
 	b.focus_mode = Control.FOCUS_NONE  # so Space doesn't "click" the last used button
 	b.pressed.connect(callback)
 	bar.add_child(b)
 	return b
+
+
+# ============================================================================
+# The status bar: messages on the left, what's in the chart on the right
+# ============================================================================
+
+var file_label: Label     # top bar, right: the file's name
+var status_counts: HBoxContainer  # status bar, right: nodes, selected, problems, zoom
+var _count_nodes: Label
+var _count_selected: Label
+var _count_problems: Button        # click: the Problems window
+var _count_zoom: Button            # click: back to 100%
+var _counts_queued := false
+
+
+func _build_status_bar(root: Control) -> void:
+	var panel := PanelContainer.new()
+	panel.theme_type_variation = "BWStatusBar"  # colour.bar.*
+	root.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	panel.add_child(row)
+	status = Label.new()
+	status.theme_type_variation = "BWStatusText"
+	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Long messages get "..." instead of making the window wider.
+	status.clip_text = true
+	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	status.custom_minimum_size = Vector2(80, 0)
+	row.add_child(status)
+	status_counts = HBoxContainer.new()
+	status_counts.add_theme_constant_override("separation", 20)
+	row.add_child(status_counts)
+	_count_nodes = _status_label()
+	_count_selected = _status_label()
+	_count_problems = _status_link("Open the Problems window", func():
+		if not panels.is_open("problems"):
+			help_tools.start_problems())
+	_count_zoom = _status_link("Back to 100%", func(): zoom_by(0.0))
+	# Only when something changes (never every frame): selecting, and see queue_counts().
+	graph.node_selected.connect(func(_n: Node): queue_counts())
+	graph.node_deselected.connect(func(_n: Node): queue_counts())
+
+
+func _status_label() -> Label:
+	var l := Label.new()
+	l.theme_type_variation = "BWStatusMuted"
+	status_counts.add_child(l)
+	return l
+
+
+## Words in the status bar you can click (BWStatusLink: text only, brighter on hover).
+func _status_link(tip: String, on_click: Callable) -> Button:
+	var b := Button.new()
+	b.theme_type_variation = "BWStatusLink"
+	b.tooltip_text = tip
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.pressed.connect(on_click)
+	status_counts.add_child(b)
+	return b
+
+
+## The counts in the status bar are worked out again once, at the end of this frame
+## (selecting 500 nodes at once asks 500 times, but counts once).
+func queue_counts() -> void:
+	if _counts_queued:
+		return
+	_counts_queued = true
+	_update_counts.call_deferred()
+
+
+func _update_counts() -> void:
+	_counts_queued = false
+	var nodes := dialogue_nodes()
+	var selected := nodes.filter(func(n): return n.selected).size()
+	_count_nodes.text = "1 node" if nodes.size() == 1 else "%d nodes" % nodes.size()
+	_count_selected.text = "%d selected" % selected
+	_count_selected.visible = selected > 0
+	var p := checks.problem_count
+	_count_problems.text = "1 problem" if p == 1 else "%d problems" % p
+	_count_problems.visible = p >= 0
+	_count_zoom.text = "Zoom %d%%" % roundi(graph.zoom * 100.0)
 
 
 ## The canvas only scrolls by panning; hide both of its scrollbars.
@@ -298,6 +443,7 @@ func _hide_scrollbars(parent: Node = null) -> void:
 
 func set_status(text: String) -> void:
 	status.text = text
+	preferences.show_message(text)
 
 
 # ============================================================================
@@ -307,7 +453,7 @@ func set_status(text: String) -> void:
 
 # Item ids of the menu bar menus
 enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT, EXPORT_JSON, IMPORT_JSON, EXPORT_JSON_FULL }
-enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE }
+enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE, PREFERENCES, COMMANDS }
 enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS, LOCK_DRAG, VARIABLES, PROBLEM_MARKS }
 enum NodeItem { ADD, DELETE, GROUP, UNGROUP, LOCK }
 enum ToolsItem { CHECKER, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
@@ -323,6 +469,8 @@ const TIDY_STYLES := ["compact", "spacious"]  # item order in that menu
 const TIDY_INSIDE_GROUPS := 10                 # the check item below them
 var _tidy_check  # Tools > Tidy check (local developer tool), kept until it is done
 var view_menu: PopupMenu
+var help_menu: PopupMenu
+var theme_menu: PopupMenu  # View > Theme: one radio item per theme (BWTheme.names())
 var type_menu: PopupMenu  # Node > Set type of selected
 
 
@@ -330,17 +478,18 @@ func _build_menu_bar(bar: Control) -> void:
 	var menubar := MenuBar.new()
 	menubar.flat = true
 	bar.add_child(menubar)
-	# The menus only *show* the shortcuts. The keys themselves are handled in _input() /
-	# _unhandled_key_input(), which skip text boxes (so e.g. Ctrl+D while typing doesn't duplicate nodes).
+	# The menus only *show* the shortcuts (from shortcuts.gd, which you can change in Preferences).
+	# The keys themselves are handled in _input() / _unhandled_key_input() through shortcuts.gd,
+	# which skips text boxes (so e.g. Ctrl+D while typing doesn't duplicate nodes).
 	menubar.set_process_shortcut_input.call_deferred(false)
 	# Each PopupMenu child becomes a menu; its name is the title.
 
 	var file_menu := _add_menu(menubar, "File")
-	_menu_item(file_menu, "New", FileItem.NEW, KEY_N, true, false)
-	_menu_item(file_menu, "Open...", FileItem.OPEN, KEY_O, true, false)
+	shortcuts.add_menu_item(file_menu, "New", FileItem.NEW, "file.new")
+	shortcuts.add_menu_item(file_menu, "Open...", FileItem.OPEN, "file.open")
 	file_menu.add_separator()
-	_menu_item(file_menu, "Save", FileItem.SAVE, KEY_S, true, false)
-	_menu_item(file_menu, "Save as...", FileItem.SAVE_AS, KEY_S, true, true)
+	shortcuts.add_menu_item(file_menu, "Save", FileItem.SAVE, "file.save")
+	shortcuts.add_menu_item(file_menu, "Save as...", FileItem.SAVE_AS, "file.save_as")
 	# File > Export: copies of the dialogue; the open file stays as it is.
 	var export_menu := PopupMenu.new()
 	export_menu.add_item("Clean CSV (for the game)...", FileItem.EXPORT_CLEAN)
@@ -355,31 +504,34 @@ func _build_menu_bar(bar: Control) -> void:
 	file_menu.set_item_tooltip(file_menu.get_item_index(FileItem.IMPORT_JSON),
 		"Open a dialogue JSON (from File > Export, clean or full); it asks where to save it as a CSV.")
 	file_menu.add_separator()
-	_menu_item(file_menu, "Quit", FileItem.QUIT, KEY_Q, true, false)
+	shortcuts.add_menu_item(file_menu, "Quit", FileItem.QUIT, "file.quit")
 	file_menu.id_pressed.connect(_on_file_menu)
 
 	edit_menu = _add_menu(menubar, "Edit")
-	_menu_item(edit_menu, "Undo", EditItem.UNDO, KEY_Z, true, false)
-	_menu_item(edit_menu, "Redo", EditItem.REDO, KEY_Z, true, true)
+	shortcuts.add_menu_item(edit_menu, "Undo", EditItem.UNDO, "edit.undo")
+	shortcuts.add_menu_item(edit_menu, "Redo", EditItem.REDO, "edit.redo")
 	edit_menu.add_separator()
-	_menu_item(edit_menu, "Cut", EditItem.CUT, KEY_X, true, false)
-	_menu_item(edit_menu, "Copy", EditItem.COPY, KEY_C, true, false)
-	_menu_item(edit_menu, "Paste", EditItem.PASTE, KEY_V, true, false)
-	_menu_item(edit_menu, "Duplicate", EditItem.DUPLICATE, KEY_D, true, false)
+	shortcuts.add_menu_item(edit_menu, "Cut", EditItem.CUT, "edit.cut")
+	shortcuts.add_menu_item(edit_menu, "Copy", EditItem.COPY, "edit.copy")
+	shortcuts.add_menu_item(edit_menu, "Paste", EditItem.PASTE, "edit.paste")
+	shortcuts.add_menu_item(edit_menu, "Duplicate", EditItem.DUPLICATE, "edit.duplicate")
 	edit_menu.add_separator()
-	_menu_item(edit_menu, "Find...", EditItem.FIND, KEY_F, true, false)
-	_menu_item(edit_menu, "Find and replace...", EditItem.REPLACE, KEY_H, true, false)
+	shortcuts.add_menu_item(edit_menu, "Find...", EditItem.FIND, "edit.find")
+	shortcuts.add_menu_item(edit_menu, "Find and replace...", EditItem.REPLACE, "edit.replace")
 	edit_menu.add_separator()
-	_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, KEY_A, true, false)
-	_menu_item(edit_menu, "Delete selected", EditItem.DELETE, KEY_DELETE, false, false)
+	shortcuts.add_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, "edit.select_all")
+	shortcuts.add_menu_item(edit_menu, "Delete selected", EditItem.DELETE, "edit.delete")
+	edit_menu.add_separator()
+	shortcuts.add_menu_item(edit_menu, "Search for an action...", EditItem.COMMANDS, "edit.commands")
+	shortcuts.add_menu_item(edit_menu, "Preferences...", EditItem.PREFERENCES, "edit.preferences")
 	edit_menu.id_pressed.connect(_on_edit_menu)
 
 	view_menu = _add_menu(menubar, "View")
-	_menu_item(view_menu, "Tidy layout", ViewItem.TIDY, KEY_T, true, false)
+	shortcuts.add_menu_item(view_menu, "Tidy layout", ViewItem.TIDY, "view.tidy")
 	view_menu.add_separator()
-	_menu_item(view_menu, "Zoom in", ViewItem.ZOOM_IN, KEY_EQUAL, true, false)
-	_menu_item(view_menu, "Zoom out", ViewItem.ZOOM_OUT, KEY_MINUS, true, false)
-	_menu_item(view_menu, "Reset zoom", ViewItem.ZOOM_RESET, KEY_0, true, false)
+	shortcuts.add_menu_item(view_menu, "Zoom in", ViewItem.ZOOM_IN, "view.zoom_in")
+	shortcuts.add_menu_item(view_menu, "Zoom out", ViewItem.ZOOM_OUT, "view.zoom_out")
+	shortcuts.add_menu_item(view_menu, "Reset zoom", ViewItem.ZOOM_RESET, "view.zoom_reset")
 	view_menu.add_separator()
 	view_menu.add_check_item("Show grid", ViewItem.GRID)
 	view_menu.add_check_item("Snap to grid", ViewItem.SNAP)
@@ -404,11 +556,26 @@ func _build_menu_bar(bar: Control) -> void:
 		"Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first.")
 	tidy_style_menu.id_pressed.connect(_on_tidy_style_menu)
 	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu, 101)
+	theme_menu = PopupMenu.new()
+	_fill_theme_menu()
+	theme_menu.about_to_popup.connect(func():  # (theme files may have been added to the folder)
+		BWTheme.scan()
+		_fill_theme_menu())
+	theme_menu.id_pressed.connect(func(id: int):
+		if id == THEME_MENU_FOLDER:
+			open_themes_folder()
+		elif id == THEME_MENU_DUPLICATE:
+			duplicate_theme()
+		elif id == THEME_MENU_RELOAD:
+			reload_theme()
+		else:
+			apply_theme(theme_menu.get_item_text(theme_menu.get_item_index(id))))
+	view_menu.add_submenu_node_item("Theme", theme_menu, 102)
 	view_menu.id_pressed.connect(_on_view_menu)
 	view_menu.about_to_popup.connect(_sync_view_checks)
 
 	var node_bar_menu := _add_menu(menubar, "Node")
-	_menu_item(node_bar_menu, "Add node", NodeItem.ADD, KEY_SPACE, false, false)
+	shortcuts.add_menu_item(node_bar_menu, "Add node", NodeItem.ADD, "node.add")
 	type_menu = PopupMenu.new()
 	type_menu.add_item("Auto (colour by id / options)", 0)
 	var i := 1
@@ -418,15 +585,15 @@ func _build_menu_bar(bar: Control) -> void:
 	type_menu.id_pressed.connect(_on_type_menu)
 	node_bar_menu.add_submenu_node_item("Set type of selected", type_menu, 102)
 	node_bar_menu.add_separator()
-	_menu_item(node_bar_menu, "Group selected...", NodeItem.GROUP, KEY_G, true, false)
-	_menu_item(node_bar_menu, "Remove selected from their group", NodeItem.UNGROUP, KEY_G, true, true)
-	_menu_item(node_bar_menu, "Lock / unlock selected", NodeItem.LOCK, KEY_L, true, false)
+	shortcuts.add_menu_item(node_bar_menu, "Group selected...", NodeItem.GROUP, "node.group")
+	shortcuts.add_menu_item(node_bar_menu, "Remove selected from their group", NodeItem.UNGROUP, "node.ungroup")
+	shortcuts.add_menu_item(node_bar_menu, "Lock / unlock selected", NodeItem.LOCK, "node.lock")
 	node_bar_menu.add_separator()
-	_menu_item(node_bar_menu, "Delete selected", NodeItem.DELETE, KEY_DELETE, false, false)
+	shortcuts.add_menu_item(node_bar_menu, "Delete selected", NodeItem.DELETE, "edit.delete")
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
 	var tools_menu := _add_menu(menubar, "Tools")
-	tools_menu.add_item("Check and play a dialogue...", ToolsItem.CHECKER)
+	tools_menu.add_item("Preview dialogue...", ToolsItem.CHECKER)
 	if OS.is_debug_build() and FileAccess.file_exists(TIDY_CHECK_SCRIPT):  # local developer tool only
 		tools_menu.add_separator()
 		tools_menu.add_item("Tidy check: old vs new (debug)", ToolsItem.TIDY_CHECK)
@@ -439,29 +606,28 @@ func _build_menu_bar(bar: Control) -> void:
 
 	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
 
-	var help_menu := _add_menu(menubar, "Help")
-	help_menu.add_check_item("Controls", HelpItem.CONTROLS)  # the same item as Windows > Controls
+	help_menu = _add_menu(menubar, "Help")
+	help_menu.add_item("Controls...", HelpItem.CONTROLS)  # a page in Preferences; Windows > Controls is the dockable window
 	help_menu.set_item_tooltip(help_menu.get_item_index(HelpItem.CONTROLS), "Every mouse action and shortcut")
-	help_menu.about_to_popup.connect(func():
-		help_menu.set_item_checked(help_menu.get_item_index(HelpItem.CONTROLS), panels.is_open("controls")))
 	help_menu.add_item("Open README", HelpItem.README)
 	help_menu.add_item("Welcome...", HelpItem.WELCOME)
 	help_menu.add_item("About", HelpItem.ABOUT)
 	help_menu.id_pressed.connect(_on_help_menu)
 
 	help_tools.build_about_dialog()
+	preferences.build()
+	command_search.build()
+	_keep_open_on_ticks(menubar)
 
 
-## A menu item with its shortcut shown on the right (the key itself is handled in _input()).
-func _menu_item(m: PopupMenu, label: String, id: int, key: Key, ctrl: bool = false, shift: bool = false) -> void:
-	m.add_item(label, id)
-	var ev := InputEventKey.new()
-	ev.keycode = key
-	ev.ctrl_pressed = ctrl
-	ev.shift_pressed = shift
-	var sc := Shortcut.new()
-	sc.events = [ev]
-	m.set_item_shortcut(m.get_item_index(id), sc)
+## Like the Windows menu: clicking a tick box or radio item keeps the menu open, so you can
+## change several (click outside or press Esc to close). Plain actions still close it.
+## Goes through the submenus too (Tidy style, Theme, Export...).
+func _keep_open_on_ticks(parent: Node) -> void:
+	for child in parent.get_children():
+		if child is PopupMenu:
+			child.hide_on_checkable_item_selection = false
+		_keep_open_on_ticks(child)
 
 
 func _add_menu(menubar: MenuBar, title: String) -> PopupMenu:
@@ -498,6 +664,8 @@ func _on_edit_menu(id: int) -> void:
 		EditItem.REPLACE: wire_follow.open_find(true)
 		EditItem.SELECT_ALL: select_all_nodes(true)
 		EditItem.DELETE: _delete_selected()
+		EditItem.PREFERENCES: preferences.open()
+		EditItem.COMMANDS: command_search.open()
 
 
 func _on_view_menu(id: int) -> void:
@@ -507,9 +675,15 @@ func _on_view_menu(id: int) -> void:
 		ViewItem.ZOOM_IN: _zoom(graph.zoom_step)
 		ViewItem.ZOOM_OUT: _zoom(1.0 / graph.zoom_step)
 		ViewItem.ZOOM_RESET: _zoom(0.0)
-		ViewItem.GRID: graph.show_grid = not graph.show_grid
-		ViewItem.SNAP: graph.snapping_enabled = not graph.snapping_enabled
-		ViewItem.MINIMAP: minimap.visible = not minimap.visible
+		ViewItem.GRID:
+			graph.show_grid = not graph.show_grid
+			set_setting("show_grid", graph.show_grid)
+		ViewItem.SNAP:
+			graph.snapping_enabled = not graph.snapping_enabled
+			set_setting("snap_to_grid", graph.snapping_enabled)
+		ViewItem.MINIMAP:
+			minimap.visible = not minimap.visible
+			set_setting("show_minimap", minimap.visible)
 		ViewItem.LOOPS:
 			graph.loops_over = not graph.loops_over
 			set_setting("loops_over", graph.loops_over)
@@ -537,6 +711,26 @@ func _on_tidy_style_menu(id: int) -> void:
 	set_status("Tidy style: %s (press Ctrl+T to tidy)" % style)
 
 
+## The View menu's toggles, for Preferences > Canvas and Tidy (the same settings).
+func toggle_view(id: int) -> void:
+	_on_view_menu(id)
+
+
+func view_on(id: int) -> bool:
+	match id:
+		ViewItem.GRID: return graph.show_grid
+		ViewItem.SNAP: return graph.snapping_enabled
+		ViewItem.MINIMAP: return minimap.visible
+		ViewItem.LOOPS: return graph.loops_over
+		ViewItem.LOCK_DRAG: return get_setting("lock_stops_drag", true)
+		ViewItem.PROBLEM_MARKS: return checks.marks_on()
+	return false
+
+
+func tidy_choice(id: int) -> void:
+	_on_tidy_style_menu(id)
+
+
 ## Tick the View menu's check items to match the canvas.
 func _sync_view_checks() -> void:
 	for i in TIDY_STYLES.size():
@@ -548,6 +742,8 @@ func _sync_view_checks() -> void:
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOOPS), graph.loops_over)
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOCK_DRAG), get_setting("lock_stops_drag", true))
 	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.PROBLEM_MARKS), checks.marks_on())
+	for i in theme_menu.item_count:
+		theme_menu.set_item_checked(i, theme_menu.get_item_text(i) == BWTheme.theme_name)
 
 
 func _on_node_bar_menu(id: int) -> void:
@@ -591,7 +787,7 @@ func _on_tools_menu(id: int) -> void:
 
 func _on_help_menu(id: int) -> void:
 	if id == HelpItem.CONTROLS:
-		panels.set_open("controls", not panels.is_open("controls"))
+		preferences.open("Controls")
 	elif id == HelpItem.README:
 		help_tools.open_readme()
 	elif id == HelpItem.WELCOME:
@@ -606,6 +802,10 @@ func _on_help_menu(id: int) -> void:
 
 ## Shortcuts are handled here, before any button or text box can take the key.
 func _input(event: InputEvent) -> void:
+	if preferences.is_open():  # (it covers the canvas: no shortcuts or canvas clicks)
+		if event is InputEventKey:
+			preferences.handle_key(event)
+		return
 	if event is InputEventKey:
 		_handle_shortcut(event)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
@@ -619,87 +819,45 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle_shortcut(k: InputEventKey) -> void:
-	if not k.pressed or k.echo or not k.is_command_or_control_pressed():
-		return
-	var key := k.keycode
-	var typing := _is_typing()
-	Log.d("keys", "Ctrl+%s%s pressed (typing in a text box: %s)" % ["Shift+" if k.shift_pressed else "", OS.get_keycode_string(key), typing])
-	if key == KEY_Z and not typing:          # in a text box, Ctrl+Z undoes the text instead
-		if k.shift_pressed:
-			redo_step()
-		else:
-			undo()
-	elif key == KEY_Y and not typing:
-		redo_step()
-	elif key == KEY_T:
-		tidying.auto_layout()
-	elif key == KEY_N:
-		files.confirm_unsaved(files.on_new)
-	elif key == KEY_O:
-		files.confirm_unsaved(func(): files.show_file_dialog("open"))
-	elif key == KEY_Q:
-		files.ask_quit()
-	elif (key == KEY_EQUAL or key == KEY_PLUS or key == KEY_KP_ADD) and not typing:
-		_zoom(graph.zoom_step)
-	elif (key == KEY_MINUS or key == KEY_KP_SUBTRACT) and not typing:
-		_zoom(1.0 / graph.zoom_step)
-	elif (key == KEY_0 or key == KEY_KP_0) and not typing:
-		_zoom(0.0)
-	elif key == KEY_S:                        # works while typing too
-		if k.shift_pressed:
-			files.show_file_dialog("save")
-		else:
-			files.on_save()
-	elif key == KEY_A and not typing:
-		select_all_nodes(true)
-	elif key == KEY_C and not typing:          # in a text box these copy/paste text instead
-		_copy_nodes(selected_nodes())
-	elif key == KEY_X and not typing:
-		_copy_nodes(selected_nodes(), true)
-	elif key == KEY_V and not typing:
-		if mouse_over_graph():
-			_paste(mouse_canvas_pos())  # at the mouse
-		else:
-			_paste()                     # next to where they were copied from
-	elif key == KEY_F:                        # works while typing too
-		wire_follow.open_find()
-	elif key == KEY_H:
-		wire_follow.open_find(true)
-	elif key == KEY_G and not typing:
-		if k.shift_pressed:
-			grouping.ungroup_selected()
-		else:
-			grouping.group_selected()
-	elif key == KEY_L and not typing:
-		locks.toggle_lock_selected()
-	elif key == KEY_D and not typing:
-		_duplicate(selected_nodes())
-	else:
-		return
-	get_viewport().set_input_as_handled()
+	if shortcuts.handle(k, _is_typing()):  # keys with Ctrl or Alt (shortcuts.gd)
+		get_viewport().set_input_as_handled()
 
 
-## Space and N make a node at the mouse. These run only if no text box used the key,
-## so you can still type spaces and n's.
+## Keys without Ctrl (Space, N, F, Delete...) run only if no text box used the key, so you
+## can still type spaces and n's.
 func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
-	if k == null or not k.pressed or k.echo or k.is_command_or_control_pressed():
-		return
-	if k.keycode == KEY_DELETE:
-		_delete_selected()
+	if k != null and not preferences.is_open() and shortcuts.handle_plain(k):
 		get_viewport().set_input_as_handled()
-		return
-	if k.keycode == KEY_F:
-		wire_follow.focus_selection()
-		get_viewport().set_input_as_handled()
-		return
-	if k.keycode == KEY_SPACE or k.keycode == KEY_N:
-		Log.d("keys", "%s pressed -> new node (mouse over canvas: %s)" % [OS.get_keycode_string(k.keycode), mouse_over_graph()])
-		if mouse_over_graph():
-			_user_add_node(mouse_canvas_pos())
-		else:
-			_user_add_node(_canvas_centre())
-		get_viewport().set_input_as_handled()
+
+
+# What the shortcuts do (shortcuts.gd), the same as their menu items.
+func copy_selection(cut: bool) -> void:
+	_copy_nodes(selected_nodes(), cut)
+
+
+func paste_here() -> void:
+	if mouse_over_graph():
+		_paste(mouse_canvas_pos())  # at the mouse
+	else:
+		_paste()                     # next to where they were copied from
+
+
+func duplicate_selection() -> void:
+	_duplicate(selected_nodes())
+
+
+func delete_selection() -> void:
+	_delete_selected()
+
+
+func zoom_by(factor: float) -> void:
+	_zoom(factor)
+
+
+func add_node_here() -> void:
+	Log.d("keys", "new node (mouse over canvas: %s)" % mouse_over_graph())
+	_user_add_node(mouse_canvas_pos() if mouse_over_graph() else _canvas_centre())
 
 
 func _is_typing() -> bool:
@@ -861,14 +1019,19 @@ func _open_node_menu(node) -> void:
 	var current_id := NODE_MENU_AUTO if current == "" else node_types.keys().find(current) + 1
 	node_menu.set_item_checked(node_menu.get_item_index(current_id), true)
 	node_menu.add_separator()
-	node_menu.add_item("Duplicate        Ctrl+D", NODE_MENU_DUPLICATE)
-	node_menu.add_item("Copy               Ctrl+C", NODE_MENU_COPY)
-	node_menu.add_item("Cut                 Ctrl+X", NODE_MENU_CUT)
+	node_menu.add_item("Duplicate", NODE_MENU_DUPLICATE)
+	shortcuts.show_key(node_menu, NODE_MENU_DUPLICATE, "edit.duplicate")
+	node_menu.add_item("Copy", NODE_MENU_COPY)
+	shortcuts.show_key(node_menu, NODE_MENU_COPY, "edit.copy")
+	node_menu.add_item("Cut", NODE_MENU_CUT)
+	shortcuts.show_key(node_menu, NODE_MENU_CUT, "edit.cut")
 	node_menu.add_separator()
-	node_menu.add_item("Group selected...   Ctrl+G", NODE_MENU_GROUP)
+	node_menu.add_item("Group selected...", NODE_MENU_GROUP)
+	shortcuts.show_key(node_menu, NODE_MENU_GROUP, "node.group")
 	if grouping.group_of(node) != "":
 		node_menu.add_item("Remove from group '%s'" % grouping.group_of(node), NODE_MENU_UNGROUP)
-	node_menu.add_item(("Unlock" if locks.is_locked(node) else "Lock (Tidy leaves it alone)") + "   Ctrl+L", NODE_MENU_LOCK)
+	node_menu.add_item("Unlock" if locks.is_locked(node) else "Lock (Tidy leaves it alone)", NODE_MENU_LOCK)
+	shortcuts.show_key(node_menu, NODE_MENU_LOCK, "node.lock")
 	node_menu.add_separator()
 	node_menu.add_item("Delete node", NODE_MENU_DELETE)
 	Log.d("menu", "Opening node menu for %s (type '%s')" % [node.get_id(), current])
@@ -915,6 +1078,8 @@ func _on_node_menu_item(id: int) -> void:
 	_apply_type(node, type_name)
 	commit()
 	set_status("%s is now %s" % [node.get_id(), type_name if type_name != "" else "Auto"])
+	for i in node_types.size() + 1:  # the menu stays open: move the tick to the new type
+		node_menu.set_item_checked(node_menu.get_item_index(i), i == id)
 
 
 ## Open a popup menu just below-right of the mouse. Popups are separate OS windows
@@ -926,6 +1091,182 @@ func popup_at_mouse(popup: PopupMenu) -> void:
 	else:
 		pos = Vector2(DisplayServer.mouse_get_position())
 	popup.popup(Rect2i(Vector2i(pos) + Vector2i(2, 2), Vector2i.ZERO))
+
+
+# ============================================================================
+# Themes: the colours, sizes and fonts of everything (theme.gd)
+# ============================================================================
+
+const THEME_MENU_FOLDER := 1000     # View > Theme > Open themes folder
+const THEME_MENU_DUPLICATE := 1001  # View > Theme > Duplicate current theme
+const THEME_MENU_RELOAD := 1002     # View > Theme > Reload theme
+
+
+## View > Theme: the themes (built-in, then yours), then "Duplicate current theme" and
+## "Open themes folder".
+func _fill_theme_menu() -> void:
+	theme_menu.clear()
+	var names := BWTheme.names()
+	for i in names.size():
+		theme_menu.add_radio_check_item(names[i], i)
+		theme_menu.set_item_checked(i, names[i] == BWTheme.theme_name)
+	theme_menu.add_separator()
+	theme_menu.add_item("Reload theme", THEME_MENU_RELOAD)
+	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_RELOAD),
+		"Read the theme files again and apply the one in use: after you changed its file")
+	theme_menu.add_item("Duplicate current theme", THEME_MENU_DUPLICATE)
+	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_DUPLICATE),
+		"Save the whole theme in use as a new file in the themes folder, to change and pick")
+	theme_menu.add_item("Open themes folder", THEME_MENU_FOLDER)
+	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_FOLDER),
+		"Put theme .json files here (or drop one on the window) and pick it from this menu")
+
+
+## The folder your theme files go in (made when it isn't there yet), in your file manager.
+func open_themes_folder() -> void:
+	DirAccess.make_dir_recursive_absolute(BWTheme.folder)
+	OS.shell_open(BWTheme.folder)
+
+
+## Preferences > Appearance > Interface size: everything bigger or smaller (1.0 = 100%).
+## A new size is a try-out: it's only kept (saved) when you say so within KEEP_SECONDS,
+## otherwise it goes back by itself, so a size too big to reach the slider can't trap you.
+const KEEP_SECONDS := 10
+var _scale_dialog: ConfirmationDialog
+var _scale_timer: Timer
+var _scale_before := 1.0
+var _scale_left := 0
+
+
+func try_ui_scale(factor: float) -> void:
+	if _scale_dialog == null:
+		_scale_dialog = ConfirmationDialog.new()
+		_scale_dialog.title = "Interface size"
+		_scale_dialog.ok_button_text = "Keep"
+		_scale_dialog.cancel_button_text = "Go back"
+		dialog_window(_scale_dialog)
+		_scale_dialog.confirmed.connect(func():
+			_scale_timer.stop()
+			set_ui_scale(get_window().content_scale_factor))
+		_scale_dialog.canceled.connect(_scale_go_back)  # (also the x and Esc)
+		add_child(_scale_dialog)
+		_scale_timer = Timer.new()
+		_scale_timer.wait_time = 1.0
+		_scale_timer.timeout.connect(_scale_tick)
+		add_child(_scale_timer)
+	if not _scale_timer.is_stopped():
+		pass  # (another try while one is open: go back to the size from before the first)
+	else:
+		_scale_before = float(get_setting("ui_scale", 1.0))
+	get_window().content_scale_factor = factor
+	_scale_left = KEEP_SECONDS
+	_scale_dialog.dialog_text = _scale_text()
+	_scale_dialog.popup_centered()
+	_scale_timer.start()
+
+
+func _scale_text() -> String:
+	return "Keep the interface at %d%%?\nGoing back to %d%% in %d s." % [
+			roundi(get_window().content_scale_factor * 100.0), roundi(_scale_before * 100.0), _scale_left]
+
+
+func _scale_tick() -> void:
+	_scale_left -= 1
+	if _scale_left <= 0:
+		_scale_dialog.hide()
+		_scale_go_back()
+	else:
+		_scale_dialog.dialog_text = _scale_text()
+
+
+func _scale_go_back() -> void:
+	_scale_timer.stop()
+	get_window().content_scale_factor = _scale_before
+	set_status("Interface size back to %d%%" % roundi(_scale_before * 100.0))
+	preferences.show_scale()
+
+
+## Keep a size (or Ctrl+Shift+0: back to 100%, from anywhere).
+func set_ui_scale(factor: float) -> void:
+	get_window().content_scale_factor = factor
+	set_setting("ui_scale", factor)
+	set_status("Interface size: %d%%" % roundi(factor * 100.0))
+	preferences.show_scale()
+
+
+## Read the theme files again and apply the one in use (you changed its file).
+func reload_theme() -> void:
+	BWTheme.reload()
+	apply_theme(BWTheme.theme_name)
+	if BWTheme.problems.is_empty():
+		set_status("Theme reloaded: %s" % BWTheme.theme_name)
+
+
+## A full copy of the theme in use, as a file in the themes folder (then the folder opens,
+## so it can be changed straight away; pick it from View > Theme once it's saved).
+func duplicate_theme() -> void:
+	var path := BWTheme.save_copy()
+	if path == "":
+		set_status(BWTheme.problems[0] if not BWTheme.problems.is_empty() else "Couldn't save the copy")
+		return
+	set_status("Saved %s in the themes folder: change it, then pick it from View > Theme" % path.get_file())
+	open_themes_folder()
+
+
+## Files dropped on the window: a theme's .json is copied into the themes folder and applied.
+func _on_files_dropped(paths: PackedStringArray) -> void:
+	for path in paths:
+		if path.get_extension().to_lower() != "json":
+			continue
+		var theme_name := BWTheme.add_file(path)
+		if theme_name != "":
+			apply_theme(theme_name)
+			if preferences.is_open():
+				preferences.show_page("Appearance")
+		else:
+			set_status("Not added: %s" % (BWTheme.problems[0] if not BWTheme.problems.is_empty() else path.get_file()))
+		return
+
+
+## Pick a theme and give the window its Godot theme (before or after the UI is built).
+func _use_theme(theme_name: String) -> void:
+	BWTheme.use(theme_name)
+	get_window().theme = BWTheme.godot_theme  # the root window: menus, popups and dialogs get it too
+	RenderingServer.set_default_clear_color(BWTheme.colour("colour.window.background"))
+
+
+## View > Theme: switch to another theme while the editor runs, and remember it.
+func apply_theme(theme_name: String) -> void:
+	var t0 := Time.get_ticks_msec()
+	_use_theme(theme_name)
+	set_setting("theme", BWTheme.theme_name)
+	# the canvas: lit wires, the grid (worked out again from the theme's own grid colour)
+	graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
+	graph.remove_theme_color_override("grid_minor")
+	_grid_minor_base = graph.get_theme_color("grid_minor")
+	_last_zoom = -1.0  # _process() sets the grid and the wire thickness again
+	# nodes: shared styles made again, and the light nodes' row sizes measured again
+	DialogueNode.clear_style_caches()
+	DialogueNode.measure_rows(graph, fields, lists, node_types)
+	for n in dialogue_nodes():
+		n.restyle()
+	for f in grouping.boxes.values():
+		grouping.style_frame(f)
+	minimap.call("restyle")  # (minimap is typed as a plain Control)
+	# the lists that colour their own rows
+	variables._shown = 0
+	variables.refresh()
+	help_tools._shown_problems = 0
+	help_tools.show_problems()
+	windows.refresh_groups()
+	_sync_view_checks()
+	if BWTheme.problems.is_empty():
+		set_status("Theme: %s" % BWTheme.theme_name)
+	else:  # values in a theme file that were left out (all of them are in the debug log)
+		for p in BWTheme.problems:
+			Log.d("theme", p)
+		set_status("Theme: %s (%d value(s) left out: %s)" % [BWTheme.theme_name, BWTheme.problems.size(), BWTheme.problems[0]])
+	Log.d("theme", "Switched to %s in %d ms" % [BWTheme.theme_name, Time.get_ticks_msec() - t0])
 
 
 # ============================================================================
@@ -956,18 +1297,47 @@ func _zoom(factor: float) -> void:
 func _process(_delta: float) -> void:
 	if graph.is_layout_dirty():  # (only when something moved: the boxes follow their nodes)
 		grouping.fit_frames()
+	_sharpen()
 	if is_equal_approx(graph.zoom, _last_zoom):
 		return
 	_last_zoom = graph.zoom
+	queue_counts()  # (the zoom in the status bar)
 	var spacing := graph.snapping_distance * graph.zoom
 	var t := clampf((spacing - GRID_FADE_START) / (GRID_FADE_END - GRID_FADE_START), 0.0, 1.0)
 	var c := _grid_minor_base
 	c.a *= t
 	graph.add_theme_color_override("grid_minor", c)
 	# Wires are drawn equally thick at every zoom; make them thinner when zoomed out.
-	graph.connection_lines_thickness = clampf(BWWireFollow.WIRE_THICKNESS * graph.zoom, 1.5, BWWireFollow.WIRE_THICKNESS)
+	var thickness := BWTheme.WIRE_THICKNESS
+	graph.connection_lines_thickness = clampf(thickness * graph.zoom, 1.5, thickness)
 	Log.d("grid", "Zoom %.2f -> small grid opacity %.0f%%" % [graph.zoom, t * 100])
 
+
+## Above 100% zoom, Godot stretches text and icons made for 100%, which looks blurry. So the
+## nodes and boxes you can see make theirs again at the size you see, whenever the zoom
+## changed or they come into view. (Only those: doing it for a whole big chart is slow.)
+const SHARP_MARGIN := 100.0  # screen pixels around the canvas that count as "in view"
+var _sharp := {}             # node or box -> the zoom its text was made for
+
+
+func _sharpen() -> void:
+	var zoomed_in := graph.zoom > 1.001
+	if not zoomed_in and _sharp.is_empty():
+		return
+	var sharp := {}
+	if zoomed_in:
+		var view := Rect2(graph.scroll_offset, graph.size).grow(SHARP_MARGIN)
+		for node in graph.get_children():
+			if node is GraphElement and node.visible and view.intersects(Rect2(node.position_offset * graph.zoom, node.size * graph.zoom)):
+				sharp[node] = graph.zoom
+				if _sharp.get(node, 0.0) != graph.zoom:
+					# (off and on: Godot doesn't pass a new zoom on to what's inside a node)
+					node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_DISABLED
+					node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
+	for node in _sharp:
+		if is_instance_valid(node) and not sharp.has(node):
+			node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_DISABLED
+	_sharp = sharp
 
 # ============================================================================
 # Nodes: add, remove, select, types
@@ -1071,10 +1441,57 @@ func clear_graph() -> void:
 ## Set a node's type and remove wires it can no longer have.
 func _apply_type(node, type_name: String) -> void:
 	node.set_type(type_name)
+	split_pointer(node)
 	for c in graph.get_connection_list():
 		# no exits (e.g. End): remove outgoing wires. No input (e.g. Start): remove incoming wires.
 		if (node.outputs_hidden() and c["from_node"] == node.name) or (node.input_hidden() and c["to_node"] == node.name):
 			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+
+
+const POINTER_GAP := 100.0  # between a text and the Start or End that was split off it
+
+
+## Start and End only point to a branch (see is_pointer() in dialogue_node.gd). If this one has
+## a text or options, those move to a node of their own with a new id: after a Start, before an
+## End. The Start or End keeps its id, so a game that begins at start_elder still finds it.
+## Used when opening a file and when a node gets such a type. True when it split the node.
+func split_pointer(node) -> bool:
+	if not node.is_pointer() or not node.has_content():
+		return false
+	var is_end: bool = node.outputs_hidden()
+	var data := _node_data(node)
+	data["type"] = "Choice" if node.has_choices() else "Line"
+	if not node_types.has(data["type"]):
+		data["type"] = ""
+	while graph.get_children().any(func(n): return n is GraphNode and n.get_id() == "n%d" % next_id):
+		next_id += 1
+	var text_node = build_node(data, "n%d" % next_id, "", true)
+	next_id += 1
+	graph.move_child(text_node, node.get_index() + (0 if is_end else 1))
+	for c in graph.get_connection_list():
+		if c["from_node"] != node.name and c["to_node"] != node.name:
+			continue
+		graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+		if is_end and c["from_node"] == node.name:
+			continue  # it ends here: every exit of the text leads to the End
+		graph.connect_node(text_node.name if c["from_node"] == node.name else c["from_node"], c["from_port"],
+				text_node.name if c["to_node"] == node.name else c["to_node"], c["to_port"])
+	node.clear_content()
+	node.set_type(node.get_type(), true)
+	if is_end:
+		for port in text_node.output_count():
+			graph.connect_node(text_node.name, port, node.name, 0)
+	else:
+		graph.connect_node(node.name, 0, text_node.name, 0)
+	# the text stays where it was; the Start or End goes beside it, lower if something is there
+	var spot := Rect2(text_node.position_offset, node.size)
+	spot.position.x += text_node.size.x + POINTER_GAP if is_end else -node.size.x - POINTER_GAP
+	var others := dialogue_nodes().filter(func(n): return n != node)
+	while others.any(func(n): return spot.grow(graph.snapping_distance).intersects(Rect2(n.position_offset, n.size))):
+		spot.position.y += graph.snapping_distance
+	node.position_offset = spot.position
+	Log.d("type", "The text of %s moved to %s" % [node.get_id(), text_node.get_id()])
+	return true
 
 
 ## When you finish typing an id: an Auto node whose id matches a colour rule with a "type"

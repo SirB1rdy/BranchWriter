@@ -21,7 +21,7 @@ class_name BWPanels
 var ed: BWEditor
 
 const MARGIN := 12.0       # how far a floating window stays inside the canvas
-const GAP := 4.0           # space between a top and a bottom window in a sidebar
+const GAP := 0.0           # space between a top and a bottom window in a sidebar (a line divides them)
 const EDGE := 10.0         # how close to a window's edge the mouse must be to resize it
 const UNDOCK_DISTANCE := 8.0  # how far a docked window must be dragged before it comes off its side
 const SNAP := 60.0         # how close to a canvas side a dragged window docks
@@ -34,7 +34,7 @@ const DOCK_ITEMS := [      # the Dock menu: label, side, slot
 	["Right: top", "right", "top"], ["Right: bottom", "right", "bottom"], ["Right: full height", "right", "full"],
 ]
 
-var canvas: Control           # the area under the toolbar; the windows lie over it
+var canvas: Control           # the area under the top bar; the windows lie over it
 var view: Control             # the chart with its minimap and Find bar (always the full canvas)
 var preview: Panel            # the blue box that shows where a dragged window will dock
 var backgrounds := {}         # side -> the sidebar background Panel
@@ -51,25 +51,13 @@ func setup(p_canvas: Control, p_view: Control) -> void:
 	view = p_view
 	for side in ["left", "right"]:
 		var bg := Panel.new()
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.085, 0.085, 0.095, 0.97)
-		sb.border_color = Color(1, 1, 1, 0.1)
-		if side == "left":
-			sb.border_width_right = 1
-		else:
-			sb.border_width_left = 1
-		bg.add_theme_stylebox_override("panel", sb)
+		bg.add_theme_stylebox_override("panel", BWTheme.box("sidebar." + side))  # colour.sidebar.*
 		bg.mouse_filter = Control.MOUSE_FILTER_STOP  # clicks on an empty part don't reach the chart
 		bg.visible = false
 		canvas.add_child(bg)
 		backgrounds[side] = bg
 	preview = Panel.new()
-	var psb := StyleBoxFlat.new()
-	psb.bg_color = Color(0.35, 0.6, 1.0, 0.18)
-	psb.border_color = Color(0.45, 0.7, 1.0, 0.9)
-	psb.set_border_width_all(2)
-	psb.set_corner_radius_all(4)
-	preview.add_theme_stylebox_override("panel", psb)
+	preview.add_theme_stylebox_override("panel", BWTheme.box("dock_preview"))  # colour.dock_preview.*
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	preview.visible = false
 	canvas.add_child(preview)
@@ -126,7 +114,7 @@ func is_open(key: String) -> bool:
 	return panels.has(key) and panels[key]["panel"].visible
 
 
-## Open or close a window (the Windows menu, its x button, Help > Controls).
+## Open or close a window (the Windows menu, its x button).
 func set_open(key: String, open: bool) -> void:
 	if not panels.has(key):
 		return
@@ -170,6 +158,13 @@ func _process(_delta: float) -> void:
 		var p: Dictionary = panels[key]
 		if not p["panel"].visible:
 			continue
+		# a docked window has no box of its own: the sidebar is its background (theme.gd)
+		var style := "panel"
+		if p["mode"] == "dock":
+			style = "panel.docked_bottom" if p["slot"] == "bottom" else "panel.docked"
+		if p.get("style", "") != style:
+			p["style"] = style
+			p["panel"].add_theme_stylebox_override("panel", BWTheme.box(style))
 		var r := _rect_of(key)
 		if p["panel"].position != r.position or p["panel"].size != r.size:
 			p["panel"].position = r.position

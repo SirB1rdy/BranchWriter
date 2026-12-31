@@ -111,10 +111,10 @@ func refresh_groups() -> void:
 		var i := groups_list.add_item(text)
 		groups_list.set_item_metadata(i, g)
 		groups_list.set_item_icon_modulate(i, Color.WHITE)
-		groups_list.set_item_custom_fg_color(i, Color.html(str(f.get_meta("color", "#ffffff"))).lightened(0.35))
+		groups_list.set_item_custom_fg_color(i, Color.html(str(f.get_meta("color", "#ffffff"))).lerp(BWTheme.colour("colour.text.bright"), 0.35))
 		groups_list.set_item_tooltip(i, "Click: go to %s. Double-click: fold or open it." % g)
 		if i % 2 == 0:
-			groups_list.set_item_custom_bg_color(i, Color(1, 1, 1, 0.06))
+			groups_list.set_item_custom_bg_color(i, BWTheme.colour("colour.list.stripe"))
 		if g == selected:
 			groups_list.select(i)
 	if names.is_empty():

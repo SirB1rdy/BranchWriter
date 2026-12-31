@@ -55,7 +55,7 @@ func show_file_dialog(mode: String) -> void:
 		file_dialog.title = "Open dialogue CSV"
 	elif mode == "check":
 		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		file_dialog.title = "Pick a dialogue to check and play"
+		file_dialog.title = "Pick a dialogue to preview"
 		if ed.current_file != "":
 			file_dialog.current_path = ed.current_file  # suggest the open dialogue
 	elif mode == "export":
@@ -412,6 +412,12 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 				missing += 1
 				Log.warn("file", "Node '%s' points to unknown id '%s'" % [row.get("id", ""), target])
 
+	# Start and End only point to a branch: in an older file, their text moves to its own node.
+	var split := 0
+	for node in ed.dialogue_nodes():
+		if ed.split_pointer(node):
+			split += 1
+
 	_open_mark("wires")
 	for g in group_boxes:
 		if ed.grouping.boxes.has(g):
@@ -428,11 +434,15 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 	_open_mark("groups")
 	ed.current_file = path
 	ed.reset_history()
+	if split > 0:
+		set_dirty(true)  # (the file itself only changes when you save)
 	_open_mark("history")
 	_open_t = 0
 	var msg := "Opened %s (%d nodes)" % [path.get_file(), rows.size()]
 	if not placed:
 		msg += ", no positions in the file so it was tidied"
+	if split > 0:
+		msg += ", the text of %d Start or End node(s) moved to its own node (save to keep it)" % split
 	if missing > 0:
 		msg += ", %d links point to ids that don't exist" % missing
 	ed.set_status(msg)
@@ -444,7 +454,6 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 # Unsaved changes: the * in the title, and asking before they are lost
 # ============================================================================
 
-var save_button: Button
 var unsaved_dialog: ConfirmationDialog
 var dirty := false                  # unsaved changes since the last save/open/new
 var _after_unsaved := Callable()     # what to do after the unsaved-changes question
@@ -453,10 +462,10 @@ var after_save := Callable()        # what to do after a Save-as dialog finishes
 
 func set_dirty(value: bool) -> void:
 	dirty = value
-	if save_button:
-		save_button.text = "Save *" if dirty else "Save"
 	var file_name := ed.current_file.get_file() if ed.current_file != "" else "Untitled"
 	get_window().title = "%s%s - BranchWriter" % [file_name, " *" if dirty else ""]
+	if ed.file_label:
+		ed.file_label.text = file_name + (" *" if dirty else "")  # the top bar, on the right
 
 
 var quit_dialog: ConfirmationDialog
@@ -475,6 +484,7 @@ func ask_quit() -> void:
 		quit_dialog.title = "Quit"
 		quit_dialog.dialog_text = "Quit BranchWriter?\n(Press Ctrl+Q again to quit.)"
 		quit_dialog.ok_button_text = "Quit"
+		ed.dialog_window(quit_dialog)
 		quit_dialog.confirmed.connect(func(): get_tree().quit())
 		quit_dialog.window_input.connect(func(event: InputEvent):
 			var k := event as InputEventKey

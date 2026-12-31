@@ -1,8 +1,10 @@
 ﻿id,type,speaker,text,prompt,options,conditions,next,group,group_color,group_box,locked,x,y
-start_demo,Start,Narrator,"This dialogue has mistakes on purpose. Try Windows > Problems, View > Show problems on nodes and Windows > Variables.",,,,door,,,,,0,0
-door,Choice,Narrator,A heavy door blocks the way.,What now?,Use the key|Kick it|Wait,has_key|strength >=|,door_open|door_kicked|,,,,,480,0
-door_open,Line,Narrator,The door creaks open.,,,,hallway,,,,,960,-190
-door_kicked,Line,Narrator,Ouch. Nothing comes after this line: a dead end.,,,,,,,,,960,190
-hallway,Choice,Narrator,A long hallway with a second door.,Go on?,Unlock the second door|Go back,has_kye|,end_demo|door,,,,,1440,0
-lost_note,Line,Narrator,"Nothing leads here, so this note can't be reached.",,,,end_demo,,,,,2400,0
-end_demo,End,Narrator,The end.,,,,,,,,,1920,0
+start_demo,Start,,,,,,demo_intro,,,,,0,391
+demo_intro,Line,Narrator,"This dialogue has mistakes on purpose. Try Windows > Problems, View > Show problems on nodes and Windows > Variables.",,,,door,,,,,520,279
+door,Choice,Narrator,A heavy door blocks the way.,What now?,Use the key|Kick it|Wait,has_key|strength >=|,door_open|door_kicked|,,,,,1060,196
+door_open,Line,Narrator,The door creaks open.,,,,hallway,,,,,1580,61
+door_kicked,Line,Narrator,Ouch. Nothing comes after this line: a dead end.,,,,,,,,,1580,496
+hallway,Choice,Narrator,A long hallway with a second door.,Go on?,Unlock the second door|Go back,has_kye|,the_end|door,,,,,2120,-3
+lost_note,Line,Narrator,"Nothing leads here, so this note can't be reached.",,,,the_end,,,,,2120,724
+the_end,Line,Narrator,The end.,,,,end_demo,,,,,2640,394
+end_demo,End,,,,,,,,,,,3160,506

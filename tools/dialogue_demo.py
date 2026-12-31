@@ -260,10 +260,16 @@ def play(nodes, start, variables):
             print(red(f"\n'{current}' doesn't exist. The dialogue stops here."))
             return
         node = nodes[current]
-        show_node(current, node)
         opts = node["options"]
+        pointer = node["type"] in ("Start", "End") and not node.get("text")  # nothing to show
+        if not pointer:
+            show_node(current, node)
+        elif node["type"] == "Start" and len(opts) == 1 and not opts[0]["text"] and not opts[0]["condition"]:
+            print(dim(f"\n(start: {current})"))
+            current = opts[0]["next"]
+            continue
         if not opts or node["type"] == "End":
-            print(green("\n(end of dialogue)") + dim("  r = restart, b = back, anything else = quit"))
+            print(green("\n(end of dialogue" + (f": {current})" if pointer else ")")) + dim("  r = restart, b = back, anything else = quit"))
             answer = input("> ").strip().lower()
             if answer == "r":
                 history, current = [], start

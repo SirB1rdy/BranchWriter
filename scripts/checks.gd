@@ -13,7 +13,6 @@ class_name BWChecks
 
 var ed: BWEditor
 
-const MARK_COLOR := Color(1.0, 0.62, 0.25)
 ## Words in a condition that aren't variables.
 const KEYWORDS := ["and", "or", "not", "true", "false", "null"]
 
@@ -175,6 +174,7 @@ func reachable_from(start) -> Dictionary:
 # ============================================================================
 
 var _refresh_queued := false
+var problem_count := -1  # after the last change (shown in the status bar); -1 = not worked out yet
 
 ## Something in the chart changed (an undo step, undo/redo, opening a file): update the
 ## problem marks and the Variables panel once, at the end of this frame.
@@ -187,7 +187,9 @@ func chart_changed() -> void:
 
 func _refresh() -> void:
 	_refresh_queued = false
-	var found := problems() if marks_on() or ed.help_tools.problems_panel.visible else []  # once for both
+	var found := problems()  # once for everything below; the status bar shows how many
+	problem_count = found.size()
+	ed.queue_counts()
 	refresh_marks(found)
 	if ed.variables.is_open():
 		ed.variables.refresh()
@@ -231,8 +233,7 @@ func refresh_marks(found = null) -> void:
 			continue
 		if label == null:
 			label = Label.new()
-			label.add_theme_font_size_override("font_size", 12)
-			label.add_theme_color_override("font_color", MARK_COLOR)
+			label.theme_type_variation = "BWProblemMark"  # colour.node.problem_mark, font.size.small
 			label.mouse_filter = Control.MOUSE_FILTER_STOP  # its own tooltip: hover it for the reasons
 			label.mouse_default_cursor_shape = Control.CURSOR_HELP
 			node.get_titlebar_hbox().add_child(label)

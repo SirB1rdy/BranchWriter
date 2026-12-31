@@ -1,6 +1,6 @@
 extends Control
 class_name BWHelpTools
-## Help (Controls, README, About), Tools > Check and play a dialogue, the Problems window and the
+## Help (Controls, README, About), Tools > Preview dialogue, the Problems window and the
 ## welcome on the first launch.
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
@@ -21,84 +21,94 @@ const README_URL := REPO_URL + "#readme"
 
 ## Help > About: what's new in this version (update it with each release).
 const WHATS_NEW := [
-	"Windows menu: Variables, Problems, Groups and Controls windows, docked in a sidebar or floating",
-	"Variables: every variable in the conditions and where it's used; rename one everywhere",
-	"Find and replace (Ctrl+H)",
-	"Problems are checked inside BranchWriter: Show problems needs no Python, and View > Show problems on nodes marks them",
-	"File > Export: clean CSV, clean JSON or full JSON; File > Import JSON",
-	"Right-click a wire to go to either end or delete it (Ctrl+right-click deletes)",
-	"Ctrl+Q asks before quitting",
-	"New examples: tavern_hub, quest_variables and problems_demo",
+	"A new look and its own icon: a slim top bar with undo and redo, and a status bar with nodes, selection, problems and zoom",
+	"Themes: View > Theme switches between BranchWriter, Light, Classic and High contrast; duplicate one into a file and change it, or drop a theme file on the window",
+	"Start and End nodes only point to a branch: text in an older file's Start or End moves to its own node when you open it",
+	"Edit > Preferences (Ctrl+,): theme, canvas, Tidy and keyboard settings in one place",
+	"Change any shortcut in Preferences > Keyboard; the Controls list follows your keys",
+	"Search for an action (Shift+:): type part of its name and press Enter",
+	"Interface size in Preferences > Appearance, for large or sharp screens",
+	"Click the problem count in the status bar for the Problems window, the zoom for 100%",
+	"Text and icons on the canvas are sharp when you zoom in",
+	"Menus stay open while you tick options, like the Windows menu",
+	"Help > Controls is a page in Preferences with clearer categories; Windows > Controls stays a window you can dock",
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
-var controls_panel: PanelContainer  # Help > Controls / Windows > Controls
+var controls_panel: PanelContainer  # Windows > Controls: a window you can dock or move
+var _key_texts: Array = []  # [WeakRef to a Label, its text with {action} places]: refresh_controls()
 
 
 ## Help > Controls: a two-column table (what you want to do | how).
 const CONTROLS := [
 	["Canvas", ""],
 	["Canvas menu", "Right-click empty canvas"],
-	["New node at the mouse", "Space or N"],
-	["New connected node", "Drag a wire onto empty canvas"],
 	["Pan", "Middle-mouse drag"],
-	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; Ctrl+= / Ctrl+-, Ctrl+0 to reset"],
-	["Tidy layout", "Ctrl+T or the Tidy button"],
-	["Focus", "F: zoom to the selected nodes (or the whole chart)"],
-	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
-	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
-	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
-	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
-	["Groups list", "Windows > Groups: click a group to go to it; double-click to fold or open it"],
-	["Dock or move a window", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
-	["Resize a window", "Drag its edges; a docked one's edge all the way makes it full height"],
-	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
-	["Nodes", ""],
-	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
+	["Zoom", "Scroll; Ctrl+middle-mouse drag for a fast zoom; {view.zoom_in} / {view.zoom_out}, {view.zoom_reset} to reset"],
+	["Focus", "{view.focus}: zoom to the selected nodes (or the whole chart)"],
+	["New node at the mouse", "{node.add}"],
+	["New connected node", "Drag a wire onto empty canvas"],
+	["Tidy layout", "{view.tidy} or View > Tidy layout"],
+	["Tidy style", "View > Tidy style: compact, or spacious and easier to read; and whether Tidy also tidies inside each group"],
+	["Selecting", ""],
 	["Select", "Click a node; Ctrl+click to add"],
 	["Box select", "Left-drag on empty canvas"],
-	["Select all", "Ctrl+A"],
-	["Find a node", "Ctrl+F: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
-	["Find and replace", "Ctrl+H: Replace = the shown node, All = every found node (ids stay as they are)"],
-	["Copy / cut / paste", "Ctrl+C / Ctrl+X / Ctrl+V"],
-	["Duplicate", "Ctrl+D"],
-	["Delete selected", "Delete"],
+	["Select all", "{edit.select_all}"],
+	["Nodes", ""],
+	["Node menu (type, duplicate, copy, cut, delete)", "Right-click a node (not inside a text box)"],
+	["Copy / cut / paste", "{edit.copy} / {edit.cut} / {edit.paste}"],
+	["Duplicate", "{edit.duplicate}"],
+	["Delete selected", "{edit.delete}"],
 	["Delete one node", "Ctrl+right-click it"],
 	["Make a node bigger", "Drag its bottom-right corner (the text boxes grow with it)"],
-	["Groups", ""],
-	["Group the selected nodes", "Ctrl+G (Node menu, or right-click a node)"],
-	["Add to / take out of a group", "Drag a node onto a group's box / drag it away from the group"],
-	["Take selected nodes out", "Ctrl+Shift+G"],
-	["Lock / unlock (Tidy leaves them alone)", "Ctrl+L on the selected nodes or group box (Node menu, right-click a node or a box)"],
-	["Select a group", "Click an empty spot inside its box"],
-	["Fold / open a group", "Click its title bar (dragging the bar moves the box), or right-click the box"],
-	["Make a group's box bigger", "Drag its left, right or bottom edge (or a corner)"],
-	["Rename, colour, ungroup", "Right-click the group's box"],
-	["Tidy inside one group", "Select its box (click an empty spot inside it), then Ctrl+T"],
 	["Wires", ""],
 	["Connect", "Drag from an output dot to an input dot"],
 	["Disconnect", "Drag a wire off its input dot"],
 	["Delete a wire", "Ctrl+right-click it, or right-click it for its menu (go to either end, delete)"],
-	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
-	["Tidy style", "View > Tidy style: compact, or spacious and easier to read; and whether Tidy also tidies inside each group"],
 	["See a node's wires", "Select the node: its wires light up"],
+	["Follow a long wire", "Hover it to light it up; click it to jump to its other end (from the selected node to the other one)"],
+	["Groups", ""],
+	["Group the selected nodes", "{node.group} (Node menu, or right-click a node)"],
+	["Add to / take out of a group", "Drag a node onto a group's box / drag it away from the group"],
+	["Take selected nodes out", "{node.ungroup}"],
+	["Lock / unlock (Tidy leaves them alone)", "{node.lock} on the selected nodes or group box (Node menu, right-click a node or a box)"],
+	["Select a group", "Click an empty spot inside its box"],
+	["Fold / open a group", "Click its title bar (dragging the bar moves the box), or right-click the box"],
+	["Make a group's box bigger", "Drag its left, right or bottom edge (or a corner)"],
+	["Rename, colour, ungroup", "Right-click the group's box"],
+	["Tidy inside one group", "Select its box (click an empty spot inside it), then {view.tidy}"],
+	["Find", ""],
+	["Find a node", "{edit.find}: by id, speaker, text or option. Enter = next, Shift+Enter = previous, Esc closes"],
+	["Find and replace", "{edit.replace}: Replace = the shown node, All = every found node (ids stay as they are)"],
+	["Problems and variables", ""],
+	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
+	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
+	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
+	["Preview a dialogue", "Tools > Preview dialogue: checks it and plays it through (needs Python 3)"],
+	["Windows", ""],
+	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
+	["Groups list", "Windows > Groups: click a group to go to it; double-click to fold or open it"],
+	["Dock or move a window", "Drag its title bar against a side to put it in a sidebar, or away to float; or its Dock menu"],
+	["Resize a window", "Drag its edges; a docked one's edge all the way makes it full height"],
 	["Files and undo", ""],
-	["New / Open", "Ctrl+N / Ctrl+O"],
-	["Save / Save as", "Ctrl+S / Ctrl+Shift+S"],
+	["New / Open", "{file.new} / {file.open}"],
+	["Save / Save as", "{file.save} / {file.save_as}"],
 	["Export", "File > Export: Clean CSV, Clean JSON (for the game) or Full JSON (everything)"],
 	["Import a JSON", "File > Import JSON; it asks where to save it as a CSV"],
-	["Undo / redo", "Ctrl+Z / Ctrl+Shift+Z (in a text box: that text only)"],
-	["Quit", "Ctrl+Q, then Ctrl+Q again (or Quit) to confirm; with unsaved changes it asks to save"],
+	["Undo / redo", "{edit.undo} / {edit.redo} or the arrows in the top bar (in a text box: that text only)"],
+	["Quit", "{file.quit}, then {file.quit} again (or Quit) to confirm; with unsaved changes it asks to save"],
+	["Settings", ""],
+	["Preferences", "{edit.preferences} or Edit > Preferences: theme, canvas, Tidy and keys; Esc closes it"],
+	["Search for an action", "{edit.commands}: type part of its name, Enter runs it (themes too)"],
+	["Interface size", "Edit > Preferences > Appearance; {view.ui_scale_reset} puts it back to 100%"],
+	["Change a shortcut", "Edit > Preferences > Keyboard; this list follows your keys"],
 ]
 
 
 func build_about_dialog() -> void:
 	about_dialog = AcceptDialog.new()
 	about_dialog.title = "About BranchWriter"
-	about_dialog.ok_button_text = "Close"
-	var buttons := about_dialog.get_ok_button().get_parent() as HBoxContainer
-	if buttons:
-		buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	ed.temporary_window(about_dialog)
 	about_text = RichTextLabel.new()
 	about_text.bbcode_enabled = true
 	about_text.fit_content = true
@@ -154,31 +164,46 @@ func build_controls_panel(canvas: Control) -> void:
 	close.pressed.connect(func(): ed.panels.set_open("controls", false))
 	head.add_child(close)
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 40)
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.custom_minimum_size = Vector2(0, 40)
+	scroll.add_child(controls_rows())
+	box.add_child(scroll)
+	canvas.add_child(controls_panel)
+	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
+
+
+## The list of controls (a two-column table), for the window and for Preferences > Controls.
+func controls_rows() -> VBoxContainer:
 	# One row per control, every other row a bit lighter so it's clear which keys go with which line
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 0)
-	scroll.add_child(rows)
-	box.add_child(scroll)
 	var stripe := 0
+	var first := true
 	for row in CONTROLS:
 		var header: bool = row[1] == ""
 		var panel := PanelContainer.new()
-		var style := StyleBoxFlat.new()
+		if header:
+			# a category: bold, larger, the full width, a line under it and room above it
+			panel.add_theme_stylebox_override("panel", BWTheme.box("list.heading_first" if first else "list.heading"))
+			var title := Label.new()
+			title.text = row[0]
+			title.theme_type_variation = "BWHelpHeading"
+			panel.add_child(title)
+			rows.add_child(panel)
+			stripe = 0  # each category starts with a light row
+			first = false
+			continue
+		var striped := stripe % 2 == 0
+		var style := BWTheme.tracked_box("colour.list.stripe") if striped else StyleBoxFlat.new()
 		style.content_margin_left = 8
 		style.content_margin_right = 8
 		style.content_margin_top = 4
 		style.content_margin_bottom = 4
-		if header:
+		if not striped:
 			style.bg_color = Color(0, 0, 0, 0)
-			style.content_margin_top = 12 if stripe > 0 else 4
-			stripe = 0  # each section starts with a light row
-		else:
-			style.bg_color = Color(1, 1, 1, 0.06 if stripe % 2 == 0 else 0.0)
-			stripe += 1
+		stripe += 1
 		panel.add_theme_stylebox_override("panel", style)
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 12)
@@ -186,22 +211,42 @@ func build_controls_panel(canvas: Control) -> void:
 		var what := Label.new()
 		var how := Label.new()
 		what.text = row[0]
-		how.text = row[1]
+		how.text = keys_in(row[1])
+		if "{" in row[1]:
+			_key_texts.append([weakref(how), row[1]])
 		# the same proportions on every row, so the two columns line up
 		for label in [what, how]:
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		what.size_flags_stretch_ratio = 2.0
 		how.size_flags_stretch_ratio = 3.0
-		if header:
-			what.add_theme_color_override("font_color", Color(0.65, 0.75, 1.0))
-		else:
-			what.modulate = Color(1, 1, 1, 0.75)
+		what.theme_type_variation = "BWHelpText"
 		line.add_child(what)
 		line.add_child(how)
 		rows.add_child(panel)
-	canvas.add_child(controls_panel)
-	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
+	return rows
+
+
+## A row's text with each {action} replaced by its keys now ("Ctrl+Z", "Space or N").
+func keys_in(text: String) -> String:
+	var out := text
+	for id in ed.shortcuts.ids():
+		var place := "{%s}" % id
+		if place in out:
+			var keys: Array = ed.shortcuts.keys(id).map(func(k): return BWShortcuts.pretty(k))
+			out = out.replace(place, " or ".join(PackedStringArray(keys)) if not keys.is_empty() else "(no key)")
+	return out
+
+
+## A shortcut changed (Preferences > Keyboard): both Controls lists show the new keys.
+func refresh_controls() -> void:
+	var alive: Array = []
+	for entry in _key_texts:
+		var label = entry[0].get_ref()
+		if label != null:
+			label.text = keys_in(entry[1])
+			alive.append(entry)
+	_key_texts = alive
 
 
 ## Help > Open README: the README next to the .exe in your default app, or the GitHub page.
@@ -215,13 +260,13 @@ func open_readme() -> void:
 
 
 # ============================================================================
-# Tools: check and play a dialogue with the Python checker
+# Tools: preview a dialogue (check and play it) with the Python checker
 # ============================================================================
 
 const CHECKER_SCRIPT := "tools/dialogue_demo.py"  # next to the .exe (or in the project folder)
 
 
-## Tools > Check and play a dialogue: save first if needed (the checker reads the file), then pick a CSV.
+## Tools > Preview dialogue: save first if needed (the checker reads the file), then pick a CSV.
 func start_checker() -> void:
 	# deferred: after "Save" in the unsaved question, a Save-as dialog may only just be closing
 	ed.files.confirm_unsaved(func(): ed.files.show_file_dialog.call_deferred("check"))
@@ -248,7 +293,7 @@ func run_checker(csv_path: String) -> void:
 	var lines := [
 		"@echo off",
 		"chcp 65001 >nul",
-		"title BranchWriter - check and play %s" % csv_path.get_file(),
+		"title BranchWriter - preview %s" % csv_path.get_file(),
 		"set \"SCRIPT=%s\"" % script_path.replace("/", "\\"),
 		"set \"CSV=%s\"" % csv_path.replace("/", "\\"),
 		"where py >nul 2>nul || goto try_python",
@@ -349,7 +394,7 @@ func show_problems(found = null) -> void:
 		problems_list.set_item_metadata(i, p["node"])
 		problems_list.set_item_tooltip(i, text)
 		if i % 2 == 0:  # every other line a bit lighter, like the Controls list
-			problems_list.set_item_custom_bg_color(i, Color(1, 1, 1, 0.06))
+			problems_list.set_item_custom_bg_color(i, BWTheme.colour("colour.list.stripe"))
 	var file_name := ed.current_file.get_file() if ed.current_file != "" else "this dialogue"
 	problems_title.text = "Problems in %s: %d" % [file_name, _problem_count]
 	if _problem_count == 0:
@@ -381,18 +426,19 @@ const WELCOME_TEXT := """[b]BranchWriter[/b] turns a branching conversation into
 
 [b]Choices[/b]  Click [b]+ Add option[/b] to give the player choices, one exit each. Put a condition in the [i]if...[/i] box, like [code]gold >= 5[/code], to only show that option when it's true.
 
-[b]Node types[/b]  Right-click a node to make it a Start, Line, Choice or End node. Ids that start with [code]start_[/code] or [code]end_[/code] do this by themselves.
+[b]Node types[/b]  Right-click a node to make it a Start, Line, Choice or End node. A Start only points to the first line and an End marks where a branch ends. Ids that start with [code]start_[/code] or [code]end_[/code] do this by themselves.
 
 [b]Handy keys[/b]  Ctrl+T tidies the layout, Ctrl+Z undoes, Ctrl+S saves. [b]Help > Controls[/b] lists every shortcut.
 
-[b]Testing[/b]  [b]Tools > Check and play a dialogue[/b] finds mistakes and lets you play the dialogue through (needs Python 3).
+[b]Testing[/b]  [b]Tools > Preview dialogue[/b] finds mistakes and lets you play the dialogue through (needs Python 3).
 
 Open the example to see all of this in one dialogue?"""
 
 
 ## On the very first launch: show the welcome. Afterwards only via Help > Welcome.
+## At start: the first time, or every time when Preferences > General says so.
 func show_welcome_once() -> void:
-	if ed.get_setting("welcome_shown", false):
+	if ed.get_setting("welcome_shown", false) and not ed.get_setting("welcome_on_start", false):
 		return
 	ed.set_setting("welcome_shown", true)
 	Log.d("start", "First launch: showing the welcome")
@@ -405,6 +451,7 @@ func show_welcome() -> void:
 		welcome_dialog.title = "Welcome to BranchWriter"
 		welcome_dialog.ok_button_text = "Open the example"
 		welcome_dialog.cancel_button_text = "Start blank"
+		ed.dialog_window(welcome_dialog)  # (a choice: closing it with the x means Start blank)
 		var text := RichTextLabel.new()
 		text.bbcode_enabled = true
 		text.text = WELCOME_TEXT

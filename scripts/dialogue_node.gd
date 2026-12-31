@@ -29,9 +29,14 @@ signal id_finished
 
 const ComboField = preload("res://scripts/combo_field.gd")
 const Log = preload("res://scripts/debug_log.gd")
-const PORT_COLOR := Color(0.85, 0.85, 0.85)
-const OPTION_STRIPE := Color(1, 1, 1, 0.06)  # every other option row, so it's clear which dot is whose
+# (colours and sizes come from the theme: theme.gd, colour.node.* and colour.wire.port)
 const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  reputation >= 3 and not angry\nLeave empty to always show it."
+## How much of an option row the option text gets; the condition gets the rest. A sum of
+## halves (19/32), so Godot's container shares out every pixel: with 1.4 to 1 it lost one.
+const OPTION_TEXT_SHARE := 0.59375
+
+## Two of the canvas' big squares, so nodes line up with the grid.
+const WIDTH := 400.0
 
 var _id_edit: LineEdit
 var _editors := {}               # field name -> the Control that edits it
@@ -50,7 +55,6 @@ var _dragged_height := 0.0       # how tall you made the node by dragging its co
 static var row_sizes := {}
 ## Sizes inside the full rows, so a light node can draw what they look like (measure_rows()).
 static var row_parts := {}
-const CONDITION_TINT := Color(1.0, 0.9, 0.55)
 static var _tinted_boxes := {}   # tint -> the text box style with that tint (drawn by light nodes)
 var full := true
 var _data := {"id": "", "fields": {}, "options": [""], "conditions": [""]}  # a light node's values
@@ -70,7 +74,7 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	resize_request.connect(func(new_size: Vector2):
 		_dragged_height = new_size.y  # remembered, so the node doesn't snap back when it changes
 		size = new_size)
-	custom_minimum_size = Vector2(380, 0)
+	custom_minimum_size = Vector2(WIDTH, 0)
 	_make_opaque()
 	_fallback_color = color_hex
 	_color_rules = color_rules
@@ -152,6 +156,7 @@ func _build_light() -> void:
 func _placeholder(key: String) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = row_sizes.get(key, Vector2(0, 30))
+	c.set_meta("row_key", key)  # (restyle() sizes it again when the theme changes)
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE  # clicks go to the node (select, drag)
 	return c
 
@@ -186,11 +191,7 @@ func make_full() -> void:
 	full = true
 	_clear_rows()
 	_build_full()
-	_reapply(keep)
-	# The text boxes fade in over what the light node drew (nearly the same picture).
-	for child in get_children():
-		child.modulate.a = 0.55
-		create_tween().tween_property(child, "modulate:a", 1.0, 0.12)
+	_reapply(keep)  # (no fade: the light node drew the same picture, so a fade is a flash)
 
 
 func _clear_rows() -> void:
@@ -290,7 +291,7 @@ func _add_field(field: Dictionary) -> void:
 	var box := VBoxContainer.new()
 	var label := Label.new()
 	label.text = field_name
-	label.modulate = Color(1, 1, 1, 0.6)
+	label.theme_type_variation = "BWFieldLabel"
 	box.add_child(label)
 
 	var editor: Control
@@ -399,13 +400,14 @@ func add_output() -> void:
 	var text_edit := LineEdit.new()
 	text_edit.placeholder_text = "option (empty = just next)"
 	text_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text_edit.size_flags_stretch_ratio = 1.4
+	text_edit.size_flags_stretch_ratio = OPTION_TEXT_SHARE
 	text_edit.text_changed.connect(func(_t: String): _update_color())
 
 	var cond_edit := LineEdit.new()
 	cond_edit.placeholder_text = "if... (optional)"
 	cond_edit.tooltip_text = CONDITION_TOOLTIP
 	cond_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cond_edit.size_flags_stretch_ratio = 1.0 - OPTION_TEXT_SHARE
 	cond_edit.text_changed.connect(func(_t: String):
 		_tint_condition(cond_edit)
 		_update_color())
@@ -509,7 +511,8 @@ func get_type() -> String:
 
 
 ## Change the node's type: its colour and which fields/options are shown.
-## Hidden fields keep their text, so switching back brings it back.
+## Hidden fields keep their text, so switching back brings it back. (Text in a node that
+## becomes a pointer moves to a node of its own: BWEditor.split_pointer().)
 func set_type(type_name: String, quiet := false) -> void:
 	if type_name != "" and not _types.has(type_name):
 		Log.warn("type", "Unknown node type '%s' on %s, using Auto" % [type_name, get_id()])
@@ -517,8 +520,8 @@ func set_type(type_name: String, quiet := false) -> void:
 	_node_type = type_name
 	var hidden_fields: Array = _types.get(type_name, {}).get("hide", [])
 	for field_name in _field_boxes:
-		_field_boxes[field_name].visible = not hidden_fields.has(field_name)
-	var hide_options := hidden_fields.has("options")
+		_field_boxes[field_name].visible = not (hidden_fields.has(field_name) or is_pointer())
+	var hide_options := outputs_hidden() or single_exit()
 	for row in _output_rows:
 		row.visible = not hide_options
 	_add_button.visible = not hide_options
@@ -540,11 +543,60 @@ func outputs_hidden() -> bool:
 	return _types.get(_node_type, {}).get("hide", []).has("options")
 
 
+## True when this node's type has exactly one exit, a plain "next" (e.g. Start): its dot is
+## on the id row and there are no option rows.
+func single_exit() -> bool:
+	return _types.get(_node_type, {}).get("hide", []).has("choices")
+
+
+## True when this node's type hides every field (e.g. Start and End): it only points to a branch.
+func is_pointer() -> bool:
+	return _types.get(_node_type, {}).get("hide", []).has("fields")
+
+
+## Something was written in this node: a text in one of its fields, an option or a condition.
+## (A speaker alone doesn't count: without a text there's no line.)
+func has_content() -> bool:
+	for field in _fields:
+		var field_name := str(field.get("name", "?"))
+		if _field_types[field_name] in ["string", "multiline"]:
+			var value := get_field(field_name)
+			if value.strip_edges() != "" and value != str(field.get("default", "")):
+				return true
+	return has_choices()
+
+
+## An option text or a condition, or (when the type can have exits) several exits.
+func has_choices() -> bool:
+	if output_count() > 1 and not outputs_hidden():
+		return true
+	for port in output_count():
+		if get_output_label(port).strip_edges() != "" or get_output_condition(port) != "":
+			return true
+	return false
+
+
+## Empty every field and leave one plain exit.
+func clear_content() -> void:
+	for field_name in _field_types:
+		set_field(field_name, _empty_value(field_name))
+	while _output_rows.size() > 1:
+		var row: Control = _output_rows.pop_back()
+		remove_child(row)
+		row.queue_free()
+		if not full:
+			_data["options"].pop_back()
+			_data["conditions"].pop_back()
+	set_output_label(0, "")
+	set_output_condition(0, "")
+	_dragged_height = 0.0
+
+
 # ---------------------------------------------------------------- visuals
 
 ## A filled-in condition gets a yellow tint so conditional options stand out.
 func _tint_condition(le: LineEdit) -> void:
-	le.modulate = Color(1.0, 0.9, 0.55) if le.text.strip_edges() != "" else Color.WHITE
+	le.modulate = BWTheme.colour("colour.node.condition_tint") if le.text.strip_edges() != "" else Color.WHITE
 
 
 ## Colour from the first rule in node_types.json that matches this node.
@@ -597,10 +649,11 @@ func _any_match(needles, test: Callable) -> bool:
 
 func _refresh_slots() -> void:
 	clear_all_slots()
-	set_slot(0, not input_hidden(), 0, PORT_COLOR, false, 0, PORT_COLOR)  # no entry dot for e.g. Start
-	var hide_outputs := outputs_hidden()
+	var port_colour := BWTheme.colour("colour.wire.port")
+	set_slot(0, not input_hidden(), 0, port_colour, single_exit(), 0, port_colour)  # no entry dot for e.g. Start
+	var hide_outputs := outputs_hidden() or single_exit()
 	for row in _output_rows:
-		set_slot(row.get_index(), false, 0, PORT_COLOR, not hide_outputs, 0, PORT_COLOR)
+		set_slot(row.get_index(), false, 0, port_colour, not hide_outputs, 0, port_colour)
 		if full:  # the remove button is greyed out when this is the only exit
 			(row.get_child(2) as Button).disabled = _output_rows.size() <= 1
 		row.queue_redraw()  # which rows are striped depends on their order
@@ -614,7 +667,7 @@ func _draw_option_stripe(row: Control) -> void:
 		return
 	var gap := float(get_theme_constant("separation"))
 	# the row draws it under its text boxes, stretched from the node's left edge to its right edge
-	row.draw_rect(Rect2(Vector2(-row.position.x, -gap / 2.0), Vector2(size.x, row.size.y + gap)), OPTION_STRIPE)
+	row.draw_rect(Rect2(Vector2(-row.position.x, -gap / 2.0), Vector2(size.x, row.size.y + gap)), BWTheme.colour("colour.node.option_stripe"))
 
 
 ## Godot's default node background is see-through, so wires behind a node show through
@@ -627,14 +680,8 @@ static var _opaque := {}
 func _make_opaque() -> void:
 	for style_name in ["panel", "panel_selected"]:
 		if not _opaque.has(style_name):
-			var sb := get_theme_stylebox(style_name)
-			var solid: StyleBoxFlat
-			if sb is StyleBoxFlat:
-				solid = sb.duplicate()
-			else:
-				solid = StyleBoxFlat.new()
-				solid.bg_color = Color(0.12, 0.12, 0.13)
-				solid.set_content_margin_all(12)
+			var solid: StyleBoxFlat = get_theme_stylebox(style_name).duplicate()
+			solid.bg_color = BWTheme.colour("colour.node.background")
 			solid.bg_color.a = 1.0
 			_opaque[style_name] = solid
 		add_theme_stylebox_override(style_name, _opaque[style_name])
@@ -664,8 +711,8 @@ func _apply_color(hex: String) -> void:
 			sb.content_margin_right = 10
 			sb.content_margin_top = 6
 			sb.content_margin_bottom = 6
-			sb.corner_radius_top_left = 6
-			sb.corner_radius_top_right = 6
+			sb.corner_radius_top_left = int(BWTheme.size("size.radius.node_title"))
+			sb.corner_radius_top_right = sb.corner_radius_top_left
 			pair[style_name] = sb
 		_title_styles[hex] = pair
 	for style_name in ["titlebar", "titlebar_selected"]:
@@ -726,6 +773,38 @@ func _draw_line_text(c: Control, r: Rect2, sb: StyleBox, text: String, col: Colo
 	c.draw_string(font, Vector2(r.position.x + left, y), text, align, width, fs, col)
 
 
+## The text of a multiline box, with every line where TextEdit puts it: it wraps a little
+## before the edge, and earlier still when the text doesn't fit: then there's a scrollbar.
+func _draw_wrapped_text(c: Control, r: Rect2, sb: StyleBox, text: String) -> void:
+	var font := _font(c, "TextEdit")
+	var fs := _font_size(c, "TextEdit")
+	var inner := Rect2(r.position + sb.get_offset(), r.size - sb.get_minimum_size())
+	var row_h := int(font.get_height(fs)) + c.get_theme_constant("line_spacing", "TextEdit")
+	var rows := int(inner.size.y / row_h)
+	var para := TextParagraph.new()
+	para.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	para.width = inner.size.x - c.get_theme_constant("wrap_offset", "TextEdit")
+	if text != "":
+		para.add_string(text, font, fs)
+	var too_long := para.get_line_count() > rows
+	if too_long:
+		var bar_w: float = row_parts.get("scrollbar", 8.0)
+		para.width -= bar_w
+		# the scrollbar, at the top, as long as Godot makes it
+		var grabber := c.get_theme_stylebox("grabber", "VScrollBar")
+		var track := c.get_theme_stylebox("scroll", "VScrollBar")
+		var least := grabber.get_minimum_size().y
+		var room := inner.size.y - track.get_minimum_size().y - least
+		var length := room * (inner.size.y / row_h) / para.get_line_count() + least
+		c.draw_style_box(grabber, Rect2(r.end.x - bar_w, inner.position.y + track.get_margin(SIDE_TOP), bar_w, length))
+	# the last line may be cut in half by the box's edge (only then: clipping costs a draw call)
+	RenderingServer.canvas_item_set_clip(c.get_canvas_item(), too_long)
+	var colour := c.get_theme_color("font_color", "TextEdit")
+	for i in mini(para.get_line_count(), rows + 1):
+		var y := i * row_h + int((row_h - para.get_line_size(i).y) / 2.0)
+		para.draw_line(c.get_canvas_item(), inner.position + Vector2(0, y), i, colour)
+
+
 func _draw_button(c: Control, r: Rect2, text: String, disabled := false) -> void:
 	var sb := c.get_theme_stylebox("disabled" if disabled else "normal", "Button")
 	c.draw_style_box(sb, r)
@@ -747,7 +826,7 @@ func _draw_field_row(c: Control, field_name: String) -> void:
 	var font := _font(c, "Label")
 	var fs := _font_size(c, "Label")
 	var y := (label_size.y - font.get_height(fs)) / 2.0 + font.get_ascent(fs)
-	c.draw_string(font, Vector2(0, y), field_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, c.get_theme_color("font_color", "Label") * Color(1, 1, 1, 0.6))
+	c.draw_string(font, Vector2(0, y), field_name, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, BWTheme.colour("colour.node.field_label"))
 	var top: float = label_size.y + row_parts.get("vsep", 4.0)
 	var r := Rect2(0, top, c.size.x, c.size.y - top)
 	var value := get_field(field_name)
@@ -755,15 +834,7 @@ func _draw_field_row(c: Control, field_name: String) -> void:
 		"multiline":
 			var sb := c.get_theme_stylebox("normal", "TextEdit")
 			c.draw_style_box(sb, r)
-			if value != "":
-				var tf := _font(c, "TextEdit")
-				var tfs := _font_size(c, "TextEdit")
-				var inner := Rect2(r.position + Vector2(sb.get_margin(SIDE_LEFT), sb.get_margin(SIDE_TOP)),
-						r.size - Vector2(sb.get_margin(SIDE_LEFT) + sb.get_margin(SIDE_RIGHT), sb.get_margin(SIDE_TOP) + sb.get_margin(SIDE_BOTTOM)))
-				var line_h := tf.get_height(tfs) + c.get_theme_constant("line_spacing", "TextEdit")
-				var lines := maxi(1, int(inner.size.y / line_h))
-				c.draw_multiline_string(tf, inner.position + Vector2(0, tf.get_ascent(tfs)), value, HORIZONTAL_ALIGNMENT_LEFT,
-						inner.size.x, tfs, lines, c.get_theme_color("font_color", "TextEdit"))
+			_draw_wrapped_text(c, r, sb, value)
 		"combo":
 			var drop_w: float = row_parts.get("combo_drop", 28.0)
 			var add_w: float = row_parts.get("combo_add", 28.0)
@@ -799,11 +870,40 @@ func _draw_option_row(c: Control) -> void:
 	var sep: float = row_parts.get("hsep", 4.0)
 	var remove_w: float = row_parts.get("remove", Vector2(24, 0)).x
 	var avail := c.size.x - remove_w - 2.0 * sep
-	var text_w := avail * 1.4 / 2.4  # the option text gets 1.4 parts, the condition 1
+	var text_w := floorf(avail * OPTION_TEXT_SHARE)  # (whole pixels, like the container)
 	var cond := get_output_condition(port)
 	_draw_box(c, Rect2(0, 0, text_w, c.size.y), get_output_label(port), "option (empty = just next)")
-	_draw_box(c, Rect2(text_w + sep, 0, avail - text_w, c.size.y), cond, "if... (optional)", CONDITION_TINT if cond != "" else Color.WHITE)
+	_draw_box(c, Rect2(text_w + sep, 0, avail - text_w, c.size.y), cond, "if... (optional)", BWTheme.colour("colour.node.condition_tint") if cond != "" else Color.WHITE)
 	_draw_button(c, Rect2(c.size.x - remove_w, 0, remove_w, c.size.y), "x", _output_rows.size() <= 1)
+
+
+## The theme changed: forget the styles made from the old one (see restyle()).
+static func clear_style_caches() -> void:
+	_opaque.clear()
+	_title_styles.clear()
+	_tinted_boxes.clear()
+
+
+## The theme changed (BWEditor.apply_theme()): take its styles, colours and the row
+## sizes measured in it (measure_rows() runs first).
+func restyle() -> void:
+	for style_name in ["panel", "panel_selected"]:
+		remove_theme_stylebox_override(style_name)  # so _make_opaque() starts from the new theme
+	_make_opaque()
+	if _current_color != "":
+		_apply_color(_current_color)
+	_refresh_slots()
+	if full:
+		for row in _output_rows:
+			_tint_condition(row.get_child(1) as LineEdit)
+	else:
+		for child in get_children():
+			if child.has_meta("row_key"):
+				var row := child as Control
+				row.custom_minimum_size = row_sizes.get(row.get_meta("row_key"), row.custom_minimum_size)
+	for child in get_children():
+		(child as CanvasItem).queue_redraw()
+	size = Vector2(size.x, _dragged_height)  # the rows may need more or less room now (never less than that)
 
 
 ## Measure a full node's rows once (with these fields, in this theme), so light nodes
@@ -834,6 +934,8 @@ static func measure_rows(parent: Node, fields: Array, lists, types: Dictionary) 
 			parts["combo_drop"] = row.get_child(1).get_combined_minimum_size().x
 			parts["combo_add"] = row.get_child(2).get_combined_minimum_size().x
 			parts["combo_edit"] = row.get_child(0).get_combined_minimum_size()
+		elif editor is TextEdit:
+			parts["scrollbar"] = editor.get_v_scroll_bar().get_combined_minimum_size().x
 	row_parts = parts
 	parent.remove_child(node)
 	node.free()

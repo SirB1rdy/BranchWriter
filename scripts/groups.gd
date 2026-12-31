@@ -61,6 +61,7 @@ func build_group_ui() -> void:
 	add_child(group_menu)
 	name_dialog = ConfirmationDialog.new()
 	name_dialog.title = "Group name"
+	ed.dialog_window(name_dialog)
 	name_edit = LineEdit.new()
 	name_edit.custom_minimum_size = Vector2(320, 0)
 	name_edit.text_submitted.connect(func(_t: String):
@@ -118,7 +119,7 @@ func _ensure_group(group: String, color_hex := "") -> GraphFrame:
 	for c in bar.get_children():
 		if c is Label:
 			c.add_theme_font_size_override("font_size", GROUP_TITLE_SIZE)
-			c.add_theme_color_override("font_color", Color.WHITE)
+			c.theme_type_variation = "BWGroupTitle"  # colour.group.title_text
 	var fold := Button.new()
 	fold.focus_mode = Control.FOCUS_NONE
 	fold.add_theme_font_size_override("font_size", 15)
@@ -171,17 +172,17 @@ func style_frame(f: GraphFrame) -> void:
 		var bar := StyleBoxFlat.new()
 		bar.bg_color = c.darkened(0.15)
 		bar.set_corner_radius_all(0)
-		bar.corner_radius_top_left = 8
-		bar.corner_radius_top_right = 8
+		bar.corner_radius_top_left = int(BWTheme.size("size.radius.group"))
+		bar.corner_radius_top_right = bar.corner_radius_top_left
 		bar.content_margin_left = 8
 		bar.content_margin_right = 10
 		bar.content_margin_top = 6
 		bar.content_margin_bottom = 6
 		var body := StyleBoxFlat.new()
-		body.bg_color = Color(c, 0.55 if collapsed else 0.16)
-		body.set_border_width_all(4 if collapsed else 2)
+		body.bg_color = Color(c, BWTheme.opacity("opacity.group.body_folded" if collapsed else "opacity.group.body_open"))
+		body.set_border_width_all(BWTheme.GROUP_BORDER_FOLDED if collapsed else BWTheme.GROUP_BORDER)
 		body.border_color = c.lightened(0.5) if selected else c
-		body.set_corner_radius_all(8)
+		body.set_corner_radius_all(int(BWTheme.size("size.radius.group")))
 		body.content_margin_left = 12
 		body.content_margin_right = 12
 		body.content_margin_top = 8
