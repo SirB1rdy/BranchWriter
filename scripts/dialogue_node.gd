@@ -31,6 +31,9 @@ const ComboField = preload("res://scripts/combo_field.gd")
 const Log = preload("res://scripts/debug_log.gd")
 # (colours and sizes come from the theme: theme.gd, colour.node.* and colour.wire.port)
 const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has_key\n  gold >= 10\n  reputation >= 3 and not angry\nLeave empty to always show it."
+## How much of an option row the option text gets; the condition gets the rest. A sum of
+## halves (19/32), so Godot's container shares out every pixel: with 1.4 to 1 it lost one.
+const OPTION_TEXT_SHARE := 0.59375
 
 var _id_edit: LineEdit
 var _editors := {}               # field name -> the Control that edits it
@@ -185,11 +188,7 @@ func make_full() -> void:
 	full = true
 	_clear_rows()
 	_build_full()
-	_reapply(keep)
-	# The text boxes fade in over what the light node drew (nearly the same picture).
-	for child in get_children():
-		child.modulate.a = 0.55
-		create_tween().tween_property(child, "modulate:a", 1.0, 0.12)
+	_reapply(keep)  # (no fade: the light node drew the same picture, so a fade is a flash)
 
 
 func _clear_rows() -> void:
@@ -398,13 +397,14 @@ func add_output() -> void:
 	var text_edit := LineEdit.new()
 	text_edit.placeholder_text = "option (empty = just next)"
 	text_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	text_edit.size_flags_stretch_ratio = 1.4
+	text_edit.size_flags_stretch_ratio = OPTION_TEXT_SHARE
 	text_edit.text_changed.connect(func(_t: String): _update_color())
 
 	var cond_edit := LineEdit.new()
 	cond_edit.placeholder_text = "if... (optional)"
 	cond_edit.tooltip_text = CONDITION_TOOLTIP
 	cond_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cond_edit.size_flags_stretch_ratio = 1.0 - OPTION_TEXT_SHARE
 	cond_edit.text_changed.connect(func(_t: String):
 		_tint_condition(cond_edit)
 		_update_color())
@@ -726,6 +726,30 @@ func _draw_line_text(c: Control, r: Rect2, sb: StyleBox, text: String, col: Colo
 	c.draw_string(font, Vector2(r.position.x + left, y), text, align, width, fs, col)
 
 
+## The text of a multiline box, with every line where TextEdit puts it: it wraps a little
+## before the edge, and earlier still when the text doesn't fit and it shows a scrollbar.
+func _draw_wrapped_text(c: Control, r: Rect2, sb: StyleBox, text: String) -> void:
+	var font := _font(c, "TextEdit")
+	var fs := _font_size(c, "TextEdit")
+	var inner := Rect2(r.position + sb.get_offset(), r.size - sb.get_minimum_size())
+	var row_h := int(font.get_height(fs)) + c.get_theme_constant("line_spacing", "TextEdit")
+	var rows := int(inner.size.y / row_h)
+	var para := TextParagraph.new()
+	para.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	para.width = inner.size.x - c.get_theme_constant("wrap_offset", "TextEdit")
+	if text != "":
+		para.add_string(text, font, fs)
+	var too_long := para.get_line_count() > rows
+	if too_long:
+		para.width -= row_parts.get("scrollbar", 8.0)
+	# the last line may be cut in half by the box's edge (only then: clipping costs a draw call)
+	RenderingServer.canvas_item_set_clip(c.get_canvas_item(), too_long)
+	var colour := c.get_theme_color("font_color", "TextEdit")
+	for i in mini(para.get_line_count(), rows + 1):
+		var y := i * row_h + int((row_h - para.get_line_size(i).y) / 2.0)
+		para.draw_line(c.get_canvas_item(), inner.position + Vector2(0, y), i, colour)
+
+
 func _draw_button(c: Control, r: Rect2, text: String, disabled := false) -> void:
 	var sb := c.get_theme_stylebox("disabled" if disabled else "normal", "Button")
 	c.draw_style_box(sb, r)
@@ -755,15 +779,7 @@ func _draw_field_row(c: Control, field_name: String) -> void:
 		"multiline":
 			var sb := c.get_theme_stylebox("normal", "TextEdit")
 			c.draw_style_box(sb, r)
-			if value != "":
-				var tf := _font(c, "TextEdit")
-				var tfs := _font_size(c, "TextEdit")
-				var inner := Rect2(r.position + Vector2(sb.get_margin(SIDE_LEFT), sb.get_margin(SIDE_TOP)),
-						r.size - Vector2(sb.get_margin(SIDE_LEFT) + sb.get_margin(SIDE_RIGHT), sb.get_margin(SIDE_TOP) + sb.get_margin(SIDE_BOTTOM)))
-				var line_h := tf.get_height(tfs) + c.get_theme_constant("line_spacing", "TextEdit")
-				var lines := maxi(1, int(inner.size.y / line_h))
-				c.draw_multiline_string(tf, inner.position + Vector2(0, tf.get_ascent(tfs)), value, HORIZONTAL_ALIGNMENT_LEFT,
-						inner.size.x, tfs, lines, c.get_theme_color("font_color", "TextEdit"))
+			_draw_wrapped_text(c, r, sb, value)
 		"combo":
 			var drop_w: float = row_parts.get("combo_drop", 28.0)
 			var add_w: float = row_parts.get("combo_add", 28.0)
@@ -799,7 +815,7 @@ func _draw_option_row(c: Control) -> void:
 	var sep: float = row_parts.get("hsep", 4.0)
 	var remove_w: float = row_parts.get("remove", Vector2(24, 0)).x
 	var avail := c.size.x - remove_w - 2.0 * sep
-	var text_w := avail * 1.4 / 2.4  # the option text gets 1.4 parts, the condition 1
+	var text_w := floorf(avail * OPTION_TEXT_SHARE)  # (whole pixels, like the container)
 	var cond := get_output_condition(port)
 	_draw_box(c, Rect2(0, 0, text_w, c.size.y), get_output_label(port), "option (empty = just next)")
 	_draw_box(c, Rect2(text_w + sep, 0, avail - text_w, c.size.y), cond, "if... (optional)", BWTheme.colour("colour.node.condition_tint") if cond != "" else Color.WHITE)
@@ -863,6 +879,8 @@ static func measure_rows(parent: Node, fields: Array, lists, types: Dictionary) 
 			parts["combo_drop"] = row.get_child(1).get_combined_minimum_size().x
 			parts["combo_add"] = row.get_child(2).get_combined_minimum_size().x
 			parts["combo_edit"] = row.get_child(0).get_combined_minimum_size()
+		elif editor is TextEdit:
+			parts["scrollbar"] = editor.get_v_scroll_bar().get_combined_minimum_size().x
 	row_parts = parts
 	parent.remove_child(node)
 	node.free()
