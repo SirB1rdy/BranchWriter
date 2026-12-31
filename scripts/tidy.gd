@@ -66,8 +66,13 @@ func tidy_with_insides(nodes: Array) -> Dictionary:
 			continue
 		var members := ed.grouping.group_nodes(str(g)).filter(func(m): return old.has(m))
 		var inside := tidy_positions(members, "", false)
+		# Its top-left corner stays exactly where it was: snapped to the grid here and once more
+		# with the whole chart, every Tidy could move everything one step further.
+		var nudge := Vector2.ZERO
+		if ed.locks.group_locked(f) == 0:
+			nudge = _corner(old, members) - _corner(inside, members)
 		for m in inside:
-			m.position_offset = inside[m]
+			m.position_offset = inside[m] + nudge
 	ed.grouping.fit_frames()
 	# 2) the whole chart, groups as blocks (the inside layouts move along with them)
 	var targets := tidy_positions(nodes)
@@ -79,6 +84,14 @@ func tidy_with_insides(nodes: Array) -> Dictionary:
 		n.position_offset = old[n]
 	ed.grouping.fit_frames()
 	return targets
+
+
+## The top-left corner of these nodes, with their positions looked up in `positions`.
+func _corner(positions: Dictionary, nodes: Array) -> Vector2:
+	var corner := Vector2(INF, INF)
+	for n in nodes:
+		corner = corner.min(positions[n])
+	return corner
 
 
 ## Does this group's box cover a node of another group (or none) or another box?
