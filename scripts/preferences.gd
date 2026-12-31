@@ -402,7 +402,7 @@ func _draw_card(c: Control, v: Dictionary, theme_name: String) -> void:
 	var r := Rect2(Vector2(6, 6), c.size - Vector2(12, 36))
 	var radius := int(v.get("size.radius.popup", 4.0))
 	var box := StyleBoxFlat.new()
-	box.bg_color = v["colour.window.background"]
+	box.bg_color = v["colour.window.background"].blend(v["colour.canvas.background"])
 	box.set_corner_radius_all(radius)
 	c.draw_style_box(box, r)
 	c.draw_rect(Rect2(r.position, Vector2(r.size.x, 12)), v["colour.bar.background"])
@@ -412,7 +412,7 @@ func _draw_card(c: Control, v: Dictionary, theme_name: String) -> void:
 	for i in 2:
 		var n := Rect2(r.position + Vector2(14 + i * 86, 26 + i * 10), Vector2(62, 44))
 		var body := StyleBoxFlat.new()
-		body.bg_color = v["colour.node.body_fallback"]
+		body.bg_color = v["colour.node.background"]
 		body.set_corner_radius_all(mini(node_r, 6))
 		c.draw_style_box(body, n)
 		var title := StyleBoxFlat.new()
@@ -482,7 +482,7 @@ func _fill_keys() -> void:
 		if not clashing.is_empty():
 			var clash := Label.new()
 			clash.text = "Also used by: " + ", ".join(PackedStringArray(clashing))
-			clash.theme_type_variation = "BWProblemMark"
+			clash.theme_type_variation = "BWWarning"
 			row.add_child(clash)
 		var keys: Array = sc.keys(id)
 		for i in keys.size():

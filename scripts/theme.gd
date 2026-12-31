@@ -11,7 +11,7 @@ class_name BWTheme
 ## Asking for a key with the wrong kind (BWTheme.colour("size.radius.panel")) is an error.
 ##
 ## Every theme is a complete JSON file: it lists every value (no theme is built on another).
-##   themes/          the built-in ones (BranchWriter.json, Classic.json), part of the app
+##   themes/          the built-in ones (BranchWriter.json, Light.json...), part of the app
 ##   themes/user/     yours, next to the app (BWTheme.folder): "Duplicate current theme"
 ##                    saves a full copy there to change, and a theme file dropped on the
 ##                    window is copied there and applied
@@ -381,7 +381,7 @@ static func _update_boxes() -> void:
 ##   BWFieldLabel, BWLockLabel, BWProblemMark, BWGroupTitle, BWHelpHeading, BWHelpText,
 ##   BWTopBar, BWStatusBar, BWBarText, BWStatusText, BWStatusMuted, BWBarButton,
 ##   BWPage (Preferences' background), BWNav (its page list), BWNote (a note under a setting),
-##   BWGroupLabel, BWListRow (a row with a line under it)
+##   BWWarning, BWGroupLabel, BWListRow (a row with a line under it)
 ## The controls only get styles for the colours the theme has; others keep Godot's look.
 static func build_godot_theme() -> Theme:
 	var t := Theme.new()
@@ -389,6 +389,8 @@ static func build_godot_theme() -> Theme:
 	_variation(t, "BWLockLabel", "Label", {"font_color": colour("colour.node.lock_label")},
 			font_size("font.size.small"))
 	_variation(t, "BWProblemMark", "Label", {"font_color": colour("colour.node.problem_mark")},
+			font_size("font.size.small"))
+	_variation(t, "BWWarning", "Label", {"font_color": colour("colour.text.warning")},
 			font_size("font.size.small"))
 	_variation(t, "BWGroupTitle", "Label", {"font_color": colour("colour.group.title_text")})
 	_variation(t, "BWHelpHeading", "Label", {"font_color": colour("colour.help.heading")},
@@ -489,6 +491,8 @@ static func build_godot_theme() -> Theme:
 	_popups(t)
 	_scrollbars(t)
 	_ticks(t)
+	_canvas(t)
+	_recolour_icons(t)
 	return t
 
 
@@ -534,14 +538,15 @@ static func _text_colours(t: Theme) -> void:
 		t.set_color("font_placeholder_color", type, muted)
 		t.set_color("font_readonly_color", type, muted)
 		t.set_color("caret_color", type, bright)
+		t.set_color("clear_button_color", type, normal)
+		t.set_color("clear_button_color_pressed", type, bright)
 		t.set_color("selection_color", type, colour("colour.text_selection"))
 		t.set_color("font_selected_color", type, selected)
 	for type in ["ItemList", "Tree"]:
 		t.set_color("font_color", type, normal)
 		t.set_color("font_hovered_color", type, selected)
 		t.set_color("font_selected_color", type, selected)
-		if type == "ItemList":
-			t.set_color("font_hovered_selected_color", type, selected)
+		t.set_color("font_hovered_selected_color", type, selected)
 	t.set_color("font_color", "PopupMenu", normal)
 	# (Godot draws a hovered menu row's text in font_color, so the hover box is made to suit
 	# the normal text: in high contrast it's the background with an edge, not a light fill)
@@ -583,6 +588,8 @@ static func _buttons(t: Theme) -> void:
 ## want edges show them; the padding stays the same, so nothing moves).
 static func _edged(sb: StyleBoxFlat) -> StyleBoxFlat:
 	sb.border_color = colour("colour.control.border")
+	if sb.border_color.a == 0.0:  # (else the see-through black shows as dark dots in the corners)
+		sb.border_color = Color(sb.bg_color, 0.0)
 	sb.set_border_width_all(BORDER)
 	return sb
 
@@ -676,6 +683,39 @@ static func _scrollbars(t: Theme) -> void:
 		t.set_stylebox("grabber", type, grab)
 		t.set_stylebox("grabber_highlight", type, grab_hover)
 		t.set_stylebox("grabber_pressed", type, grab_hover)
+
+
+## The canvas and the nodes on it (a node's title bar has the node's own colour: dialogue_node.gd).
+static func _canvas(t: Theme) -> void:
+	var back: StyleBoxFlat = ThemeDB.get_default_theme().get_stylebox("panel", "GraphEdit").duplicate()
+	back.bg_color = colour("colour.canvas.background")
+	t.set_stylebox("panel", "GraphEdit", back)
+	t.set_color("grid_minor", "GraphEdit", colour("colour.canvas.grid_minor"))
+	t.set_color("grid_major", "GraphEdit", colour("colour.canvas.grid_major"))
+	t.set_color("connection_rim_color", "GraphEdit", colour("colour.canvas.background"))
+	t.set_color("selection_fill", "GraphEdit", colour("colour.canvas.selection"))
+	t.set_color("selection_stroke", "GraphEdit", Color(colour("colour.canvas.selection"), 0.8))
+	t.set_color("font_color", "GraphNodeTitleLabel", colour("colour.node.title_text"))
+	t.set_color("resizer_color", "GraphNode", colour("colour.text.normal"))
+
+
+## Godot's own small icons (arrows, a dialog's x, the slider) are light, for a dark look: the
+## same icons in the theme's text colour.
+static func _recolour_icons(t: Theme) -> void:
+	var paint := RegEx.create_from_string("(fill|stroke)=\"#[0-9a-fA-F]+\"")
+	var to := "$1=\"#%s\"" % colour("colour.text.normal").to_html(false)
+	for icon in [["submenu", "PopupMenu"], ["close", "Window"], ["close_pressed", "Window"], ["arrow", "OptionButton"],
+			["arrow", "Tree"], ["arrow_collapsed", "Tree"], ["grabber", "HSlider"], ["grabber_highlight", "HSlider"], ["tick", "HSlider"]]:
+		var original := ThemeDB.get_default_theme().get_icon(icon[0], icon[1]) as DPITexture
+		if original != null:
+			t.set_icon(icon[0], icon[1], DPITexture.create_from_string(paint.sub(original.get_source(), to, true)))
+	for part in [["slider", "colour.control.pressed"], ["grabber_area", "colour.scrollbar.grabber"], ["grabber_area_highlight", "colour.scrollbar.grabber_hover"]]:
+		var bar: StyleBoxFlat = ThemeDB.get_default_theme().get_stylebox(part[0], "HSlider").duplicate()
+		bar.bg_color = colour(part[1])
+		t.set_stylebox(part[0], "HSlider", bar)
+	for item in ["up", "up_hover", "up_pressed", "down", "down_hover", "down_pressed"]:
+		t.set_color(item + "_icon_modulate", "SpinBox", colour("colour.text.normal"))
+
 
 ## The tick boxes and radio buttons, in windows and in menus, in the theme's colours (Godot's
 ## own empty ones are too faint to see on a dark menu).

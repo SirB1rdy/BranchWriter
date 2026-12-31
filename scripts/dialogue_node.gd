@@ -627,14 +627,8 @@ static var _opaque := {}
 func _make_opaque() -> void:
 	for style_name in ["panel", "panel_selected"]:
 		if not _opaque.has(style_name):
-			var sb := get_theme_stylebox(style_name)
-			var solid: StyleBoxFlat
-			if sb is StyleBoxFlat:
-				solid = sb.duplicate()
-			else:
-				solid = StyleBoxFlat.new()
-				solid.bg_color = BWTheme.colour("colour.node.body_fallback")
-				solid.set_content_margin_all(12)
+			var solid: StyleBoxFlat = get_theme_stylebox(style_name).duplicate()
+			solid.bg_color = BWTheme.colour("colour.node.background")
 			solid.bg_color.a = 1.0
 			_opaque[style_name] = solid
 		add_theme_stylebox_override(style_name, _opaque[style_name])
