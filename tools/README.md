@@ -47,7 +47,8 @@ py tools\dialogue_demo.py examples\showcase.csv
 It first asks for every variable used in the conditions. Type a value and press Enter:
 `true`/`false`, a number like `7`, or just Enter for false/0.
 
-Then it shows each node: its type, id, speaker and text.
+Then it shows each node: its type, id, speaker and text. (Start and End nodes have no text: it only
+says which one the dialogue begins and ends at.)
 - **Normal line:** press Enter to continue.
 - **Choice:** type the number of an option. Options hidden by their condition are greyed out with
   the reason, e.g. `[hidden: gold >= 5]`.
@@ -88,8 +89,9 @@ as false.
 3. Use it:
 ```gdscript
 var nodes := DialogueData.load_csv("res://dialogue/forest_intro.csv")   # id -> node
-var node: Dictionary = nodes["market_start"]
-print(node["speaker"], ": ", node["text"])
+var node: Dictionary = nodes["n1"]
+if node["text"] != "":                                               # Start and End have nothing to show
+    print(node["speaker"], ": ", node["text"])
 
 var vars := {"gold": 12, "has_key": true}                            # your game's variables
 for option in DialogueData.visible_options(node, vars):              # only options whose condition is true
@@ -102,6 +104,9 @@ editor columns) is ignored. Escaped separators (`\|` for a `|` inside an option
 text or condition, `\\` for a backslash) are already undone; `DialogueData.split_list()` does that if
 you read cells yourself. `DialogueData.is_choice(node)` tells you whether
 the player has to pick, or the dialogue just continues. An empty `next` means the dialogue ends.
+
+A Start node only leads to the first line, and an End node only marks where the dialogue ends: skip both
+when you show lines (they have an empty `text`). The example at the top of `dialogue_data.gd` does this.
 
 When the CSV format changes (a new column, say), this file is updated in the same commit: copy it
 into the game again.

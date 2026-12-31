@@ -412,6 +412,12 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 				missing += 1
 				Log.warn("file", "Node '%s' points to unknown id '%s'" % [row.get("id", ""), target])
 
+	# Start and End only point to a branch: in an older file, their text moves to its own node.
+	var split := 0
+	for node in ed.dialogue_nodes():
+		if ed.split_pointer(node):
+			split += 1
+
 	_open_mark("wires")
 	for g in group_boxes:
 		if ed.grouping.boxes.has(g):
@@ -428,11 +434,15 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 	_open_mark("groups")
 	ed.current_file = path
 	ed.reset_history()
+	if split > 0:
+		set_dirty(true)  # (the file itself only changes when you save)
 	_open_mark("history")
 	_open_t = 0
 	var msg := "Opened %s (%d nodes)" % [path.get_file(), rows.size()]
 	if not placed:
 		msg += ", no positions in the file so it was tidied"
+	if split > 0:
+		msg += ", the text of %d Start or End node(s) moved to its own node (save to keep it)" % split
 	if missing > 0:
 		msg += ", %d links point to ids that don't exist" % missing
 	ed.set_status(msg)

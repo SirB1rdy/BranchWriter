@@ -23,6 +23,7 @@ const README_URL := REPO_URL + "#readme"
 const WHATS_NEW := [
 	"A new look and its own icon: a slim top bar with undo and redo, and a status bar with nodes, selection, problems and zoom",
 	"Themes: View > Theme switches between BranchWriter, Light, Classic and High contrast; duplicate one into a file and change it, or drop a theme file on the window",
+	"Start and End nodes only point to a branch: text in an older file's Start or End moves to its own node when you open it",
 	"Edit > Preferences (Ctrl+,): theme, canvas, Tidy and keyboard settings in one place",
 	"Change any shortcut in Preferences > Keyboard; the Controls list follows your keys",
 	"Search for an action (Shift+:): type part of its name and press Enter",
@@ -425,7 +426,7 @@ const WELCOME_TEXT := """[b]BranchWriter[/b] turns a branching conversation into
 
 [b]Choices[/b]  Click [b]+ Add option[/b] to give the player choices, one exit each. Put a condition in the [i]if...[/i] box, like [code]gold >= 5[/code], to only show that option when it's true.
 
-[b]Node types[/b]  Right-click a node to make it a Start, Line, Choice or End node. Ids that start with [code]start_[/code] or [code]end_[/code] do this by themselves.
+[b]Node types[/b]  Right-click a node to make it a Start, Line, Choice or End node. A Start only points to the first line and an End marks where a branch ends. Ids that start with [code]start_[/code] or [code]end_[/code] do this by themselves.
 
 [b]Handy keys[/b]  Ctrl+T tidies the layout, Ctrl+Z undoes, Ctrl+S saves. [b]Help > Controls[/b] lists every shortcut.
 

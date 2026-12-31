@@ -35,6 +35,9 @@ const CONDITION_TOOLTIP := "Only show this option when this is true, e.g.\n  has
 ## halves (19/32), so Godot's container shares out every pixel: with 1.4 to 1 it lost one.
 const OPTION_TEXT_SHARE := 0.59375
 
+## Two of the canvas' big squares, so nodes line up with the grid.
+const WIDTH := 400.0
+
 var _id_edit: LineEdit
 var _editors := {}               # field name -> the Control that edits it
 var _output_rows: Array[Control] = []
@@ -71,7 +74,7 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	resize_request.connect(func(new_size: Vector2):
 		_dragged_height = new_size.y  # remembered, so the node doesn't snap back when it changes
 		size = new_size)
-	custom_minimum_size = Vector2(380, 0)
+	custom_minimum_size = Vector2(WIDTH, 0)
 	_make_opaque()
 	_fallback_color = color_hex
 	_color_rules = color_rules
@@ -508,7 +511,8 @@ func get_type() -> String:
 
 
 ## Change the node's type: its colour and which fields/options are shown.
-## Hidden fields keep their text, so switching back brings it back.
+## Hidden fields keep their text, so switching back brings it back. (Text in a node that
+## becomes a pointer moves to a node of its own: BWEditor.split_pointer().)
 func set_type(type_name: String, quiet := false) -> void:
 	if type_name != "" and not _types.has(type_name):
 		Log.warn("type", "Unknown node type '%s' on %s, using Auto" % [type_name, get_id()])
@@ -516,8 +520,8 @@ func set_type(type_name: String, quiet := false) -> void:
 	_node_type = type_name
 	var hidden_fields: Array = _types.get(type_name, {}).get("hide", [])
 	for field_name in _field_boxes:
-		_field_boxes[field_name].visible = not hidden_fields.has(field_name)
-	var hide_options := hidden_fields.has("options")
+		_field_boxes[field_name].visible = not (hidden_fields.has(field_name) or is_pointer())
+	var hide_options := outputs_hidden() or single_exit()
 	for row in _output_rows:
 		row.visible = not hide_options
 	_add_button.visible = not hide_options
@@ -537,6 +541,55 @@ func input_hidden() -> bool:
 ## True when this node's type hides the options (e.g. End): it has no exits.
 func outputs_hidden() -> bool:
 	return _types.get(_node_type, {}).get("hide", []).has("options")
+
+
+## True when this node's type has exactly one exit, a plain "next" (e.g. Start): its dot is
+## on the id row and there are no option rows.
+func single_exit() -> bool:
+	return _types.get(_node_type, {}).get("hide", []).has("choices")
+
+
+## True when this node's type hides every field (e.g. Start and End): it only points to a branch.
+func is_pointer() -> bool:
+	return _types.get(_node_type, {}).get("hide", []).has("fields")
+
+
+## Something was written in this node: a text in one of its fields, an option or a condition.
+## (A speaker alone doesn't count: without a text there's no line.)
+func has_content() -> bool:
+	for field in _fields:
+		var field_name := str(field.get("name", "?"))
+		if _field_types[field_name] in ["string", "multiline"]:
+			var value := get_field(field_name)
+			if value.strip_edges() != "" and value != str(field.get("default", "")):
+				return true
+	return has_choices()
+
+
+## An option text or a condition, or (when the type can have exits) several exits.
+func has_choices() -> bool:
+	if output_count() > 1 and not outputs_hidden():
+		return true
+	for port in output_count():
+		if get_output_label(port).strip_edges() != "" or get_output_condition(port) != "":
+			return true
+	return false
+
+
+## Empty every field and leave one plain exit.
+func clear_content() -> void:
+	for field_name in _field_types:
+		set_field(field_name, _empty_value(field_name))
+	while _output_rows.size() > 1:
+		var row: Control = _output_rows.pop_back()
+		remove_child(row)
+		row.queue_free()
+		if not full:
+			_data["options"].pop_back()
+			_data["conditions"].pop_back()
+	set_output_label(0, "")
+	set_output_condition(0, "")
+	_dragged_height = 0.0
 
 
 # ---------------------------------------------------------------- visuals
@@ -597,8 +650,8 @@ func _any_match(needles, test: Callable) -> bool:
 func _refresh_slots() -> void:
 	clear_all_slots()
 	var port_colour := BWTheme.colour("colour.wire.port")
-	set_slot(0, not input_hidden(), 0, port_colour, false, 0, port_colour)  # no entry dot for e.g. Start
-	var hide_outputs := outputs_hidden()
+	set_slot(0, not input_hidden(), 0, port_colour, single_exit(), 0, port_colour)  # no entry dot for e.g. Start
+	var hide_outputs := outputs_hidden() or single_exit()
 	for row in _output_rows:
 		set_slot(row.get_index(), false, 0, port_colour, not hide_outputs, 0, port_colour)
 		if full:  # the remove button is greyed out when this is the only exit

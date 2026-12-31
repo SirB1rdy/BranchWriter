@@ -1441,10 +1441,57 @@ func clear_graph() -> void:
 ## Set a node's type and remove wires it can no longer have.
 func _apply_type(node, type_name: String) -> void:
 	node.set_type(type_name)
+	split_pointer(node)
 	for c in graph.get_connection_list():
 		# no exits (e.g. End): remove outgoing wires. No input (e.g. Start): remove incoming wires.
 		if (node.outputs_hidden() and c["from_node"] == node.name) or (node.input_hidden() and c["to_node"] == node.name):
 			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+
+
+const POINTER_GAP := 100.0  # between a text and the Start or End that was split off it
+
+
+## Start and End only point to a branch (see is_pointer() in dialogue_node.gd). If this one has
+## a text or options, those move to a node of their own with a new id: after a Start, before an
+## End. The Start or End keeps its id, so a game that begins at start_elder still finds it.
+## Used when opening a file and when a node gets such a type. True when it split the node.
+func split_pointer(node) -> bool:
+	if not node.is_pointer() or not node.has_content():
+		return false
+	var is_end: bool = node.outputs_hidden()
+	var data := _node_data(node)
+	data["type"] = "Choice" if node.has_choices() else "Line"
+	if not node_types.has(data["type"]):
+		data["type"] = ""
+	while graph.get_children().any(func(n): return n is GraphNode and n.get_id() == "n%d" % next_id):
+		next_id += 1
+	var text_node = build_node(data, "n%d" % next_id, "", true)
+	next_id += 1
+	graph.move_child(text_node, node.get_index() + (0 if is_end else 1))
+	for c in graph.get_connection_list():
+		if c["from_node"] != node.name and c["to_node"] != node.name:
+			continue
+		graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
+		if is_end and c["from_node"] == node.name:
+			continue  # it ends here: every exit of the text leads to the End
+		graph.connect_node(text_node.name if c["from_node"] == node.name else c["from_node"], c["from_port"],
+				text_node.name if c["to_node"] == node.name else c["to_node"], c["to_port"])
+	node.clear_content()
+	node.set_type(node.get_type(), true)
+	if is_end:
+		for port in text_node.output_count():
+			graph.connect_node(text_node.name, port, node.name, 0)
+	else:
+		graph.connect_node(node.name, 0, text_node.name, 0)
+	# the text stays where it was; the Start or End goes beside it, lower if something is there
+	var spot := Rect2(text_node.position_offset, node.size)
+	spot.position.x += text_node.size.x + POINTER_GAP if is_end else -node.size.x - POINTER_GAP
+	var others := dialogue_nodes().filter(func(n): return n != node)
+	while others.any(func(n): return spot.grow(graph.snapping_distance).intersects(Rect2(n.position_offset, n.size))):
+		spot.position.y += graph.snapping_distance
+	node.position_offset = spot.position
+	Log.d("type", "The text of %s moved to %s" % [node.get_id(), text_node.get_id()])
+	return true
 
 
 ## When you finish typing an id: an Auto node whose id matches a colour rule with a "type"

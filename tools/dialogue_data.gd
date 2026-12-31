@@ -18,7 +18,8 @@ extends RefCounted
 ##   var id := "start"
 ##   while id != "":
 ##       var node: Dictionary = nodes[id]
-##       print(node["speaker"], ": ", node["text"])
+##       if node["text"] != "":   # Start and End nodes only point to a branch: nothing to show
+##           print(node["speaker"], ": ", node["text"])
 ##       var vars := {"has_key": true, "gold": 12}       # your game's variables
 ##       var options := DialogueData.visible_options(node, vars)
 ##       if DialogueData.is_choice(node):
