@@ -28,6 +28,7 @@ const Log = preload("res://scripts/debug_log.gd")
 const PADDING_X := 8         # inside buttons, menu titles and text boxes
 const PADDING_Y := 4
 const PANEL_MARGIN := 8      # inside the floating panels
+const SCROLLBAR := 8         # how wide a scrollbar is
 const BORDER := 1            # panels, text boxes, menus, the bars
 const DOCK_PREVIEW_BORDER := 2
 const GROUP_BORDER := 2
@@ -487,6 +488,7 @@ static func build_godot_theme() -> Theme:
 	_inputs(t)
 	_popups(t)
 	_scrollbars(t)
+	_ticks(t)
 	return t
 
 
@@ -519,10 +521,12 @@ static func _text_colours(t: Theme) -> void:
 	var selected := colour("colour.text.selected")  # on colour.control.hover / pressed / list.selected
 	t.set_color("font_color", "Label", normal)
 	for type in ["Button", "MenuBar", "OptionButton", "CheckBox", "CheckButton", "MenuButton", "LinkButton"]:
+		# (tick boxes and links get no background when hovered or on, so their text stays bright)
+		var active := bright if type in ["CheckBox", "CheckButton", "LinkButton"] else selected
 		t.set_color("font_color", type, normal)
-		t.set_color("font_hover_color", type, selected)
-		t.set_color("font_pressed_color", type, selected)
-		t.set_color("font_hover_pressed_color", type, selected)
+		t.set_color("font_hover_color", type, active)
+		t.set_color("font_pressed_color", type, active)
+		t.set_color("font_hover_pressed_color", type, active)
 		t.set_color("font_focus_color", type, bright)
 		t.set_color("font_disabled_color", type, disabled)
 	for type in ["LineEdit", "TextEdit"]:
@@ -531,6 +535,7 @@ static func _text_colours(t: Theme) -> void:
 		t.set_color("font_readonly_color", type, muted)
 		t.set_color("caret_color", type, bright)
 		t.set_color("selection_color", type, colour("colour.text_selection"))
+		t.set_color("font_selected_color", type, selected)
 	for type in ["ItemList", "Tree"]:
 		t.set_color("font_color", type, normal)
 		t.set_color("font_hovered_color", type, selected)
@@ -616,7 +621,7 @@ static func _inputs(t: Theme) -> void:
 	for type in ["ItemList", "Tree"]:
 		# the lists sit in a window that already has a background, border and margin
 		t.set_stylebox("panel", type, StyleBoxEmpty.new())
-		for item in ["selected", "selected_focus", "hovered"]:
+		for item in ["selected", "selected_focus", "hovered", "hovered_selected", "hovered_selected_focus"]:
 			t.set_stylebox(item, type, _flat("colour.list.selected"))
 		t.set_stylebox("focus", type, StyleBoxEmpty.new())
 		t.set_stylebox("cursor", type, StyleBoxEmpty.new())
@@ -661,6 +666,7 @@ static func _popups(t: Theme) -> void:
 static func _scrollbars(t: Theme) -> void:
 	for type in ["HScrollBar", "VScrollBar"]:
 		var track := StyleBoxEmpty.new()
+		track.set_content_margin_all(SCROLLBAR / 2.0)  # (the bar is as wide as its track)
 		var grab := _flat("colour.scrollbar.grabber")
 		grab.set_content_margin_all(4)
 		var grab_hover := _flat("colour.scrollbar.grabber_hover")
@@ -670,3 +676,22 @@ static func _scrollbars(t: Theme) -> void:
 		t.set_stylebox("grabber", type, grab)
 		t.set_stylebox("grabber_highlight", type, grab_hover)
 		t.set_stylebox("grabber_pressed", type, grab_hover)
+
+## The tick boxes and radio buttons, in windows and in menus, in the theme's colours (Godot's
+## own empty ones are too faint to see on a dark menu).
+static func _ticks(t: Theme) -> void:
+	for off in ["", "_disabled"]:
+		var edge := colour("colour.text.disabled" if off != "" else "colour.text.muted")
+		var fill := colour("colour.text.disabled" if off != "" else "colour.focus")
+		var mark := colour("colour.window.background").to_html(false)
+		var shapes := {
+			"unchecked": '<rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="#%s"/>' % edge.to_html(false),
+			"checked": '<rect x="2" y="2" width="12" height="12" rx="2.5" fill="#%s"/><path d="M4.8 8.2 L7 10.4 L11.2 5.8" fill="none" stroke="#%s" stroke-width="1.8"/>' % [fill.to_html(false), mark],
+			"radio_unchecked": '<circle cx="8" cy="8" r="5.5" fill="none" stroke="#%s"/>' % edge.to_html(false),
+			"radio_checked": '<circle cx="8" cy="8" r="6" fill="#%s"/><circle cx="8" cy="8" r="2.5" fill="#%s"/>' % [fill.to_html(false), mark],
+		}
+		for shape in shapes:
+			var icon := DPITexture.create_from_string('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><g opacity="%.2f">%s</g></svg>'
+					% [(edge if shape.ends_with("unchecked") else fill).a, shapes[shape]])
+			for type in ["CheckBox", "PopupMenu"]:
+				t.set_icon(shape + off, type, icon)

@@ -727,7 +727,7 @@ func _draw_line_text(c: Control, r: Rect2, sb: StyleBox, text: String, col: Colo
 
 
 ## The text of a multiline box, with every line where TextEdit puts it: it wraps a little
-## before the edge, and earlier still when the text doesn't fit and it shows a scrollbar.
+## before the edge, and earlier still when the text doesn't fit: then there's a scrollbar.
 func _draw_wrapped_text(c: Control, r: Rect2, sb: StyleBox, text: String) -> void:
 	var font := _font(c, "TextEdit")
 	var fs := _font_size(c, "TextEdit")
@@ -741,7 +741,15 @@ func _draw_wrapped_text(c: Control, r: Rect2, sb: StyleBox, text: String) -> voi
 		para.add_string(text, font, fs)
 	var too_long := para.get_line_count() > rows
 	if too_long:
-		para.width -= row_parts.get("scrollbar", 8.0)
+		var bar_w: float = row_parts.get("scrollbar", 8.0)
+		para.width -= bar_w
+		# the scrollbar, at the top, as long as Godot makes it
+		var grabber := c.get_theme_stylebox("grabber", "VScrollBar")
+		var track := c.get_theme_stylebox("scroll", "VScrollBar")
+		var least := grabber.get_minimum_size().y
+		var room := inner.size.y - track.get_minimum_size().y - least
+		var length := room * (inner.size.y / row_h) / para.get_line_count() + least
+		c.draw_style_box(grabber, Rect2(r.end.x - bar_w, inner.position.y + track.get_margin(SIDE_TOP), bar_w, length))
 	# the last line may be cut in half by the box's edge (only then: clipping costs a draw call)
 	RenderingServer.canvas_item_set_clip(c.get_canvas_item(), too_long)
 	var colour := c.get_theme_color("font_color", "TextEdit")
