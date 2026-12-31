@@ -1,6 +1,6 @@
 extends Control
 class_name BWHelpTools
-## Help (Controls, README, About), Tools > Check and play a dialogue, the Problems window and the
+## Help (Controls, README, About), Tools > Preview dialogue, the Problems window and the
 ## welcome on the first launch.
 ##
 ## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
@@ -82,7 +82,7 @@ const CONTROLS := [
 	["List the problems", "Windows > Problems; click one (or use the arrow keys) to jump to its node"],
 	["Problems on the nodes", "View > Show problems on nodes; hover a node's orange mark for the list"],
 	["Variables", "Windows > Variables: click a use to jump to it; Rename... changes it everywhere"],
-	["Check and play a dialogue", "Tools > Check and play a dialogue (needs Python 3)"],
+	["Preview a dialogue", "Tools > Preview dialogue: checks it and plays it through (needs Python 3)"],
 	["Windows", ""],
 	["Windows", "Windows menu: Variables, Problems, Groups, Controls"],
 	["Groups list", "Windows > Groups: click a group to go to it; double-click to fold or open it"],
@@ -258,13 +258,13 @@ func open_readme() -> void:
 
 
 # ============================================================================
-# Tools: check and play a dialogue with the Python checker
+# Tools: preview a dialogue (check and play it) with the Python checker
 # ============================================================================
 
 const CHECKER_SCRIPT := "tools/dialogue_demo.py"  # next to the .exe (or in the project folder)
 
 
-## Tools > Check and play a dialogue: save first if needed (the checker reads the file), then pick a CSV.
+## Tools > Preview dialogue: save first if needed (the checker reads the file), then pick a CSV.
 func start_checker() -> void:
 	# deferred: after "Save" in the unsaved question, a Save-as dialog may only just be closing
 	ed.files.confirm_unsaved(func(): ed.files.show_file_dialog.call_deferred("check"))
@@ -291,7 +291,7 @@ func run_checker(csv_path: String) -> void:
 	var lines := [
 		"@echo off",
 		"chcp 65001 >nul",
-		"title BranchWriter - check and play %s" % csv_path.get_file(),
+		"title BranchWriter - preview %s" % csv_path.get_file(),
 		"set \"SCRIPT=%s\"" % script_path.replace("/", "\\"),
 		"set \"CSV=%s\"" % csv_path.replace("/", "\\"),
 		"where py >nul 2>nul || goto try_python",
@@ -428,7 +428,7 @@ const WELCOME_TEXT := """[b]BranchWriter[/b] turns a branching conversation into
 
 [b]Handy keys[/b]  Ctrl+T tidies the layout, Ctrl+Z undoes, Ctrl+S saves. [b]Help > Controls[/b] lists every shortcut.
 
-[b]Testing[/b]  [b]Tools > Check and play a dialogue[/b] finds mistakes and lets you play the dialogue through (needs Python 3).
+[b]Testing[/b]  [b]Tools > Preview dialogue[/b] finds mistakes and lets you play the dialogue through (needs Python 3).
 
 Open the example to see all of this in one dialogue?"""
 

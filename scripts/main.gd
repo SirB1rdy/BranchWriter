@@ -9,7 +9,7 @@ class_name BWEditor
 ##   tidy.gd         tidying      Tidy (Ctrl+T), using auto_layout.gd
 ##   wire_follow.gd  wire_follow  lit-up wires, clicking a wire, F to focus, Find and replace
 ##   files.gd        files        new, open, save, Export clean, JSON, unsaved changes
-##   help_tools.gd   help_tools   Help, Check and play, the Problems window, the welcome
+##   help_tools.gd   help_tools   Help, Preview dialogue, the Problems window, the welcome
 ##   checks.gd       checks       problems and variables, checked in the editor; problem marks
 ##   variables.gd    variables    the Variables panel
 ##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
@@ -593,7 +593,7 @@ func _build_menu_bar(bar: Control) -> void:
 	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
 
 	var tools_menu := _add_menu(menubar, "Tools")
-	tools_menu.add_item("Check and play a dialogue...", ToolsItem.CHECKER)
+	tools_menu.add_item("Preview dialogue...", ToolsItem.CHECKER)
 	if OS.is_debug_build() and FileAccess.file_exists(TIDY_CHECK_SCRIPT):  # local developer tool only
 		tools_menu.add_separator()
 		tools_menu.add_item("Tidy check: old vs new (debug)", ToolsItem.TIDY_CHECK)

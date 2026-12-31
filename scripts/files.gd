@@ -55,7 +55,7 @@ func show_file_dialog(mode: String) -> void:
 		file_dialog.title = "Open dialogue CSV"
 	elif mode == "check":
 		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-		file_dialog.title = "Pick a dialogue to check and play"
+		file_dialog.title = "Pick a dialogue to preview"
 		if ed.current_file != "":
 			file_dialog.current_path = ed.current_file  # suggest the open dialogue
 	elif mode == "export":
