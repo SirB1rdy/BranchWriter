@@ -1297,6 +1297,7 @@ func _zoom(factor: float) -> void:
 func _process(_delta: float) -> void:
 	if graph.is_layout_dirty():  # (only when something moved: the boxes follow their nodes)
 		grouping.fit_frames()
+	_sharpen()
 	if is_equal_approx(graph.zoom, _last_zoom):
 		return
 	_last_zoom = graph.zoom
@@ -1311,6 +1312,32 @@ func _process(_delta: float) -> void:
 	graph.connection_lines_thickness = clampf(thickness * graph.zoom, 1.5, thickness)
 	Log.d("grid", "Zoom %.2f -> small grid opacity %.0f%%" % [graph.zoom, t * 100])
 
+
+## Above 100% zoom, Godot stretches text and icons made for 100%, which looks blurry. So the
+## nodes and boxes you can see make theirs again at the size you see, whenever the zoom
+## changed or they come into view. (Only those: doing it for a whole big chart is slow.)
+const SHARP_MARGIN := 100.0  # screen pixels around the canvas that count as "in view"
+var _sharp := {}             # node or box -> the zoom its text was made for
+
+
+func _sharpen() -> void:
+	var zoomed_in := graph.zoom > 1.001
+	if not zoomed_in and _sharp.is_empty():
+		return
+	var sharp := {}
+	if zoomed_in:
+		var view := Rect2(graph.scroll_offset, graph.size).grow(SHARP_MARGIN)
+		for node in graph.get_children():
+			if node is GraphElement and node.visible and view.intersects(Rect2(node.position_offset * graph.zoom, node.size * graph.zoom)):
+				sharp[node] = graph.zoom
+				if _sharp.get(node, 0.0) != graph.zoom:
+					# (off and on: Godot doesn't pass a new zoom on to what's inside a node)
+					node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_DISABLED
+					node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
+	for node in _sharp:
+		if is_instance_valid(node) and not sharp.has(node):
+			node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_DISABLED
+	_sharp = sharp
 
 # ============================================================================
 # Nodes: add, remove, select, types

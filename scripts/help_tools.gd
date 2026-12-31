@@ -28,6 +28,7 @@ const WHATS_NEW := [
 	"Search for an action (Shift+:): type part of its name and press Enter",
 	"Interface size in Preferences > Appearance, for large or sharp screens",
 	"Click the problem count in the status bar for the Problems window, the zoom for 100%",
+	"Text and icons on the canvas are sharp when you zoom in",
 	"Menus stay open while you tick options, like the Windows menu",
 	"Help > Controls is a page in Preferences with clearer categories; Windows > Controls stays a window you can dock",
 ]
