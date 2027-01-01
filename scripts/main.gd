@@ -14,6 +14,7 @@ class_name BWEditor
 ##   lock.gd         locks        locked nodes stay put (Ctrl+L)
 ##   tidy.gd         tidying      Tidy (Ctrl+T), using auto_layout.gd
 ##   wire_follow.gd  wire_follow  lit-up wires, clicking a wire, F to focus, Find and replace
+##   window_place.gd window_place where the window was, how big, and whether it was maximized
 ##   files.gd        files        new, open, save, Export clean, JSON, unsaved changes
 ##   help_tools.gd   help_tools   Help, Preview dialogue, the Problems window, the welcome
 ##   checks.gd       checks       problems and variables, checked in the editor; problem marks
@@ -57,6 +58,7 @@ var nodes: BWNodes
 var clipboard: BWClipboard
 var appearance: BWAppearance
 var status_bar: BWStatusBar
+var window_place: BWWindowPlace
 var grouping: BWGroups
 var locks: BWLock
 var tidying: BWTidy
@@ -87,6 +89,7 @@ func _ready() -> void:
 	clipboard = _add_part(BWClipboard.new())
 	appearance = _add_part(BWAppearance.new())
 	status_bar = _add_part(BWStatusBar.new())
+	window_place = _add_part(BWWindowPlace.new())
 	grouping = _add_part(BWGroups.new())
 	locks = _add_part(BWLock.new())
 	tidying = _add_part(BWTidy.new())
@@ -111,6 +114,7 @@ func _ready() -> void:
 	_set_window_icon()
 	# Resizable window: the layout fills it (no scaling, just more or less canvas).
 	get_window().min_size = Vector2i(900, 500)
+	window_place.restore()
 	dialogue.reset_history()
 	set_status("Ready. Right-click the canvas for the menu.")
 	# Show which schema file is used, so an old copy (e.g. next to the .exe) is easy to spot.
