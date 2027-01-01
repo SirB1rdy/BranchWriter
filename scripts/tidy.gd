@@ -3,9 +3,7 @@ class_name BWTidy
 ## Tidy (Ctrl+T): lays the chart out with auto_layout.gd, keeping each group together and
 ## the locked nodes where they are, and slides everything to its new place.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 const AutoLayout = preload("res://scripts/auto_layout.gd")
 const Log = preload("res://scripts/debug_log.gd")
@@ -25,7 +23,7 @@ func auto_layout() -> void:
 	if f and not f.get_meta("collapsed", false):
 		tidy_group(f)
 		return
-	var nodes := ed.dialogue_nodes()
+	var nodes := ed.nodes.all()
 	Log.d("layout", "Tidy layout requested (%d nodes, %d wires)" % [nodes.size(), ed.graph.get_connection_list().size()])
 	if nodes.is_empty():
 		return
@@ -45,7 +43,7 @@ func tidy_group(f: GraphFrame) -> void:
 	await _slide_to(tidy_positions(nodes, "", false))
 	ed.grouping.fit_frames()
 	if _frame_covers_others(f):
-		await _slide_to(tidy_positions(ed.dialogue_nodes()))
+		await _slide_to(tidy_positions(ed.nodes.all()))
 		ed.set_status("Tidied group '%s'; it grew, so the chart was tidied around it" % group)
 	else:
 		ed.set_status("Tidied group '%s' (%d nodes)" % [group, nodes.size()])
@@ -98,7 +96,7 @@ func _corner(positions: Dictionary, nodes: Array) -> Vector2:
 func _frame_covers_others(f: GraphFrame) -> bool:
 	var box := Rect2(f.position_offset, f.size).grow(-2.0)
 	var group := str(f.get_meta("group"))
-	for n in ed.dialogue_nodes():
+	for n in ed.nodes.all():
 		if not ed.grouping.is_folded(n) and ed.grouping.group_of(n) != group and box.intersects(Rect2(n.position_offset, n.size)):
 			return true
 	for other in ed.grouping.boxes.values():

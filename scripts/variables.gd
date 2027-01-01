@@ -6,9 +6,7 @@ class_name BWVariables
 ##
 ## The variables themselves are found by checks.gd.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -156,7 +154,7 @@ func _do_rename() -> void:
 ## how many conditions changed; all of it is one undo step.
 func rename_variable(from: String, to: String) -> int:
 	var count := 0
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		for port in node.output_count():
 			var cond: String = node.get_output_condition(port)
 			var changed := replace_word(cond, from, to)

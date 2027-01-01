@@ -5,9 +5,7 @@ class_name BWWindows
 ## This file also has the Groups window: every group with its colour and how many nodes
 ## it has; click one to go to it, double-click (or Enter) to fold or open it.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -107,7 +105,7 @@ func _on_group_selected(index: int) -> void:
 	var f := _box_of(index)
 	if f == null:
 		return
-	ed.select_all_nodes(false)
+	ed.nodes.select_all(false)
 	ed.graph.set_selected(f)
 	ed.wire_follow._glide_to(f.position_offset + f.size / 2.0)
 

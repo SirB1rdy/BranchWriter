@@ -1,10 +1,15 @@
 extends Control
 class_name BWEditor
-## The editor window: the top bar (menus, undo/redo), the flowchart canvas and the status bar. Everything is built in
-## code. This file holds the core, top to bottom: start-up, the window, keys and
-## mouse, the canvas, nodes and wires, and copy/paste. What belongs to one file (its chart, name
-## and undo steps) is in dialogue.gd; `dialogue` is the open one. Each bigger feature has its
-## own file, a "part" of the editor that reaches back here through its `ed` variable:
+## The editor window: the top bar (menus, undo/redo), the flowchart canvas and the status bar.
+## Everything is built in code. This file starts the editor, puts the window together and
+## passes on the keys and clicks; the work is done in its parts. What belongs to one file (its
+## chart, name and undo steps) is in dialogue.gd; `dialogue` is the open one. Each part has its
+## own file and reaches back here through its `ed` variable:
+##   canvas.gd       canvas       what's under the mouse, right-clicking, zoom, grid, sharp text
+##   nodes.gd        nodes        the nodes and wires: adding, removing, types; a node as data
+##   clipboard.gd    clipboard    copy, cut, paste and duplicate
+##   appearance.gd   appearance   switching themes, and the interface size
+##   status_bar.gd   status_bar   messages, and the counts on the right
 ##   groups.gd       grouping     boxes around nodes (Ctrl+G), folding, resizing
 ##   lock.gd         locks        locked nodes stay put (Ctrl+L)
 ##   tidy.gd         tidying      Tidy (Ctrl+T), using auto_layout.gd
@@ -12,9 +17,8 @@ class_name BWEditor
 ##   files.gd        files        new, open, save, Export clean, JSON, unsaved changes
 ##   help_tools.gd   help_tools   Help, Preview dialogue, the Problems window, the welcome
 ##   checks.gd       checks       problems and variables, checked in the editor; problem marks
-##   variables.gd    variables    the Variables panel
-##   panels.gd       panels       the windows (Variables, Problems...; each is a dock_window.gd): docking,
-##                                moving, resizing
+##   variables.gd    variables    the Variables window
+##   panels.gd       panels       docking, moving and resizing the windows (each is a dock_window.gd)
 ##   windows.gd      windows      the Windows menu, and the Groups window
 ##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
 ##   preferences.gd  preferences  Edit > Preferences (Ctrl+,): the settings, over the whole window
@@ -46,9 +50,13 @@ var dialogue: BWDialogue  # the open dialogue: its chart, file and undo steps (d
 var graph: WireGraph:     # its canvas, for short
 	get: return dialogue.graph
 var minimap: Control
-var status: Label
 
 # The parts of the editor (see the top of this file).
+var canvas: BWCanvas
+var nodes: BWNodes
+var clipboard: BWClipboard
+var appearance: BWAppearance
+var status_bar: BWStatusBar
 var grouping: BWGroups
 var locks: BWLock
 var tidying: BWTidy
@@ -74,6 +82,11 @@ func _ready() -> void:
 	color_rules = schema["color_rules"]
 	node_types = schema["node_types"]
 	schema_path = schema["path"]
+	canvas = _add_part(BWCanvas.new())
+	nodes = _add_part(BWNodes.new())
+	clipboard = _add_part(BWClipboard.new())
+	appearance = _add_part(BWAppearance.new())
+	status_bar = _add_part(BWStatusBar.new())
 	grouping = _add_part(BWGroups.new())
 	locks = _add_part(BWLock.new())
 	tidying = _add_part(BWTidy.new())
@@ -90,15 +103,10 @@ func _ready() -> void:
 	shortcuts.setup()  # (before the menus: they're made from its list)
 	command_search = _add_part(BWCommandSearch.new())
 	menus = _add_part(BWMenus.new())
-	BWTheme.folder = app_dir().path_join("themes").path_join("user")  # your own theme files (theme.gd)
-	BWTheme.scan()
-	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
-	# Preferences > Appearance > Interface size (in steps of 25%: sizes between look blurry)
-	get_window().content_scale_factor = clampf(snappedf(float(get_setting("ui_scale", 1.0)), 0.25), 0.25, 3.0)
+	appearance.start()
 	_build_ui()
 	minimap.visible = get_setting("show_minimap", minimap.visible)  # (remembered: View menu, Preferences)
-	get_window().files_dropped.connect(_on_files_dropped)  # a theme's .json dropped on the window
-	_grid_minor_base = graph.get_theme_color("grid_minor")
+	canvas.restyle()
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
 	_set_window_icon()
 	# Resizable window: the layout fills it (no scaling, just more or less canvas).
@@ -170,10 +178,13 @@ func set_setting(key: String, value: Variant) -> void:
 
 
 # ============================================================================
-# The window: top bar, canvas, status bar and dialogs
+# The window: top bar, canvas and status bar
 # ============================================================================
 
 var _root: VBoxContainer  # the bars and the canvas
+var undo_button: Button
+var redo_button: Button
+var file_label: Label     # top bar, right: the file's name
 
 
 ## Whether the keyboard can go to anything in the bars and the canvas (not while Preferences covers them).
@@ -213,16 +224,16 @@ func _build_ui() -> void:
 
 	dialogue = _make_dialogue()
 	# The canvas sits in a holder (`view`) so our own minimap and the Find bar can float over
-	# its corners. The view itself sits in `canvas`, which also holds the panels: docked ones
+	# its corners. The view itself sits in `middle`, which also holds the panels: docked ones
 	# in a sidebar left or right of the view (panels.gd makes the view narrower for them).
-	var canvas := Control.new()
-	canvas.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	canvas.clip_contents = true
-	root.add_child(canvas)
-	_build_status_bar(root)
+	var middle := Control.new()
+	middle.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	middle.clip_contents = true
+	root.add_child(middle)
+	status_bar.build(root)
 	var view := Control.new()
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	canvas.add_child(view)
+	middle.add_child(view)
 	graph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.add_child(graph)
 	minimap = Minimap.new(graph)
@@ -233,13 +244,13 @@ func _build_ui() -> void:
 	minimap.offset_bottom = -16
 	view.add_child(minimap)
 	wire_follow.build_find_bar(view)
-	panels.setup(canvas, view)  # Variables and Problems can be moved, resized and docked (panels.gd)
+	panels.setup(middle, view)  # Variables and Problems can be moved, resized and docked (panels.gd)
 	DialogueNode.measure_rows(graph, fields, dialogue.lists, node_types)  # for light nodes (see dialogue_node.gd)
 	help_tools.build_problems_window()
 	variables.build_window()
 	help_tools.build_controls_window()
 	windows.build_groups_window()
-	_hide_scrollbars()
+	canvas.hide_scrollbars()
 	grouping.build_group_ui()
 	wire_follow.build_wire_menu()
 	files.build_dialogs()
@@ -250,26 +261,19 @@ func _make_dialogue() -> BWDialogue:
 	var d := BWDialogue.new(self)
 	add_child(d)
 	var g := d.graph
-	g.connection_request.connect(_on_connection_request)
-	g.disconnection_request.connect(_on_disconnection_request)
-	g.delete_nodes_request.connect(on_delete_nodes_request)
-	g.connection_to_empty.connect(_on_connection_to_empty)
-	g.connection_from_empty.connect(_on_connection_from_empty)
-	g.gui_input.connect(_on_graph_gui_input)
-	# Only when something changes (never every frame): selecting, and see queue_counts().
-	g.node_selected.connect(func(_n: Node): queue_counts())
-	g.node_deselected.connect(func(_n: Node): queue_counts())
+	g.connection_request.connect(nodes.on_connection_request)
+	g.disconnection_request.connect(nodes.on_disconnection_request)
+	g.delete_nodes_request.connect(nodes.on_delete_request)
+	g.connection_to_empty.connect(nodes.on_connection_to_empty)
+	g.connection_from_empty.connect(nodes.on_connection_from_empty)
+	g.gui_input.connect(canvas.on_gui_input)
+	# Only when something changes (never every frame): selecting, and see status_bar.queue_counts().
+	g.node_selected.connect(func(_n: Node): status_bar.queue_counts())
+	g.node_deselected.connect(func(_n: Node): status_bar.queue_counts())
 	g.end_node_move.connect(grouping.on_end_node_move)   # dragging is an undo step (see groups.gd)
 	g.graph_elements_linked_to_frame_request.connect(grouping.on_dropped_on_group)
 	wire_follow.setup_wire_highlight(g)
 	return d
-
-
-## A solid background for the panels that float over the canvas (Find, Problems,
-## Variables), so the nodes behind them don't show through their text.
-## (One style shared by all of them, from the theme: colour.panel.*, size.*.panel.)
-func solid_panel(panel: PanelContainer) -> void:
-	panel.add_theme_stylebox_override("panel", BWTheme.box("panel"))
 
 
 ## The top bar's icons, drawn white; the theme tints them (icon_*_color of BWBarButton).
@@ -291,102 +295,14 @@ func _add_icon_button(bar: Control, svg: String, tooltip: String, callback: Call
 	return b
 
 
-# ============================================================================
-# The status bar: messages on the left, what's in the chart on the right
-# ============================================================================
-
-var file_label: Label     # top bar, right: the file's name
-var status_counts: HBoxContainer  # status bar, right: nodes, selected, problems, zoom
-var _count_nodes: Label
-var _count_selected: Label
-var _count_problems: Button        # click: the Problems window
-var _count_zoom: Button            # click: back to 100%
-var _counts_queued := false
+func update_undo_buttons() -> void:
+	undo_button.disabled = dialogue.history.size() <= 1
+	redo_button.disabled = dialogue.redo.is_empty()
 
 
-func _build_status_bar(root: Control) -> void:
-	var panel := PanelContainer.new()
-	panel.theme_type_variation = "BWStatusBar"  # colour.bar.*
-	root.add_child(panel)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 20)
-	panel.add_child(row)
-	status = Label.new()
-	status.theme_type_variation = "BWStatusText"
-	status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Long messages get "..." instead of making the window wider.
-	status.clip_text = true
-	status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	status.custom_minimum_size = Vector2(80, 0)
-	row.add_child(status)
-	status_counts = HBoxContainer.new()
-	status_counts.add_theme_constant_override("separation", 20)
-	row.add_child(status_counts)
-	_count_nodes = _status_label()
-	_count_selected = _status_label()
-	_count_problems = _status_link("Open the Problems window", func():
-		if not panels.is_open("problems"):
-			help_tools.start_problems())
-	_count_zoom = _status_link("Back to 100%", func(): zoom_by(0.0))
-
-
-func _status_label() -> Label:
-	var l := Label.new()
-	l.theme_type_variation = "BWStatusMuted"
-	status_counts.add_child(l)
-	return l
-
-
-## Words in the status bar you can click (BWStatusLink: text only, brighter on hover).
-func _status_link(tip: String, on_click: Callable) -> Button:
-	var b := Button.new()
-	b.theme_type_variation = "BWStatusLink"
-	b.tooltip_text = tip
-	b.focus_mode = Control.FOCUS_NONE
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	b.pressed.connect(on_click)
-	status_counts.add_child(b)
-	return b
-
-
-## The counts in the status bar are worked out again once, at the end of this frame
-## (selecting 500 nodes at once asks 500 times, but counts once).
-func queue_counts() -> void:
-	if _counts_queued:
-		return
-	_counts_queued = true
-	_update_counts.call_deferred()
-
-
-func _update_counts() -> void:
-	_counts_queued = false
-	var nodes := dialogue_nodes()
-	var selected := nodes.filter(func(n): return n.selected).size()
-	_count_nodes.text = "1 node" if nodes.size() == 1 else "%d nodes" % nodes.size()
-	_count_selected.text = "%d selected" % selected
-	_count_selected.visible = selected > 0
-	var p := dialogue.problem_count
-	_count_problems.text = "1 problem" if p == 1 else "%d problems" % p
-	_count_problems.visible = p >= 0
-	_count_zoom.text = "Zoom %d%%" % roundi(graph.zoom * 100.0)
-
-
-## The canvas only scrolls by panning; hide both of its scrollbars.
-## (They're internal children of GraphEdit, so they're made invisible rather than removed.)
-func _hide_scrollbars(parent: Node = null) -> void:
-	if parent == null:
-		parent = graph
-	for child in parent.get_children(true):  # true: include Godot's internal children
-		if child is ScrollBar:  # both HScrollBar and VScrollBar
-			child.self_modulate = Color.TRANSPARENT
-			child.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			Log.d("start", "%s hidden" % child.get_class())
-		else:
-			_hide_scrollbars(child)
-
-
+## A message in the status bar (and in Preferences, when that's open).
 func set_status(text: String) -> void:
-	status.text = text
+	status_bar.message.text = text
 	preferences.show_message(text)
 
 
@@ -403,8 +319,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		_handle_shortcut(event)
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT:
-		_handle_right_click(event)
-	elif event is InputEventMouseButton and event.ctrl_pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and mouse_over_graph():
+		canvas.handle_right_click(event)
+	elif event is InputEventMouseButton and event.ctrl_pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] and canvas.mouse_over():
 		get_viewport().set_input_as_handled()  # Godot would scroll the canvas up/down; only plain scroll (zoom) is used
 	elif event is InputEventMouse:
 		wire_follow.catch_wire_click(event)  # see wire_follow.gd
@@ -425,734 +341,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-# What the shortcuts do (shortcuts.gd), the same as their menu items.
-func copy_selection(cut: bool) -> void:
-	copy_nodes(selected_nodes(), cut)
-
-
-func paste_here() -> void:
-	if mouse_over_graph():
-		paste(mouse_canvas_pos())  # at the mouse
-	else:
-		paste()                     # next to where they were copied from
-
-
-func duplicate_selection() -> void:
-	duplicate_nodes(selected_nodes())
-
-
-func add_node_here() -> void:
-	Log.d("keys", "new node (mouse over canvas: %s)" % mouse_over_graph())
-	user_add_node(mouse_canvas_pos() if mouse_over_graph() else _canvas_centre())
-
-
 func _is_typing() -> bool:
 	var f := get_viewport().gui_get_focus_owner()
 	return f is LineEdit or f is TextEdit
-
-
-# ============================================================================
-# Mouse
-# ============================================================================
-
-var _swallow_right_release := false  # the release after a Ctrl+right-click delete
-
-
-## Right-click on empty canvas opens the canvas menu, on a node the node menu
-## (except inside a text box, which has its own copy/paste menu).
-## Ctrl+right-click on a node deletes it.
-func _handle_right_click(mb: InputEventMouseButton) -> void:
-	if not mb.pressed and _swallow_right_release:
-		# the node under the mouse was just deleted; don't open the menu on release
-		_swallow_right_release = false
-		get_viewport().set_input_as_handled()
-		return
-	if not mouse_over_graph():
-		return
-	var node = node_under_mouse()
-	# The click itself doesn't always carry Ctrl (e.g. when the game runs embedded in the
-	# Godot editor), so also ask the keyboard directly.
-	var ctrl := mb.ctrl_pressed or Input.is_key_pressed(KEY_CTRL)
-	Log.d("mouse", "Right %s (ctrl: %s) over %s" % ["press" if mb.pressed else "release", ctrl, node.name if node else "empty canvas"])
-	if ctrl and node != null:
-		get_viewport().set_input_as_handled()
-		if mb.pressed:
-			_swallow_right_release = true
-			delete_node(node)
-		return
-	if node != null:
-		if _mouse_over_text_box(node):
-			return  # let the text box show its own copy/paste menu
-		get_viewport().set_input_as_handled()
-		if not mb.pressed:
-			menus.open_node_menu(node)
-		return
-	var wire := wire_follow.wire_under_mouse()
-	if not wire.is_empty():  # a wire: its menu, or Ctrl+right-click deletes it
-		get_viewport().set_input_as_handled()
-		if ctrl:
-			if mb.pressed:
-				_swallow_right_release = true
-				wire_follow.delete_wire(wire)
-		elif not mb.pressed:
-			wire_follow.open_wire_menu(wire)
-		return
-	get_viewport().set_input_as_handled()
-	var frame := grouping.frame_under_mouse()
-	if not mb.pressed:  # open on release, so the same click can't pick a menu item
-		if frame:
-			grouping.open_group_menu(frame)
-		else:
-			menus.open_canvas_menu()
-
-
-## Clicking empty canvas takes the keyboard focus away from text fields,
-## so Space/N make a node again instead of typing.
-## Clicking empty canvas takes the keyboard focus away from text fields; hovering
-## and clicking wires is handled under "Following wires".
-func _on_graph_gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion:
-		# nodes are drawn over the wires, so a wire behind a node can't be hovered
-		wire_follow.hover_wire_at(event.position if node_under_mouse() == null else Vector2(-INF, -INF))
-	elif event is InputEventMouseButton and event.pressed:
-		var focused := get_viewport().gui_get_focus_owner()
-		if focused:
-			focused.release_focus()
-		dialogue.pinned_wire = {}  # any click ends the highlight of a followed wire
-		# (a click on a wire is followed in wire_follow.catch_wire_click; a press that gets
-		# here on a wire is a drag that was handed back to Godot, so it picks the wire up)
-		wire_follow.refresh_lit_wires.call_deferred()
-
-
-func mouse_over_graph() -> bool:
-	return graph.get_global_rect().has_point(get_global_mouse_position())
-
-
-func node_under_mouse(mouse := Vector2.INF):
-	if mouse == Vector2.INF:
-		mouse = get_global_mouse_position()
-	var nodes := dialogue_nodes()
-	nodes.reverse()  # the last child is drawn on top
-	for node in nodes:
-		if not grouping.is_folded(node) and node.get_global_rect().has_point(mouse):
-			return node
-	return null
-
-
-func _mouse_over_text_box(root: Node) -> bool:
-	var mouse := get_global_mouse_position()
-	for child in root.get_children():
-		if child is Control and child.is_visible_in_tree():
-			if (child is LineEdit or child is TextEdit) and child.get_global_rect().has_point(mouse):
-				return true
-			if _mouse_over_text_box(child):
-				return true
-	return false
-
-
-## Open a popup menu just below-right of the mouse. Popups are separate OS windows
-## unless subwindows are embedded, so the position is in screen or window coordinates.
-func popup_at_mouse(popup: PopupMenu) -> void:
-	var pos: Vector2
-	if get_viewport().gui_embed_subwindows:
-		pos = get_viewport().get_mouse_position()
-	else:
-		pos = Vector2(DisplayServer.mouse_get_position())
-	popup.popup(Rect2i(Vector2i(pos) + Vector2i(2, 2), Vector2i.ZERO))
-
-
-# ============================================================================
-# Themes: the colours, sizes and fonts of everything (theme.gd)
-# ============================================================================
-
-## The folder your theme files go in (made when it isn't there yet), in your file manager.
-func open_themes_folder() -> void:
-	DirAccess.make_dir_recursive_absolute(BWTheme.folder)
-	OS.shell_open(BWTheme.folder)
-
-
-## Preferences > Appearance > Interface size: everything bigger or smaller (1.0 = 100%).
-## A new size is a try-out: it's only kept (saved) when you say so within KEEP_SECONDS,
-## otherwise it goes back by itself, so a size too big to reach the slider can't trap you.
-const KEEP_SECONDS := 10
-var _scale_dialog: ConfirmationDialog
-var _scale_timer: Timer
-var _scale_before := 1.0
-var _scale_left := 0
-
-
-func try_ui_scale(factor: float) -> void:
-	if _scale_dialog == null:
-		_scale_dialog = BWDialogs.question(self, "Interface size", "Keep", "Go back")
-		_scale_dialog.confirmed.connect(func():
-			_scale_timer.stop()
-			set_ui_scale(get_window().content_scale_factor))
-		_scale_dialog.canceled.connect(_scale_go_back)  # (also the x and Esc)
-		_scale_timer = Timer.new()
-		_scale_timer.wait_time = 1.0
-		_scale_timer.timeout.connect(_scale_tick)
-		add_child(_scale_timer)
-	if not _scale_timer.is_stopped():
-		pass  # (another try while one is open: go back to the size from before the first)
-	else:
-		_scale_before = float(get_setting("ui_scale", 1.0))
-	get_window().content_scale_factor = factor
-	_scale_left = KEEP_SECONDS
-	_scale_dialog.dialog_text = _scale_text()
-	_scale_dialog.popup_centered()
-	_scale_timer.start()
-
-
-func _scale_text() -> String:
-	return "Keep the interface at %d%%?\nGoing back to %d%% in %d s." % [
-			roundi(get_window().content_scale_factor * 100.0), roundi(_scale_before * 100.0), _scale_left]
-
-
-func _scale_tick() -> void:
-	_scale_left -= 1
-	if _scale_left <= 0:
-		_scale_dialog.hide()
-		_scale_go_back()
-	else:
-		_scale_dialog.dialog_text = _scale_text()
-
-
-func _scale_go_back() -> void:
-	_scale_timer.stop()
-	get_window().content_scale_factor = _scale_before
-	set_status("Interface size back to %d%%" % roundi(_scale_before * 100.0))
-	preferences.show_scale()
-
-
-## Keep a size (or Ctrl+Shift+0: back to 100%, from anywhere).
-func set_ui_scale(factor: float) -> void:
-	get_window().content_scale_factor = factor
-	set_setting("ui_scale", factor)
-	set_status("Interface size: %d%%" % roundi(factor * 100.0))
-	preferences.show_scale()
-
-
-## Read the theme files again and apply the one in use (you changed its file).
-func reload_theme() -> void:
-	BWTheme.reload()
-	apply_theme(BWTheme.theme_name)
-	if BWTheme.problems.is_empty():
-		set_status("Theme reloaded: %s" % BWTheme.theme_name)
-
-
-## A full copy of the theme in use, as a file in the themes folder (then the folder opens,
-## so it can be changed straight away; pick it from View > Theme once it's saved).
-func duplicate_theme() -> void:
-	var path := BWTheme.save_copy()
-	if path == "":
-		set_status(BWTheme.problems[0] if not BWTheme.problems.is_empty() else "Couldn't save the copy")
-		return
-	set_status("Saved %s in the themes folder: change it, then pick it from View > Theme" % path.get_file())
-	open_themes_folder()
-
-
-## Files dropped on the window: a theme's .json is copied into the themes folder and applied.
-func _on_files_dropped(paths: PackedStringArray) -> void:
-	for path in paths:
-		if path.get_extension().to_lower() != "json":
-			continue
-		var theme_name := BWTheme.add_file(path)
-		if theme_name != "":
-			apply_theme(theme_name)
-			if preferences.is_open():
-				preferences.show_page("Appearance")
-		else:
-			set_status("Not added: %s" % (BWTheme.problems[0] if not BWTheme.problems.is_empty() else path.get_file()))
-		return
-
-
-## Pick a theme and give the window its Godot theme (before or after the UI is built).
-func _use_theme(theme_name: String) -> void:
-	BWTheme.use(theme_name)
-	get_window().theme = BWTheme.godot_theme  # the root window: menus, popups and dialogs get it too
-	RenderingServer.set_default_clear_color(BWTheme.colour("colour.window.background"))
-
-
-## View > Theme: switch to another theme while the editor runs, and remember it.
-func apply_theme(theme_name: String) -> void:
-	var t0 := Time.get_ticks_msec()
-	_use_theme(theme_name)
-	set_setting("theme", BWTheme.theme_name)
-	# the canvas: lit wires, the grid (worked out again from the theme's own grid colour)
-	graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
-	graph.remove_theme_color_override("grid_minor")
-	_grid_minor_base = graph.get_theme_color("grid_minor")
-	dialogue.last_zoom = -1.0  # _process() sets the grid and the wire thickness again
-	# nodes: shared styles made again, and the light nodes' row sizes measured again
-	DialogueNode.clear_style_caches()
-	DialogueNode.measure_rows(graph, fields, dialogue.lists, node_types)
-	for n in dialogue_nodes():
-		n.restyle()
-	for f in grouping.boxes.values():
-		grouping.style_frame(f)
-	minimap.call("restyle")  # (minimap is typed as a plain Control)
-	# the lists that colour their own rows
-	variables._shown = 0
-	variables.refresh()
-	help_tools._shown_problems = 0
-	help_tools.show_problems()
-	windows.refresh_groups()
-	if BWTheme.problems.is_empty():
-		set_status("Theme: %s" % BWTheme.theme_name)
-	else:  # values in a theme file that were left out (all of them are in the debug log)
-		for p in BWTheme.problems:
-			Log.d("theme", p)
-		set_status("Theme: %s (%d value(s) left out: %s)" % [BWTheme.theme_name, BWTheme.problems.size(), BWTheme.problems[0]])
-	Log.d("theme", "Switched to %s in %d ms" % [BWTheme.theme_name, Time.get_ticks_msec() - t0])
-
-
-# ============================================================================
-# Canvas view: positions, zoom and the fading grid
-# ============================================================================
-
-## The small grid fades out when its lines get closer together than this (in pixels).
-const GRID_FADE_START := 6.0     # fully hidden below this spacing
-const GRID_FADE_END := 14.0      # fully visible above this spacing
-var _grid_minor_base := Color.WHITE
-
-
-func _canvas_centre() -> Vector2:
-	return (graph.scroll_offset + graph.size / 2.0) / graph.zoom
-
-
-func mouse_canvas_pos() -> Vector2:
-	return (graph.scroll_offset + graph.get_local_mouse_position()) / graph.zoom
-
-
-## factor > 0: multiply the zoom; 0: back to 100%.
-func zoom_by(factor: float) -> void:
-	graph.zoom = 1.0 if factor == 0.0 else graph.zoom * factor
-
-
-## Fade the small grid lines out when zoomed far out, so it doesn't look like noise.
-func _process(_delta: float) -> void:
-	if graph.is_layout_dirty():  # (only when something moved: the boxes follow their nodes)
-		grouping.fit_frames()
-	_sharpen()
-	if is_equal_approx(graph.zoom, dialogue.last_zoom):
-		return
-	dialogue.last_zoom = graph.zoom
-	queue_counts()  # (the zoom in the status bar)
-	var spacing := graph.snapping_distance * graph.zoom
-	var t := clampf((spacing - GRID_FADE_START) / (GRID_FADE_END - GRID_FADE_START), 0.0, 1.0)
-	var c := _grid_minor_base
-	c.a *= t
-	graph.add_theme_color_override("grid_minor", c)
-	# Wires are drawn equally thick at every zoom; make them thinner when zoomed out.
-	var thickness := BWTheme.WIRE_THICKNESS
-	graph.connection_lines_thickness = clampf(thickness * graph.zoom, 1.5, thickness)
-	Log.d("grid", "Zoom %.2f -> small grid opacity %.0f%%" % [graph.zoom, t * 100])
-
-
-## Above 100% zoom, Godot stretches text and icons made for 100%, which looks blurry. So the
-## nodes and boxes you can see make theirs again at the size you see, whenever the zoom
-## changed or they come into view. (Only those: doing it for a whole big chart is slow.)
-const SHARP_MARGIN := 100.0  # screen pixels around the canvas that count as "in view"
-var _sharp := {}             # node or box -> the zoom its text was made for
-
-
-func _sharpen() -> void:
-	var zoomed_in := graph.zoom > 1.001
-	if not zoomed_in and _sharp.is_empty():
-		return
-	var sharp := {}
-	if zoomed_in:
-		var view := Rect2(graph.scroll_offset, graph.size).grow(SHARP_MARGIN)
-		for node in graph.get_children():
-			if node is GraphElement and node.visible and view.intersects(Rect2(node.position_offset * graph.zoom, node.size * graph.zoom)):
-				sharp[node] = graph.zoom
-				if _sharp.get(node, 0.0) != graph.zoom:
-					# (off and on: Godot doesn't pass a new zoom on to what's inside a node)
-					node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_DISABLED
-					node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_ENABLED
-	for node in _sharp:
-		if is_instance_valid(node) and not sharp.has(node):
-			node.oversampling_with_scale = CanvasItem.OVERSAMPLING_WITH_SCALE_DISABLED
-	_sharp = sharp
-
-# ============================================================================
-# Nodes: add, remove, select, types
-# ============================================================================
-
-## Adding a node yourself (button, Space, menu) is one undo step.
-func user_add_node(pos: Vector2) -> void:
-	add_node_at(pos)
-	dialogue.commit()
-
-
-func add_node_at(pos: Vector2):
-	var node = _create_node("n%d" % dialogue.next_id)
-	dialogue.next_id += 1
-	node.position_offset = pos
-	return node
-
-
-## light: start as a light node (lod.gd makes it full when it's near the view).
-func _create_node(id: String, internal_name: String = "", light := false):
-	if internal_name == "":
-		internal_name = "_g%d" % dialogue.next_internal
-		dialogue.next_internal += 1
-	var node := DialogueNode.new()
-	node.setup(internal_name, id, fields, node_color, color_rules, dialogue.lists, node_types, light)
-	graph.add_child(node)
-	Log.d("node", "Created node %s (id '%s')" % [internal_name, id])
-	node.output_removed.connect(_on_output_removed.bind(node))
-	node.id_finished.connect(_on_id_finished.bind(node))
-	node.changed.connect(dialogue.on_node_edited)
-	return node
-
-
-func dialogue_nodes() -> Array:
-	return graph.get_children().filter(func(c): return c is GraphNode)
-
-
-func selected_nodes() -> Array:
-	return dialogue_nodes().filter(func(n): return n.selected)
-
-
-func select_all_nodes(value: bool) -> void:
-	Log.d("select", "Select all = %s (%d nodes)" % [value, dialogue_nodes().size()])
-	for node in dialogue_nodes():
-		node.selected = value and not grouping.is_folded(node)
-
-
-func delete_selection() -> void:
-	_delete_nodes(selected_nodes())
-
-
-func delete_node(node) -> void:
-	remove_node(node)
-	dialogue.commit()
-	set_status("Deleted %s" % node.get_id())
-
-
-## Delete key while the canvas has focus (Godot sends the selected nodes' names).
-func on_delete_nodes_request(names: Array) -> void:
-	Log.d("node", "Delete request (Delete key) for %s" % [names])
-	var nodes := []
-	var ungrouped := false
-	for n in names:
-		var node := graph.get_node_or_null(NodePath(str(n)))
-		if node is GraphFrame:  # a group's box: remove the group, keep its nodes
-			grouping.set_collapsed(node, false)
-			for m in grouping.group_nodes(str(node.get_meta("group"))):
-				grouping.set_group(m, "")
-			ungrouped = true
-		elif node:
-			nodes.append(node)
-	_delete_nodes(nodes)
-	if ungrouped and nodes.is_empty():
-		dialogue.commit()
-
-
-## Remove nodes as one undo step. All Delete paths (key, menus) end up here.
-func _delete_nodes(nodes: Array) -> void:
-	for node in nodes:
-		remove_node(node)
-	if not nodes.is_empty():
-		dialogue.commit()
-
-
-func remove_node(node: Node) -> void:
-	Log.d("node", "Removing node %s (%s)" % [node.name, node.get_id() if node.has_method("get_id") else "?"])
-	for c in graph.get_connection_list():
-		if c["from_node"] == node.name or c["to_node"] == node.name:
-			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	if grouping.group_of(node) != "":
-		grouping.detach(node)
-		node.set_meta("group", "")
-	graph.remove_child(node)
-	node.queue_free()
-	grouping.remove_empty_groups()
-
-
-func clear_graph() -> void:
-	grouping.clear_groups()
-	graph.clear_connections()  # once, instead of per node in remove_node()
-	for child in graph.get_children():
-		if child is GraphNode:
-			remove_node(child)
-	dialogue.next_id = 1
-
-
-## Set a node's type and remove wires it can no longer have.
-func apply_type(node, type_name: String) -> void:
-	node.set_type(type_name)
-	split_pointer(node)
-	for c in graph.get_connection_list():
-		# no exits (e.g. End): remove outgoing wires. No input (e.g. Start): remove incoming wires.
-		if (node.outputs_hidden() and c["from_node"] == node.name) or (node.input_hidden() and c["to_node"] == node.name):
-			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-
-
-const POINTER_GAP := 100.0  # between a text and the Start or End that was split off it
-
-
-## Start and End only point to a branch (see is_pointer() in dialogue_node.gd). If this one has
-## a text or options, those move to a node of their own with a new id: after a Start, before an
-## End. The Start or End keeps its id, so a game that begins at start_elder still finds it.
-## Used when opening a file and when a node gets such a type. True when it split the node.
-func split_pointer(node) -> bool:
-	if not node.is_pointer() or not node.has_content():
-		return false
-	var is_end: bool = node.outputs_hidden()
-	var data := node_data(node)
-	data["type"] = "Choice" if node.has_choices() else "Line"
-	if not node_types.has(data["type"]):
-		data["type"] = ""
-	while graph.get_children().any(func(n): return n is GraphNode and n.get_id() == "n%d" % dialogue.next_id):
-		dialogue.next_id += 1
-	var text_node = build_node(data, "n%d" % dialogue.next_id, "", true)
-	dialogue.next_id += 1
-	graph.move_child(text_node, node.get_index() + (0 if is_end else 1))
-	for c in graph.get_connection_list():
-		if c["from_node"] != node.name and c["to_node"] != node.name:
-			continue
-		graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-		if is_end and c["from_node"] == node.name:
-			continue  # it ends here: every exit of the text leads to the End
-		graph.connect_node(text_node.name if c["from_node"] == node.name else c["from_node"], c["from_port"],
-				text_node.name if c["to_node"] == node.name else c["to_node"], c["to_port"])
-	node.clear_content()
-	node.set_type(node.get_type(), true)
-	if is_end:
-		for port in text_node.output_count():
-			graph.connect_node(text_node.name, port, node.name, 0)
-	else:
-		graph.connect_node(node.name, 0, text_node.name, 0)
-	# the text stays where it was; the Start or End goes beside it, lower if something is there
-	var spot := Rect2(text_node.position_offset, node.size)
-	spot.position.x += text_node.size.x + POINTER_GAP if is_end else -node.size.x - POINTER_GAP
-	var others := dialogue_nodes().filter(func(n): return n != node)
-	while others.any(func(n): return spot.grow(graph.snapping_distance).intersects(Rect2(n.position_offset, n.size))):
-		spot.position.y += graph.snapping_distance
-	node.position_offset = spot.position
-	Log.d("type", "The text of %s moved to %s" % [node.get_id(), text_node.get_id()])
-	return true
-
-
-## When you finish typing an id: an Auto node whose id matches a colour rule with a "type"
-## (e.g. id starts with "start_" or "end_") gets that type, so its fields and dots change too.
-func _on_id_finished(node) -> void:
-	if not is_instance_valid(node) or not node.is_inside_tree() or node.get_type() != "":
-		return  # (also called when a node loses focus because it's being deleted)
-	var t: String = node.type_from_rules()
-	if t == "":
-		return
-	dialogue.commit_typing()  # the id typing is its own undo step
-	apply_type(node, t)
-	dialogue.commit()
-	set_status("%s is now %s (its id matches a colour rule)" % [node.get_id(), t])
-
-
-# ============================================================================
-# Wires (each exit leads to one next node)
-# ============================================================================
-
-func _on_connection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
-	Log.d("wire", "Connect request: %s:%d -> %s:%d" % [from_node, from_port, to_node, to_port])
-	_connect_exit(from_node, from_port, to_node, to_port)
-	dialogue.commit()
-
-
-func _connect_exit(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
-	# Each exit leads to exactly one next node, so replace any existing wire.
-	for c in graph.get_connection_list():
-		if c["from_node"] == from_node and c["from_port"] == from_port:
-			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	var err := graph.connect_node(from_node, from_port, to_node, to_port)
-	if err != OK:
-		Log.warn("wire", "connect_node failed (%s): %s:%d -> %s:%d" % [error_string(err), from_node, from_port, to_node, to_port])
-
-
-func _on_disconnection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
-	Log.d("wire", "Disconnect request: %s:%d -> %s:%d" % [from_node, from_port, to_node, to_port])
-	graph.disconnect_node(from_node, from_port, to_node, to_port)
-	# (Godot itself doesn't send connection_to_empty after a wire is pulled off,
-	# so dropping a pulled-off wire on empty canvas only disconnects.)
-	dialogue.commit()
-
-
-## Wire dragged from an output and dropped on empty canvas: make a new node there and connect it.
-func _on_connection_to_empty(from_node: StringName, from_port: int, release_position: Vector2) -> void:
-	Log.d("wire", "Wire from %s:%d dropped on empty canvas at %s -> creating node" % [from_node, from_port, release_position])
-	var pos := (graph.scroll_offset + release_position) / graph.zoom - Vector2(0, 40)
-	var node = add_node_at(pos)
-	_connect_exit(from_node, from_port, node.name, 0)
-	dialogue.commit()
-
-
-## Wire dragged from an input and dropped on empty canvas: make a new node that leads into it.
-func _on_connection_from_empty(to_node: StringName, to_port: int, release_position: Vector2) -> void:
-	Log.d("wire", "Wire into %s:%d dropped on empty canvas at %s -> creating node" % [to_node, to_port, release_position])
-	var node = add_node_at(Vector2.ZERO)
-	node.reset_size()
-	var pos := (graph.scroll_offset + release_position) / graph.zoom
-	node.position_offset = pos - Vector2(node.size.x, 40)  # place it left of the drop point
-	_connect_exit(node.name, 0, to_node, to_port)
-	dialogue.commit()
-
-
-## An option was removed: drop its wire and shift the wires below it up.
-func _on_output_removed(port: int, node: GraphNode) -> void:
-	Log.d("option", "Option %d removed from %s, shifting wires" % [port, node.name])
-	var shifted := []
-	for c in graph.get_connection_list():
-		if c["from_node"] == node.name and c["from_port"] >= port:
-			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-			if c["from_port"] > port:
-				shifted.append(c)
-	for c in shifted:
-		graph.connect_node(node.name, c["from_port"] - 1, c["to_node"], c["to_port"])
-	dialogue.commit()
-
-
-# ============================================================================
-# Node data: one node as plain data (used by undo, copy/paste and opening files)
-# ============================================================================
-
-## Everything about one node as plain data.
-func node_data(node) -> Dictionary:
-	var v: Dictionary = node.values()
-	var group := grouping.group_of(node)
-	return {
-		"name": str(node.name), "id": v["id"], "type": v["type"], "fields": v["fields"],
-		"options": v["options"], "conditions": v["conditions"], "pos": grouping.node_pos(node), "group": group,
-		"locked": locks.is_locked(node),
-		"group_color": grouping.boxes[group].get_meta("color") if grouping.boxes.has(group) else "",
-	}
-
-
-## Make a node from node_data() output.
-func build_node(n: Dictionary, id: String, internal_name: String = "", light := false):
-	var node = _create_node(id, internal_name, light)
-	node.position_offset = n["pos"]
-	for f in n["fields"]:
-		node.set_field(f, str(n["fields"][f]))
-	node.ensure_outputs(n["options"].size())
-	for port in n["options"].size():
-		node.set_output_label(port, str(n["options"][port]))
-		node.set_output_condition(port, str(n["conditions"][port]))
-	node.set_type(str(n.get("type", "")))
-	if str(n.get("group", "")) != "":
-		grouping.set_group(node, str(n["group"]), str(n.get("group_color", "")))
-	if n.get("locked", false):
-		locks.set_locked(node, true)
-	return node
-
-
-# ============================================================================
-# Undo / redo: the buttons (the steps themselves are in dialogue.gd)
-# ============================================================================
-
-var undo_button: Button
-var redo_button: Button
-
-func update_undo_buttons() -> void:
-	undo_button.disabled = dialogue.history.size() <= 1
-	redo_button.disabled = dialogue.redo.is_empty()
-
-
-# ============================================================================
-# Copy, cut, paste and duplicate (through the system clipboard)
-# ============================================================================
-
-const CLIPBOARD_TAG := "branchwriter-nodes"  # marks our nodes on the system clipboard
-
-
-## The nodes plus the wires between them, as data that survives JSON.
-func _nodes_payload(nodes: Array) -> Dictionary:
-	var inside := {}
-	for n in nodes:
-		inside[str(n.name)] = true
-	var items := []
-	for n in nodes:
-		var d := node_data(n)
-		d["pos"] = [d["pos"].x, d["pos"].y]  # JSON has no Vector2
-		items.append(d)
-	var wires := []
-	for c in graph.get_connection_list():
-		if inside.has(str(c["from_node"])) and inside.has(str(c["to_node"])):
-			wires.append([str(c["from_node"]), c["from_port"], str(c["to_node"]), c["to_port"]])
-	return {"tag": CLIPBOARD_TAG, "nodes": items, "wires": wires}
-
-
-## Copy (or cut) nodes to the system clipboard, so they can be pasted here or in another editor.
-func copy_nodes(nodes: Array, cut: bool = false) -> void:
-	if nodes.is_empty():
-		set_status("Select nodes first")
-		return
-	DisplayServer.clipboard_set(JSON.stringify(_nodes_payload(nodes)))
-	if cut:
-		for n in nodes:
-			remove_node(n)
-		dialogue.commit()
-	set_status("%s %d node(s)" % ["Cut" if cut else "Copied", nodes.size()])
-	Log.d("clipboard", "%s %d node(s)" % ["Cut" if cut else "Copied", nodes.size()])
-
-
-## Paste nodes from the clipboard. `at`: canvas position for the top-left node (null = next to the originals).
-func paste(at = null) -> void:
-	var data = JSON.parse_string(DisplayServer.clipboard_get())
-	if not (data is Dictionary and data.get("tag", "") == CLIPBOARD_TAG):
-		set_status("The clipboard has no nodes to paste")
-		return
-	_add_payload(data, at)
-
-
-## Duplicate nodes right next to themselves, without touching the clipboard.
-func duplicate_nodes(nodes: Array) -> void:
-	if nodes.is_empty():
-		set_status("Select nodes first")
-		return
-	_add_payload(_nodes_payload(nodes), null)  # freshly built, so it can be used as is
-
-
-func _add_payload(data: Dictionary, at) -> void:
-	var items: Array = data.get("nodes", [])
-	if items.is_empty():
-		return
-	var top_left := Vector2(INF, INF)
-	for d in items:
-		top_left = Vector2(minf(top_left.x, float(d["pos"][0])), minf(top_left.y, float(d["pos"][1])))
-	var offset: Vector2 = (at - top_left) if at != null else Vector2(40, 40)
-
-	var taken := {}
-	for n in dialogue_nodes():
-		taken[n.get_id()] = true
-	select_all_nodes(false)
-	var new_names := {}
-	for d in items:
-		var id := _unique_id(str(d["id"]), taken)
-		taken[id] = true
-		d["pos"] = Vector2(float(d["pos"][0]), float(d["pos"][1])) + offset
-		var node = build_node(d, id)
-		node.selected = true
-		new_names[str(d["name"])] = node.name
-	for w in data.get("wires", []):
-		if new_names.has(str(w[0])) and new_names.has(str(w[2])):
-			graph.connect_node(new_names[str(w[0])], int(w[1]), new_names[str(w[2])], int(w[3]))
-	dialogue.commit()
-	set_status("Pasted %d node(s)" % items.size())
-	Log.d("clipboard", "Pasted %d node(s), %d wire(s)" % [items.size(), data.get("wires", []).size()])
-
-
-## A free id for a pasted node: n12 -> the next free nN, anything else -> name_2, name_3, ...
-func _unique_id(id: String, taken: Dictionary) -> String:
-	if not taken.has(id):
-		return id
-	if id.begins_with("n") and id.substr(1).is_valid_int():
-		while taken.has("n%d" % dialogue.next_id):
-			dialogue.next_id += 1
-		var fresh := "n%d" % dialogue.next_id
-		dialogue.next_id += 1
-		return fresh
-	var i := 2
-	while taken.has("%s_%d" % [id, i]):
-		i += 1
-	return "%s_%d" % [id, i]

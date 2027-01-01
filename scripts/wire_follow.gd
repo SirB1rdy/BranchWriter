@@ -3,9 +3,7 @@ class_name BWWireFollow
 ## Finding your way: wires light up when you hover them or select a node, clicking a wire
 ## jumps to its other end, F zooms to the selection, and Ctrl+F finds nodes.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 const Schema = preload("res://scripts/schema.gd")
 
@@ -65,7 +63,7 @@ func refresh_lit_wires() -> void:
 	for c in d.lit_wires:
 		ed.graph.set_connection_activity(c["from_node"], c["from_port"], c["to_node"], c["to_port"], 0.0)
 	d.lit_wires = []
-	var selected := ed.selected_nodes()
+	var selected := ed.nodes.selected()
 	if not d.pinned_wire.is_empty():
 		d.lit_wires.append(d.pinned_wire)
 	elif selected.size() <= MAX_LIT_SELECTED:
@@ -97,7 +95,7 @@ func catch_wire_click(event: InputEventMouse) -> void:
 			_replaying_press = false  # the press handed back to Godot: let it through
 			return
 		if event.pressed:
-			if not ed.mouse_over_graph() or ed.node_under_mouse() != null or ed.grouping.over_group_title():
+			if not ed.canvas.mouse_over() or ed.canvas.node_under_mouse() != null or ed.grouping.over_group_title():
 				return
 			var c := ed.graph.closest_wire(ed.graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
 			if c.is_empty():
@@ -136,7 +134,7 @@ func build_wire_menu() -> void:
 ## The wire under the mouse ({} = none): over the canvas, not over a node or a group's
 ## title bar.
 func wire_under_mouse() -> Dictionary:
-	if not ed.mouse_over_graph() or ed.node_under_mouse() != null or ed.grouping.over_group_title():
+	if not ed.canvas.mouse_over() or ed.canvas.node_under_mouse() != null or ed.grouping.over_group_title():
 		return {}
 	return ed.graph.closest_wire(ed.graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
 
@@ -156,7 +154,7 @@ func open_wire_menu(c: Dictionary) -> void:
 	wire_menu.add_item("Go to %s (where it goes)" % b.get_id(), WireItem.GO_TO)
 	wire_menu.add_separator()
 	wire_menu.add_item("Delete wire        Ctrl+right-click", WireItem.DELETE)
-	ed.popup_at_mouse(wire_menu)
+	ed.canvas.popup_at_mouse(wire_menu)
 
 
 func _on_wire_menu(id: int) -> void:
@@ -200,7 +198,7 @@ func follow_wire(c: Dictionary) -> void:
 	if a.selected != b.selected:
 		target = b if a.selected else a
 	else:
-		var mouse := ed.mouse_canvas_pos()
+		var mouse := ed.canvas.mouse_pos()
 		target = b if mouse.distance_to(to_pos) >= mouse.distance_to(from_pos) else a
 	ed.dialogue.pinned_wire = c  # keep only this wire lit, not all the wires of the node we land on
 	ed.dialogue.pinned_node = target
@@ -212,7 +210,7 @@ func follow_wire(c: Dictionary) -> void:
 ## zoom_in: also zoom in far enough to read the node, if the view is zoomed out.
 func jump_to_node(node, zoom_in := false) -> void:
 	ed.grouping.reveal(node)  # unfold its group if it's folded
-	ed.select_all_nodes(false)
+	ed.nodes.select_all(false)
 	node.selected = true
 	if zoom_in and ed.graph.zoom < READABLE_ZOOM:
 		ed.graph.zoom = READABLE_ZOOM
@@ -221,10 +219,10 @@ func jump_to_node(node, zoom_in := false) -> void:
 
 ## F: zoom to the selected nodes, or to the whole chart when nothing is selected.
 func focus_selection() -> void:
-	var nodes := ed.selected_nodes()
+	var nodes := ed.nodes.selected()
 	var rects := []
 	if nodes.is_empty():
-		nodes = ed.dialogue_nodes()
+		nodes = ed.nodes.all()
 		for f in ed.grouping.boxes.values():  # a folded group counts as its block
 			if f.get_meta("collapsed", false):
 				rects.append(Rect2(f.position_offset, f.size))
@@ -268,7 +266,7 @@ var _find_index := -1
 
 func build_find_bar(canvas: Control) -> void:
 	find_bar = PanelContainer.new()
-	ed.solid_panel(find_bar)
+	find_bar.add_theme_stylebox_override("panel", BWTheme.box("panel"))
 	find_bar.visible = false
 	find_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	find_bar.offset_left = -470
@@ -393,7 +391,7 @@ func _find_nodes() -> Array:
 	var found := []
 	if text != "":
 		var names := Schema.field_names(ed.fields)
-		for n in ed.dialogue_nodes():
+		for n in ed.nodes.all():
 			if _node_text(n, names).contains(text):
 				found.append(n)
 		found.sort_custom(func(a, b):

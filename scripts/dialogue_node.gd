@@ -512,7 +512,7 @@ func get_type() -> String:
 
 ## Change the node's type: its colour and which fields/options are shown.
 ## Hidden fields keep their text, so switching back brings it back. (Text in a node that
-## becomes a pointer moves to a node of its own: BWEditor.split_pointer().)
+## becomes a pointer moves to a node of its own: BWNodes.split_pointer().)
 func set_type(type_name: String, quiet := false) -> void:
 	if type_name != "" and not _types.has(type_name):
 		Log.warn("type", "Unknown node type '%s' on %s, using Auto" % [type_name, get_id()])
@@ -884,7 +884,7 @@ static func clear_style_caches() -> void:
 	_tinted_boxes.clear()
 
 
-## The theme changed (BWEditor.apply_theme()): take its styles, colours and the row
+## The theme changed (BWAppearance.apply_theme()): take its styles, colours and the row
 ## sizes measured in it (measure_rows() runs first).
 func restyle() -> void:
 	for style_name in ["panel", "panel_selected"]:

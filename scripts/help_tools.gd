@@ -3,9 +3,7 @@ class_name BWHelpTools
 ## Help (Controls, README, About), Tools > Preview dialogue, the Problems window and the
 ## welcome on the first launch.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 const Log = preload("res://scripts/debug_log.gd")
 

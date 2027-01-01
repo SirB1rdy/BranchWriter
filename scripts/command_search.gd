@@ -45,7 +45,7 @@ func open() -> void:
 		_entries.append([sc.label(id).trim_suffix("..."), BWShortcuts.pretty(keys[0]) if not keys.is_empty() else "", sc.run.bind(id)])
 	BWTheme.scan()
 	for theme_name in BWTheme.names():
-		_entries.append(["Theme: %s" % theme_name, "", ed.apply_theme.bind(theme_name)])
+		_entries.append(["Theme: %s" % theme_name, "", ed.appearance.apply_theme.bind(theme_name)])
 	_search.text = ""
 	_fill()
 	dialog.popup_centered()

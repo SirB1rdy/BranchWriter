@@ -14,9 +14,7 @@ class_name BWPanels
 ##   - float over the chart: drag it by its title bar, resize it at any edge or corner.
 ## Where every window is, which are open and how wide the sidebars are is remembered.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -76,7 +74,7 @@ func add_window(key: String, title: String, side: String, slot: String, refresh 
 	var w := BWDockWindow.new()
 	w.title.text = title
 	w.refresh = refresh
-	ed.solid_panel(w)
+	w.add_theme_stylebox_override("panel", BWTheme.box("panel"))
 	w.head.gui_input.connect(_on_head_input.bind(key))
 	w.gui_input.connect(_on_panel_input.bind(key))
 	w.close.pressed.connect(set_open.bind(key, false))

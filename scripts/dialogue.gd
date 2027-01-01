@@ -20,7 +20,7 @@ var dirty := false          # unsaved changes since the last save/open/new (file
 var lists: ValueLists       # pick-lists for combo fields (e.g. speakers)
 var next_id := 1            # for default ids: n1, n2, ...
 var next_internal := 1      # for internal Godot node names: _g1, _g2, ...
-var last_zoom := -1.0       # the zoom its grid and wires were last styled for (main.gd)
+var last_zoom := -1.0       # the zoom its grid and wires were last styled for (canvas.gd)
 
 # Groups (groups.gd)
 var boxes := {}             # group name -> GraphFrame
@@ -78,8 +78,8 @@ var edit_timer: Timer            # runs while you type (see on_node_edited())
 
 func snapshot() -> Dictionary:
 	var nodes := []
-	for node in ed.dialogue_nodes():
-		nodes.append(ed.node_data(node))
+	for node in ed.nodes.all():
+		nodes.append(ed.nodes.data_of(node))
 	var wires := []
 	for c in graph.get_connection_list():
 		wires.append([str(c["from_node"]), c["from_port"], str(c["to_node"]), c["to_port"]])
@@ -104,9 +104,9 @@ func restore(snap: Dictionary) -> void:
 
 
 func _restore_all(snap: Dictionary) -> void:
-	ed.clear_graph()
+	ed.nodes.clear()
 	for n in snap["nodes"]:
-		ed.build_node(n, n["id"], n["name"], true)  # light: lod.gd makes the ones near the mouse full
+		ed.nodes.build(n, n["id"], n["name"], true)  # light: lod.gd makes the ones near the mouse full
 	for w in snap["wires"]:
 		graph.connect_node(w[0], w[1], w[2], w[3])
 	ed.grouping.apply_groups_data(snap.get("groups", {}))
@@ -120,7 +120,7 @@ func _restore_in_place(snap: Dictionary) -> bool:
 		if groups[g].get("collapsed", false):
 			return false
 	var now := {}
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		now[str(node.name)] = node
 	var wanted := {}
 	for n in snap["nodes"]:
@@ -128,16 +128,16 @@ func _restore_in_place(snap: Dictionary) -> bool:
 	var changed := 0
 	for node_name in now:
 		if not wanted.has(node_name):
-			ed.remove_node(now[node_name])
+			ed.nodes.remove(now[node_name])
 			changed += 1
 	var order := []
 	for n in snap["nodes"]:
 		var node = now.get(n["name"])
 		if node == null:
-			node = ed.build_node(n, n["id"], n["name"], true)
+			node = ed.nodes.build(n, n["id"], n["name"], true)
 			changed += 1
 		else:
-			var have := ed.node_data(node)
+			var have := ed.nodes.data_of(node)
 			if have != n:
 				var moved_only := have.duplicate()
 				moved_only["pos"] = n["pos"]
@@ -145,12 +145,12 @@ func _restore_in_place(snap: Dictionary) -> bool:
 					node.position_offset = n["pos"]
 				else:
 					var at: int = node.get_index()
-					ed.remove_node(node)
-					node = ed.build_node(n, n["id"], n["name"], true)
+					ed.nodes.remove(node)
+					node = ed.nodes.build(n, n["id"], n["name"], true)
 					graph.move_child(node, at)
 				changed += 1
 		order.append(node)
-	if ed.dialogue_nodes() != order:  # (after nodes came back: put them in the snapshot's order)
+	if ed.nodes.all() != order:  # (after nodes came back: put them in the snapshot's order)
 		for node in order:
 			graph.move_child(node, graph.get_child_count() - 1)
 	var have_wires := {}

@@ -7,9 +7,7 @@ class_name BWChecks
 ## Used by the Variables panel (variables.gd), the Problems window (help_tools.gd) and
 ## View > Show problems on nodes (the marks in the nodes' title bars, made here).
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -68,7 +66,7 @@ func _is_name_start(ch: String) -> bool:
 ## Sorted by name, case ignored.
 func variables() -> Dictionary:
 	var found := {}
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		if node.outputs_hidden():
 			continue
 		for port in node.output_count():
@@ -94,7 +92,7 @@ func variables() -> Dictionary:
 ## Every problem as {node (or null), id, message}, in chart order.
 func problems() -> Array:
 	var out := []
-	var nodes := ed.dialogue_nodes()
+	var nodes := ed.nodes.all()
 	var by_id := {}
 	var count := {}
 	var has_exit := {}  # node names with at least one wire out (the wire list is read once)
@@ -188,7 +186,7 @@ func _refresh() -> void:
 	_refresh_queued = false
 	var found := problems()  # once for everything below; the status bar shows how many
 	ed.dialogue.problem_count = found.size()
-	ed.queue_counts()
+	ed.status_bar.queue_counts()
 	refresh_marks(found)
 	if ed.panels.is_open("variables"):
 		ed.variables.refresh()
@@ -216,7 +214,7 @@ func refresh_marks(found = null) -> void:
 				by_node[p["node"]] = []
 			by_node[p["node"]].append(p["message"])
 	var marked := {}
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		var messages: Array = by_node.get(node, [])
 		var text := "\n".join(PackedStringArray(messages))
 		marked[node] = text

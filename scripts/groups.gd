@@ -4,9 +4,7 @@ class_name BWGroups
 ## bar (click: fold / open, drag: move), folding it into one block, dragging its edges to
 ## make it bigger, Tidy inside one group, the group menu, and what's saved for it.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 const CsvIO = preload("res://scripts/csv_io.gd")
 const Log = preload("res://scripts/debug_log.gd")
@@ -91,7 +89,7 @@ func group_of(node) -> String:
 
 
 func group_nodes(group: String) -> Array:
-	return ed.dialogue_nodes().filter(func(n): return group_of(n) == group)
+	return ed.nodes.all().filter(func(n): return group_of(n) == group)
 
 
 ## The group's box, made when the first node joins.
@@ -332,7 +330,7 @@ func catch_box_click(event: InputEventMouse, at := Vector2.INF) -> void:
 		at = get_global_mouse_position()
 	if event.pressed:
 		_box_click = {}
-		if not ed.graph.get_global_rect().has_point(at) or ed.node_under_mouse(at) != null or over_group_title(at):
+		if not ed.graph.get_global_rect().has_point(at) or ed.canvas.node_under_mouse(at) != null or over_group_title(at):
 			return
 		var f := frame_under_mouse(at)
 		if f != null and not f.get_meta("collapsed", false) and not event.ctrl_pressed and not event.shift_pressed:
@@ -397,7 +395,7 @@ func remove_empty_groups() -> void:
 
 
 func clear_groups() -> void:
-	for n in ed.dialogue_nodes():
+	for n in ed.nodes.all():
 		if group_of(n) != "":
 			detach(n)
 			n.set_meta("group", "")
@@ -409,7 +407,7 @@ func clear_groups() -> void:
 
 ## Ctrl+G: put the selected nodes in a group (a new one, or one you name that exists).
 func group_selected() -> void:
-	var nodes := ed.selected_nodes()
+	var nodes := ed.nodes.selected()
 	if nodes.is_empty():
 		ed.set_status("Select the nodes to group first")
 		return
@@ -423,7 +421,7 @@ func group_selected() -> void:
 
 
 func ungroup_selected() -> void:
-	var nodes := ed.selected_nodes().filter(func(n): return group_of(n) != "")
+	var nodes := ed.nodes.selected().filter(func(n): return group_of(n) != "")
 	for n in nodes:
 		set_group(n, "")
 	if not nodes.is_empty():
@@ -450,7 +448,7 @@ func on_dropped_on_group(elements: Array, frame: StringName) -> void:
 ## After dragging: a grouped node dropped well away from the rest of its group leaves it.
 ## Called when a drag ends, before the undo step is stored.
 func check_dragged_out() -> void:
-	for n in ed.selected_nodes():
+	for n in ed.nodes.selected():
 		var group := group_of(n)
 		if group == "" or is_folded(n):
 			continue
@@ -579,7 +577,7 @@ func open_group_menu(f: GraphFrame) -> void:
 	group_menu.add_item("Unlock group" if ed.locks.group_locked(f) == 2 else "Lock group (Tidy leaves it alone)", GroupItem.LOCK)
 	group_menu.add_separator()
 	group_menu.add_item("Ungroup (keep the nodes)", GroupItem.UNGROUP)
-	ed.popup_at_mouse(group_menu)
+	ed.canvas.popup_at_mouse(group_menu)
 
 
 func _on_group_menu_item(id: int) -> void:
@@ -610,7 +608,7 @@ func _on_group_menu_item(id: int) -> void:
 		GroupItem.TIDY_INSIDE:
 			ed.tidying.tidy_group(f)
 		GroupItem.SELECT:
-			ed.select_all_nodes(false)
+			ed.nodes.select_all(false)
 			for n in group_nodes(group):
 				n.selected = true
 		GroupItem.LOCK:

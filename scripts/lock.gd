@@ -5,9 +5,7 @@ class_name BWLock
 ## Locking a group locks all its nodes. Saved in the "locked" column ("1"), which Export
 ## clean leaves out.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -48,7 +46,7 @@ func group_locked(f: GraphFrame) -> int:
 ## Ctrl+L: lock the selected nodes (or the selected group), or unlock them when they
 ## are all locked already.
 func toggle_lock_selected() -> void:
-	var nodes := ed.selected_nodes()
+	var nodes := ed.nodes.selected()
 	if nodes.is_empty():
 		var f := ed.grouping.selected_frame()
 		if f != null:

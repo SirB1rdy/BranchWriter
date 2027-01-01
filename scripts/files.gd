@@ -3,9 +3,7 @@ class_name BWFiles
 ## Files: new, open, save, Save as, Export (clean CSV, clean or full JSON) and Import JSON,
 ## plus the * for unsaved changes and asking before they're lost.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 const Schema = preload("res://scripts/schema.gd")
 const CsvIO = preload("res://scripts/csv_io.gd")
@@ -43,7 +41,7 @@ func build_dialogs() -> void:
 
 func on_new() -> void:
 	Log.d("file", "New dialogue")
-	ed.clear_graph()
+	ed.nodes.clear()
 	ed.dialogue.path = ""
 	ed.dialogue.lists.clear_learned()
 	ed.dialogue.lists.use_folder(ValueLists.default_saves_dir())
@@ -130,7 +128,7 @@ func on_file_selected(path: String) -> void:
 func save_to(path: String, clean := false) -> void:
 	Log.d("file", "%s to %s" % ["Exporting clean copy" if clean else "Saving", path])
 	var names := Schema.field_names(ed.fields)
-	var nodes := ed.dialogue_nodes()
+	var nodes := ed.nodes.all()
 	var id_of := _ids(nodes)  # internal name -> id
 	if id_of.is_empty() and not nodes.is_empty():
 		return
@@ -225,7 +223,7 @@ func _targets() -> Dictionary:
 ## and "groups": {name: {color, box}}. Import JSON reads both.
 func export_json(path: String, full := false) -> void:
 	var names := Schema.field_names(ed.fields)
-	var nodes := ed.dialogue_nodes()
+	var nodes := ed.nodes.all()
 	var id_of := _ids(nodes)
 	if id_of.is_empty() and not nodes.is_empty():
 		return
@@ -360,7 +358,7 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 
 	if _open_t == 0:
 		_open_t = Time.get_ticks_usec()
-	ed.clear_graph()
+	ed.nodes.clear()
 	ed.dialogue.lists.clear_learned()
 	ed.dialogue.lists.use_folder(path.get_base_dir())  # the speaker list that belongs with this file
 	_open_mark("clear")
@@ -401,7 +399,7 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 		for port in maxi(options.size(), maxi(conditions.size(), nexts.size())):
 			data["options"].append(options[port] if port < options.size() else "")
 			data["conditions"].append(conditions[port] if port < conditions.size() else "")
-		var node = ed.build_node(data, id, "", true)  # light: lod.gd makes the ones near the view full
+		var node = ed.nodes.build(data, id, "", true)  # light: lod.gd makes the ones near the view full
 		if node.get_type() == "" and node.type_from_rules() != "":
 			node.set_type(node.type_from_rules())  # e.g. an Auto node with "end" in its id becomes End
 		node_by_id[id] = node
@@ -429,8 +427,8 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 
 	# Start and End only point to a branch: in an older file, their text moves to its own node.
 	var split := 0
-	for node in ed.dialogue_nodes():
-		if ed.split_pointer(node):
+	for node in ed.nodes.all():
+		if ed.nodes.split_pointer(node):
 			split += 1
 
 	_open_mark("wires")
@@ -442,7 +440,7 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 	# A file without positions (e.g. a clean export): lay it out instead of stacking it at 0,0.
 	var placed := not rows.is_empty() and rows[0].has("x") and rows[0].has("y")
 	if not placed:
-		var targets := ed.tidying.tidy_positions(ed.dialogue_nodes())
+		var targets := ed.tidying.tidy_positions(ed.nodes.all())
 		for item in targets:
 			item.position_offset = targets[item]
 
@@ -537,4 +535,3 @@ func _on_unsaved_custom_action(action: StringName) -> void:
 	_after_unsaved = Callable()
 	if then.is_valid():
 		then.call()
-

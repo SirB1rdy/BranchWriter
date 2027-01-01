@@ -1,7 +1,7 @@
 extends RefCounted
 class_name BWTheme
 ## The look of the editor: every colour, size and font size, by name, and the Godot theme
-## made from them. Pick a theme with View > Theme; BWEditor.apply_theme() switches to it.
+## made from them. Pick a theme with View > Theme; BWAppearance.apply_theme() switches to it.
 ##
 ## Every key starts with what kind of value it is, so a key always says what it holds:
 ##   colour.*   a colour ("#rrggbb" or "#rrggbbaa")      BWTheme.colour("colour.wire.lit")

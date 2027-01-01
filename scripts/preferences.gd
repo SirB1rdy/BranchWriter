@@ -273,7 +273,7 @@ func _build_appearance(box: Control) -> void:
 	_note(box, "The built-in themes can't be changed. New theme saves a copy of the one in use: change the colours in its file, then pick it here. You can also drop a theme's .json file on the window.")
 	var row := HBoxContainer.new()
 	_button(row, "Reload theme", _reload_theme, "Read the theme files again and apply the one in use: after you changed its file")
-	_button(row, "Open themes folder", ed.open_themes_folder)
+	_button(row, "Open themes folder", ed.appearance.open_themes_folder)
 	box.add_child(row)
 	_colours_title = _group_label("")
 	box.add_child(_colours_title)
@@ -326,7 +326,7 @@ func _set_scale(factor: float) -> void:
 	if is_equal_approx(factor, ed.get_window().content_scale_factor):
 		_show_scale(factor)
 		return
-	ed.try_ui_scale(factor)  # (a try-out: it goes back by itself unless you keep it)
+	ed.appearance.try_ui_scale(factor)  # (a try-out: it goes back by itself unless you keep it)
 	_show_scale(factor)
 
 
@@ -342,12 +342,12 @@ func _show_scale(factor: float) -> void:
 
 
 func _reload_theme() -> void:
-	ed.reload_theme()
+	ed.appearance.reload_theme()
 	_fill_cards()
 
 
 func _duplicate_theme() -> void:
-	ed.duplicate_theme()
+	ed.appearance.duplicate_theme()
 	_fill_cards()
 
 
@@ -371,7 +371,7 @@ func _fill_cards() -> void:
 		picture.draw.connect(_draw_card.bind(picture, colours, theme_name))
 		card.add_child(picture)
 		card.pressed.connect(func():
-			ed.apply_theme(theme_name)
+			ed.appearance.apply_theme(theme_name)
 			_fill_cards())
 		_cards.add_child(card)
 	var add := _button(_cards, "+ New theme", _duplicate_theme, "Save a copy of the theme in use in the themes folder, and open the folder")

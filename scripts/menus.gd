@@ -41,7 +41,7 @@ func build(bar: Control) -> void:
 		"lock_drag": ["Locked nodes can't be dragged", "On: a locked node (and a group box with a locked node) stays put when you drag. Off: you can still drag them; Tidy leaves them alone either way.", "lock_stops_drag",
 			func(): return ed.get_setting("lock_stops_drag", true),
 			func(_on: bool):
-				for n in ed.dialogue_nodes():
+				for n in ed.nodes.all():
 					ed.locks.set_locked(n, ed.locks.is_locked(n))],  # applies the setting to every node and box
 		"problem_marks": ["Show problems on nodes", "Mark nodes that have a problem (dead end, can't be reached, bad condition...) while you work. Hover the mark for the list.", "problem_marks",
 			func(): return ed.checks.marks_on(),
@@ -92,7 +92,7 @@ func _file_menu(m: PopupMenu) -> void:
 
 func _edit_menu(m: PopupMenu) -> void:
 	_actions(m, ["edit.undo", "edit.redo", "", "edit.cut", "edit.copy"])
-	_item(m, "Paste", func(): ed.paste(), "", "edit.paste")  # next to the originals (the key: at the mouse)
+	_item(m, "Paste", func(): ed.clipboard.paste(), "", "edit.paste")  # next to the originals (the key: at the mouse)
 	_actions(m, ["edit.duplicate", "", "edit.find", "edit.replace", "", "edit.select_all", "edit.delete",
 		"", "edit.commands", "edit.preferences"])
 
@@ -120,11 +120,11 @@ func _view_menu(m: PopupMenu) -> void:
 func _fill_themes(m: PopupMenu) -> void:
 	m.clear()
 	for theme_name in BWTheme.names():
-		_radio(m, theme_name, ed.apply_theme.bind(theme_name), func(): return theme_name == BWTheme.theme_name)
+		_radio(m, theme_name, ed.appearance.apply_theme.bind(theme_name), func(): return theme_name == BWTheme.theme_name)
 	m.add_separator()
-	_item(m, "Reload theme", ed.reload_theme, "Read the theme files again and apply the one in use: after you changed its file")
-	_item(m, "Duplicate current theme", ed.duplicate_theme, "Save the whole theme in use as a new file in the themes folder, to change and pick")
-	_item(m, "Open themes folder", ed.open_themes_folder, "Put theme .json files here (or drop one on the window) and pick it from this menu")
+	_item(m, "Reload theme", ed.appearance.reload_theme, "Read the theme files again and apply the one in use: after you changed its file")
+	_item(m, "Duplicate current theme", ed.appearance.duplicate_theme, "Save the whole theme in use as a new file in the themes folder, to change and pick")
+	_item(m, "Open themes folder", ed.appearance.open_themes_folder, "Put theme .json files here (or drop one on the window) and pick it from this menu")
 	_sync(m)
 
 
@@ -164,15 +164,15 @@ func _help_menu(m: PopupMenu) -> void:
 
 ## Right-click on empty canvas.
 func open_canvas_menu() -> void:
-	var pos := ed.mouse_canvas_pos()
+	var pos := ed.canvas.mouse_pos()
 	Log.d("menu", "Opening right-click menu at canvas %s" % pos)
 	canvas_menu.clear()
-	_item(canvas_menu, "Add node here", ed.user_add_node.bind(pos), "", "node.add")
-	_item(canvas_menu, "Paste here", ed.paste.bind(pos), "", "edit.paste")
+	_item(canvas_menu, "Add node here", ed.nodes.user_add.bind(pos), "", "node.add")
+	_item(canvas_menu, "Paste here", ed.clipboard.paste.bind(pos), "", "edit.paste")
 	_actions(canvas_menu, ["", "view.tidy", "edit.select_all", "edit.delete"])
-	canvas_menu.set_item_disabled(-1, ed.selected_nodes().is_empty())
+	canvas_menu.set_item_disabled(-1, ed.nodes.selected().is_empty())
 	_sync(canvas_menu)
-	ed.popup_at_mouse(canvas_menu)
+	ed.canvas.popup_at_mouse(canvas_menu)
 
 
 ## Right-click on a node: pick its type, duplicate/copy/cut, group, lock or delete it.
@@ -185,10 +185,10 @@ func open_node_menu(node) -> void:
 		_radio(m, names[type], _set_type.bind(node, type), func(): return is_instance_valid(node) and node.get_type() == type)
 	m.add_separator()
 	# the whole selection if this node is part of it, otherwise just this node
-	var targets := func() -> Array: return ed.selected_nodes() if node.selected else [node]
-	_item(m, "Duplicate", func(): ed.duplicate_nodes(targets.call()), "", "edit.duplicate")
-	_item(m, "Copy", func(): ed.copy_nodes(targets.call()), "", "edit.copy")
-	_item(m, "Cut", func(): ed.copy_nodes(targets.call(), true), "", "edit.cut")
+	var targets := func() -> Array: return ed.nodes.selected() if node.selected else [node]
+	_item(m, "Duplicate", func(): ed.clipboard.duplicate_nodes(targets.call()), "", "edit.duplicate")
+	_item(m, "Copy", func(): ed.clipboard.copy(targets.call()), "", "edit.copy")
+	_item(m, "Cut", func(): ed.clipboard.copy(targets.call(), true), "", "edit.cut")
 	m.add_separator()
 	_item(m, "Group selected...", _group_with.bind(node), "", "node.group")
 	var group := ed.grouping.group_of(node)
@@ -199,10 +199,10 @@ func open_node_menu(node) -> void:
 	_item(m, "Unlock" if ed.locks.is_locked(node) else "Lock (Tidy leaves it alone)",
 		func(): _lock(targets.call(), not ed.locks.is_locked(node)), "", "node.lock")
 	m.add_separator()
-	_item(m, "Delete node", ed.delete_node.bind(node))
+	_item(m, "Delete node", ed.nodes.delete.bind(node))
 	_sync(m)
 	Log.d("menu", "Opening node menu for %s (type '%s')" % [node.get_id(), node.get_type()])
-	ed.popup_at_mouse(m)
+	ed.canvas.popup_at_mouse(m)
 
 
 # ============================================================================
@@ -234,25 +234,25 @@ func _type_names() -> Dictionary:
 
 
 func _set_type_of_selected(type: String) -> void:
-	var nodes := ed.selected_nodes()
+	var nodes := ed.nodes.selected()
 	if nodes.is_empty():
 		ed.set_status("Select nodes first")
 		return
 	for node in nodes:
-		ed.apply_type(node, type)
+		ed.nodes.apply_type(node, type)
 	ed.dialogue.commit()
 	ed.set_status("%d node(s) are now %s" % [nodes.size(), type if type != "" else "Auto"])
 
 
 func _set_type(node, type: String) -> void:
-	ed.apply_type(node, type)
+	ed.nodes.apply_type(node, type)
 	ed.dialogue.commit()
 	ed.set_status("%s is now %s" % [node.get_id(), type if type != "" else "Auto"])
 
 
 func _group_with(node) -> void:
 	if not node.selected:
-		ed.select_all_nodes(false)
+		ed.nodes.select_all(false)
 		node.selected = true
 	ed.grouping.group_selected()
 
