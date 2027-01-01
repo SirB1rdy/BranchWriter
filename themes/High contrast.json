@@ -3,7 +3,7 @@
 	"about": "Windows-style high contrast: one background (black), white text, yellow for accents and focus, green for disabled, black on cyan for anything selected or hovered, white edges on every control. Text is at least 7:1 against what it's on (WCAG 2.2 AAA), edges and the focus at least 3:1 (WCAG 1.4.11).",
 	"values": {
 		"colour.window.background": "#000000",
-		"colour.bar.background": "#000000",
+		"colour.bar.background": "#404040",
 		"colour.bar.line": "#ffffff",
 		"colour.text.normal": "#ffffff",
 		"colour.text.bright": "#ffffff",
