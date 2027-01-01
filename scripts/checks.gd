@@ -7,9 +7,7 @@ class_name BWChecks
 ## Used by the Variables panel (variables.gd), the Problems window (help_tools.gd) and
 ## View > Show problems on nodes (the marks in the nodes' title bars, made here).
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -68,7 +66,7 @@ func _is_name_start(ch: String) -> bool:
 ## Sorted by name, case ignored.
 func variables() -> Dictionary:
 	var found := {}
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		if node.outputs_hidden():
 			continue
 		for port in node.output_count():
@@ -94,7 +92,7 @@ func variables() -> Dictionary:
 ## Every problem as {node (or null), id, message}, in chart order.
 func problems() -> Array:
 	var out := []
-	var nodes := ed.dialogue_nodes()
+	var nodes := ed.nodes.all()
 	var by_id := {}
 	var count := {}
 	var has_exit := {}  # node names with at least one wire out (the wire list is read once)
@@ -174,7 +172,6 @@ func reachable_from(start) -> Dictionary:
 # ============================================================================
 
 var _refresh_queued := false
-var problem_count := -1  # after the last change (shown in the status bar); -1 = not worked out yet
 
 ## Something in the chart changed (an undo step, undo/redo, opening a file): update the
 ## problem marks and the Variables panel once, at the end of this frame.
@@ -188,14 +185,14 @@ func chart_changed() -> void:
 func _refresh() -> void:
 	_refresh_queued = false
 	var found := problems()  # once for everything below; the status bar shows how many
-	problem_count = found.size()
-	ed.queue_counts()
+	ed.dialogue.problem_count = found.size()
+	ed.status_bar.queue_counts()
 	refresh_marks(found)
-	if ed.variables.is_open():
+	if ed.panels.is_open("variables"):
 		ed.variables.refresh()
 	if ed.panels.is_open("groups"):
 		ed.windows.refresh_groups()
-	if ed.help_tools.problems_panel.visible:
+	if ed.panels.is_open("problems"):
 		ed.help_tools.show_problems(found)
 	if ed.wire_follow.find_bar.visible and ed.wire_follow.find_edit.text.strip_edges() != "":
 		ed.wire_follow.refresh_find()  # only while Find is open with something to look for
@@ -203,15 +200,12 @@ func _refresh() -> void:
 
 ## View > Show problems on nodes.
 func marks_on() -> bool:
-	return ed.get_setting("problem_marks", false)
+	return ed.settings.read("problem_marks")
 
 
 ## Put a small orange "N problem(s)" in the title bar of each node that has problems
 ## (hover it for the list), or take them all away when the setting is off.
 ## `found`: the problems if they were just worked out (else they're worked out here).
-var _marked := {}  # node -> the problems its mark shows ("" none), so only changed marks are touched
-
-
 func refresh_marks(found = null) -> void:
 	var by_node := {}
 	if marks_on():
@@ -220,11 +214,11 @@ func refresh_marks(found = null) -> void:
 				by_node[p["node"]] = []
 			by_node[p["node"]].append(p["message"])
 	var marked := {}
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		var messages: Array = by_node.get(node, [])
 		var text := "\n".join(PackedStringArray(messages))
 		marked[node] = text
-		if _marked.get(node, "") == text and (text == "" or node.has_meta("problem_label")):
+		if ed.dialogue.marked.get(node, "") == text and (text == "" or node.has_meta("problem_label")):
 			continue
 		var label: Label = node.get_meta("problem_label") if node.has_meta("problem_label") else null
 		if messages.is_empty():
@@ -241,4 +235,4 @@ func refresh_marks(found = null) -> void:
 		label.text = "1 problem" if messages.size() == 1 else "%d problems" % messages.size()
 		label.tooltip_text = "\n".join(PackedStringArray(messages))
 		label.visible = true
-	_marked = marked
+	ed.dialogue.marked = marked

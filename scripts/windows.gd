@@ -5,9 +5,7 @@ class_name BWWindows
 ## This file also has the Groups window: every group with its colour and how many nodes
 ## it has; click one to go to it, double-click (or Enter) to fold or open it.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -50,43 +48,18 @@ func build_menu(menubar: MenuBar) -> void:
 # The Groups window
 # ============================================================================
 
-var groups_panel: PanelContainer
-var groups_title: Label
+var groups_window: BWDockWindow
 var groups_list: ItemList
 
 
-func build_groups_panel(canvas: Control) -> void:
-	groups_panel = PanelContainer.new()
-	ed.solid_panel(groups_panel)
-	groups_panel.visible = false
-	var box := VBoxContainer.new()
-	groups_panel.add_child(box)
-	var head := HBoxContainer.new()
-	box.add_child(head)
-	groups_title = Label.new()
-	groups_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	groups_title.clip_text = true
-	groups_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	head.add_child(groups_title)
-	for b in [["Fold all", true], ["Open all", false]]:
-		var btn := Button.new()
-		btn.text = b[0]
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.pressed.connect(_fold_all.bind(b[1]))
-		head.add_child(btn)
-	var close := Button.new()
-	close.text = "x"
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(func(): ed.panels.set_open("groups", false))
-	head.add_child(close)
+func build_groups_window() -> void:
+	groups_window = ed.panels.add_window("groups", "", "left", "bottom", refresh_groups)
+	groups_window.add_button("Fold all", _fold_all.bind(true))
+	groups_window.add_button("Open all", _fold_all.bind(false))
 	groups_list = ItemList.new()
-	groups_list.custom_minimum_size = Vector2(0, 40)
-	groups_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	groups_list.item_selected.connect(_on_group_selected)
 	groups_list.item_activated.connect(_on_group_activated)
-	box.add_child(groups_list)
-	canvas.add_child(groups_panel)
-	ed.panels.add_panel("groups", groups_panel, head, {"mode": "dock", "side": "left", "slot": "bottom"}, refresh_groups)
+	groups_window.add_content(groups_list)
 
 
 ## Fill the list again (after every change, while the window is open).
@@ -98,7 +71,7 @@ func refresh_groups() -> void:
 	groups_list.clear()
 	var names: Array = ed.grouping.boxes.keys()
 	names.sort_custom(func(a, b): return str(a).to_lower() < str(b).to_lower())
-	groups_title.text = "Groups: %d" % names.size()
+	groups_window.head.set_title("Groups: %d" % names.size())
 	for g in names:
 		var f: GraphFrame = ed.grouping.boxes[g]
 		var count: int = ed.grouping.group_nodes(g).size()
@@ -132,9 +105,9 @@ func _on_group_selected(index: int) -> void:
 	var f := _box_of(index)
 	if f == null:
 		return
-	ed.select_all_nodes(false)
+	ed.nodes.select_all(false)
 	ed.graph.set_selected(f)
-	ed.wire_follow._glide_to(f.position_offset + f.size / 2.0)
+	ed.wire_follow.glide_to(f.position_offset + f.size / 2.0)
 
 
 ## Double-click or Enter: fold or open it (an undo step).
@@ -143,7 +116,7 @@ func _on_group_activated(index: int) -> void:
 	if f == null:
 		return
 	ed.grouping.set_collapsed(f, not f.get_meta("collapsed", false))
-	ed.commit()
+	ed.dialogue.commit()
 
 
 func _fold_all(fold: bool) -> void:
@@ -153,5 +126,5 @@ func _fold_all(fold: bool) -> void:
 			ed.grouping.set_collapsed(f, fold)
 			changed += 1
 	if changed > 0:
-		ed.commit()
+		ed.dialogue.commit()
 	ed.set_status("%s %d group(s)" % ["Folded" if fold else "Opened", changed])

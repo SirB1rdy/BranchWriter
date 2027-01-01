@@ -6,7 +6,6 @@ Dialogue demo: check a dialogue CSV made with the editor, then play through it.
     python tools/dialogue_demo.py examples/showcase.csv --check          (only the report)
     python tools/dialogue_demo.py examples/showcase.csv --set gold=7 has_key=true
     python tools/dialogue_demo.py examples/showcase.csv --start guard_talk
-    python tools/dialogue_demo.py examples/showcase.csv --json           (problems as JSON, for BranchWriter)
 
 While playing:  a number = pick that option,  Enter = continue,
                 v = show variables,  s name=value = set a variable,
@@ -15,7 +14,6 @@ While playing:  a number = pick that option,  Enter = continue,
 import argparse
 import ast
 import csv
-import json
 import os
 import re
 import sys
@@ -358,16 +356,11 @@ def main():
     ap = argparse.ArgumentParser(description="Check and play a dialogue CSV from BranchWriter.")
     ap.add_argument("csv", help="the dialogue CSV, e.g. examples/showcase.csv")
     ap.add_argument("--check", action="store_true", help="only print the report, don't play")
-    ap.add_argument("--json", action="store_true", help="only print the problems as JSON (used by BranchWriter's Problems list)")
     ap.add_argument("--start", help="node id to start from (default: the Start node)")
     ap.add_argument("--set", nargs="*", default=[], metavar="NAME=VALUE", help="set variables, e.g. gold=7 has_key=true")
     args = ap.parse_args()
 
     nodes, order, duplicates, records = load(args.csv)
-    if args.json:
-        problems = find_problems(nodes, order, duplicates, records)[0] if order else []
-        print(json.dumps({"problems": [{"node": i, "message": m} for i, m in problems]}))
-        return 0
     if not order:
         print("The file has no nodes.")
         return 1

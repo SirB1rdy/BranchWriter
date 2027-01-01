@@ -3,9 +3,7 @@ class_name BWWireFollow
 ## Finding your way: wires light up when you hover them or select a node, clicking a wire
 ## jumps to its other end, F zooms to the selection, and Ctrl+F finds nodes.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 const Schema = preload("res://scripts/schema.gd")
 
@@ -21,28 +19,23 @@ const WIRE_HOVER_DISTANCE := 10.0        # how close (in pixels) the mouse must 
 const MAX_LIT_SELECTED := 8              # light up the wires of at most this many selected nodes
 const READABLE_ZOOM := 0.8               # Find and Problems zoom in to at least this
 
-var hover_wire := {}    # the connection under the mouse ({} = none)
-var pinned_wire := {}   # the wire you just followed: stays lit (alone) until the next click
-var _pinned_node: Node   # the node that wire took you to
-var _lit_wires := []     # connections that are lit up now
 
-
-func setup_wire_highlight() -> void:
+func setup_wire_highlight(graph: GraphEdit) -> void:
 	# GraphEdit mixes a wire's colour towards "activity" by its activity amount (0..1).
-	ed.graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
-	ed.graph.node_selected.connect(func(n: Node):
-		if n != _pinned_node:
-			pinned_wire = {}  # you selected another node yourself: show its wires again
+	graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
+	graph.node_selected.connect(func(n: Node):
+		if n != ed.dialogue.pinned_node:
+			ed.dialogue.pinned_wire = {}  # you selected another node yourself: show its wires again
 		refresh_lit_wires.call_deferred())
-	ed.graph.node_deselected.connect(func(_n: Node): refresh_lit_wires.call_deferred())
+	graph.node_deselected.connect(func(_n: Node): refresh_lit_wires.call_deferred())
 
 
 ## Light up the wire under the mouse, and say in the status bar where it goes.
 func hover_wire_at(local_pos: Vector2) -> void:
 	var c := {} if not local_pos.is_finite() else ed.graph.closest_wire(local_pos, WIRE_HOVER_DISTANCE)
-	if _same_wire(c, hover_wire):
+	if _same_wire(c, ed.dialogue.hover_wire):
 		return
-	hover_wire = c
+	ed.dialogue.hover_wire = c
 	ed.graph.mouse_default_cursor_shape = Control.CURSOR_ARROW if c.is_empty() else Control.CURSOR_POINTING_HAND
 	if c.is_empty():
 		ed.set_status("")
@@ -66,22 +59,23 @@ func _same_wire(a: Dictionary, b: Dictionary) -> bool:
 ## Lit up: the wire under the mouse, and every wire of the selected nodes
 ## (or, right after following a wire, only that wire).
 func refresh_lit_wires() -> void:
-	for c in _lit_wires:
+	var d := ed.dialogue
+	for c in d.lit_wires:
 		ed.graph.set_connection_activity(c["from_node"], c["from_port"], c["to_node"], c["to_port"], 0.0)
-	_lit_wires = []
-	var selected := ed.selected_nodes()
-	if not pinned_wire.is_empty():
-		_lit_wires.append(pinned_wire)
+	d.lit_wires = []
+	var selected := ed.nodes.selected()
+	if not d.pinned_wire.is_empty():
+		d.lit_wires.append(d.pinned_wire)
 	elif selected.size() <= MAX_LIT_SELECTED:
 		var names := {}
 		for n in selected:
 			names[n.name] = true
 		for c in ed.graph.get_connection_list():
 			if names.has(c["from_node"]) or names.has(c["to_node"]):
-				_lit_wires.append(c)
-	if not hover_wire.is_empty():
-		_lit_wires.append(hover_wire)
-	for c in _lit_wires:
+				d.lit_wires.append(c)
+	if not d.hover_wire.is_empty():
+		d.lit_wires.append(d.hover_wire)
+	for c in d.lit_wires:
 		ed.graph.set_connection_activity(c["from_node"], c["from_port"], c["to_node"], c["to_port"], 1.0)
 
 
@@ -101,7 +95,7 @@ func catch_wire_click(event: InputEventMouse) -> void:
 			_replaying_press = false  # the press handed back to Godot: let it through
 			return
 		if event.pressed:
-			if not ed.mouse_over_graph() or ed.node_under_mouse() != null or ed.grouping.over_group_title():
+			if not ed.canvas.mouse_over() or ed.canvas.node_under_mouse() != null or ed.grouping.over_group_title():
 				return
 			var c := ed.graph.closest_wire(ed.graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
 			if c.is_empty():
@@ -113,7 +107,7 @@ func catch_wire_click(event: InputEventMouse) -> void:
 			var c := _wire_press_wire
 			_wire_press = null
 			get_viewport().set_input_as_handled()
-			pinned_wire = {}
+			ed.dialogue.pinned_wire = {}
 			follow_wire(c)
 	elif event is InputEventMouseMotion and _wire_press != null:
 		if event.position.distance_to(_wire_press.position) > DRAG_DISTANCE:
@@ -140,7 +134,7 @@ func build_wire_menu() -> void:
 ## The wire under the mouse ({} = none): over the canvas, not over a node or a group's
 ## title bar.
 func wire_under_mouse() -> Dictionary:
-	if not ed.mouse_over_graph() or ed.node_under_mouse() != null or ed.grouping.over_group_title():
+	if not ed.canvas.mouse_over() or ed.canvas.node_under_mouse() != null or ed.grouping.over_group_title():
 		return {}
 	return ed.graph.closest_wire(ed.graph.get_local_mouse_position(), WIRE_HOVER_DISTANCE)
 
@@ -160,7 +154,7 @@ func open_wire_menu(c: Dictionary) -> void:
 	wire_menu.add_item("Go to %s (where it goes)" % b.get_id(), WireItem.GO_TO)
 	wire_menu.add_separator()
 	wire_menu.add_item("Delete wire        Ctrl+right-click", WireItem.DELETE)
-	ed.popup_at_mouse(wire_menu)
+	ed.canvas.popup_at_mouse(wire_menu)
 
 
 func _on_wire_menu(id: int) -> void:
@@ -170,8 +164,8 @@ func _on_wire_menu(id: int) -> void:
 		WireItem.GO_FROM, WireItem.GO_TO:
 			var target = _node_of(c["from_node"] if id == WireItem.GO_FROM else c["to_node"])
 			if target != null:
-				pinned_wire = c
-				_pinned_node = target
+				ed.dialogue.pinned_wire = c
+				ed.dialogue.pinned_node = target
 				jump_to_node(target)
 		WireItem.DELETE:
 			delete_wire(c)
@@ -182,10 +176,10 @@ func delete_wire(c: Dictionary) -> void:
 	var a = _node_of(c["from_node"])
 	var b = _node_of(c["to_node"])
 	ed.graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	pinned_wire = {}
-	hover_wire = {}
+	ed.dialogue.pinned_wire = {}
+	ed.dialogue.hover_wire = {}
 	refresh_lit_wires()
-	ed.commit()
+	ed.dialogue.commit()
 	if a != null and b != null:
 		ed.set_status("Deleted the wire from %s to %s" % [a.get_id(), b.get_id()])
 
@@ -204,10 +198,10 @@ func follow_wire(c: Dictionary) -> void:
 	if a.selected != b.selected:
 		target = b if a.selected else a
 	else:
-		var mouse := ed.mouse_canvas_pos()
+		var mouse := ed.canvas.mouse_pos()
 		target = b if mouse.distance_to(to_pos) >= mouse.distance_to(from_pos) else a
-	pinned_wire = c  # keep only this wire lit, not all the wires of the node we land on
-	_pinned_node = target
+	ed.dialogue.pinned_wire = c  # keep only this wire lit, not all the wires of the node we land on
+	ed.dialogue.pinned_node = target
 	jump_to_node(target)
 	ed.set_status("Jumped to %s" % target.get_id())
 
@@ -216,19 +210,19 @@ func follow_wire(c: Dictionary) -> void:
 ## zoom_in: also zoom in far enough to read the node, if the view is zoomed out.
 func jump_to_node(node, zoom_in := false) -> void:
 	ed.grouping.reveal(node)  # unfold its group if it's folded
-	ed.select_all_nodes(false)
+	ed.nodes.select_all(false)
 	node.selected = true
 	if zoom_in and ed.graph.zoom < READABLE_ZOOM:
 		ed.graph.zoom = READABLE_ZOOM
-	_glide_to(node.position_offset + node.size / 2.0)
+	glide_to(node.position_offset + node.size / 2.0)
 
 
 ## F: zoom to the selected nodes, or to the whole chart when nothing is selected.
 func focus_selection() -> void:
-	var nodes := ed.selected_nodes()
+	var nodes := ed.nodes.selected()
 	var rects := []
 	if nodes.is_empty():
-		nodes = ed.dialogue_nodes()
+		nodes = ed.nodes.all()
 		for f in ed.grouping.boxes.values():  # a folded group counts as its block
 			if f.get_meta("collapsed", false):
 				rects.append(Rect2(f.position_offset, f.size))
@@ -243,16 +237,32 @@ func focus_selection() -> void:
 	r = r.grow(80)
 	var room := ed.panels.free_rect().size  # the part of the chart the sidebars don't cover
 	ed.graph.zoom = clampf(minf(room.x / r.size.x, room.y / r.size.y), ed.graph.zoom_min, 1.0)
-	_glide_to(r.get_center())
+	glide_to(r.get_center())
 	ed.set_status("Focused on %d node(s)" % nodes.size())
 
 
-## Move the camera smoothly so a canvas point ends up in the middle of what you can see
-## (the part of the chart the docked windows don't cover).
-func _glide_to(canvas_point: Vector2) -> void:
-	var target := canvas_point * ed.graph.zoom - ed.panels.free_rect().get_center()
-	create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) \
-			.tween_property(ed.graph, "scroll_offset", target, 0.35)
+const JUMP_SCREENS := 2.0  # further away than this many screens, the view jumps instead of sliding
+var _glide: Tween
+
+
+## Move the camera so a canvas point ends up in the middle of what you can see (the part of
+## the chart the docked windows don't cover): smoothly, or at once when it's far away
+## (Preferences > Canvas > Jump over long distances).
+func glide_to(canvas_point: Vector2) -> void:
+	var seen := ed.panels.free_rect()
+	var target := canvas_point * ed.graph.zoom - seen.get_center()
+	var screens := (target - ed.graph.scroll_offset).abs() / seen.size
+	if _glide != null:
+		_glide.kill()  # (still on its way somewhere else)
+	if jump_far() and maxf(screens.x, screens.y) > JUMP_SCREENS:
+		ed.graph.scroll_offset = target
+		return
+	_glide = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_glide.tween_property(ed.graph, "scroll_offset", target, 0.35)
+
+
+func jump_far() -> bool:
+	return ed.settings.read("jump_far")
 
 
 # ============================================================================
@@ -272,7 +282,7 @@ var _find_index := -1
 
 func build_find_bar(canvas: Control) -> void:
 	find_bar = PanelContainer.new()
-	ed.solid_panel(find_bar)
+	find_bar.add_theme_stylebox_override("panel", BWTheme.box("panel"))
 	find_bar.visible = false
 	find_bar.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	find_bar.offset_left = -470
@@ -397,7 +407,7 @@ func _find_nodes() -> Array:
 	var found := []
 	if text != "":
 		var names := Schema.field_names(ed.fields)
-		for n in ed.dialogue_nodes():
+		for n in ed.nodes.all():
 			if _node_text(n, names).contains(text):
 				found.append(n)
 		found.sort_custom(func(a, b):
@@ -481,7 +491,7 @@ func replace_current() -> void:
 		ed.set_status("Only the id of %s matches; ids aren't replaced" % node.get_id())
 		_find_step(1)
 		return
-	ed.commit()
+	ed.dialogue.commit()
 	ed.set_status("Replaced %d time(s) in %s" % [count, node.get_id()])
 	_find_update()
 	if not _find_matches.is_empty():  # the next match is now at the same place in the list
@@ -504,6 +514,6 @@ func replace_all() -> void:
 	if count == 0:
 		ed.set_status("Only ids match; ids aren't replaced")
 		return
-	ed.commit()
+	ed.dialogue.commit()
 	ed.set_status("Replaced %d time(s) in %d node(s)" % [count, nodes])
 	_find_update()

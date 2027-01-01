@@ -2,7 +2,7 @@ extends Control
 class_name BWCommandSearch
 ## Search for an action (Shift+:, or Edit > Search for an action): type part of its name,
 ## Enter runs it. Every action in shortcuts.gd is there with its key, and each theme as
-## "Theme: <name>". A temporary window (BWEditor.temporary_window): Esc, the x or a click
+## "Theme: <name>". A temporary window (dialogs.gd): Esc, the x or a click
 ## outside closes it.
 
 var ed: BWEditor
@@ -13,9 +13,6 @@ var _entries: Array = []  # [what it's called, its key or "", what it runs]
 
 
 func build() -> void:
-	dialog = AcceptDialog.new()
-	dialog.title = "Search for an action"
-	ed.temporary_window(dialog)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	box.custom_minimum_size = Vector2(520, 360)
@@ -35,8 +32,7 @@ func build() -> void:
 	_list.set_column_custom_minimum_width(1, 150)
 	_list.item_activated.connect(_run_selected)
 	box.add_child(_list)
-	dialog.add_child(box)
-	add_child(dialog)
+	dialog = BWDialogs.temporary(self, "Search for an action", box)
 
 
 func open() -> void:
@@ -49,7 +45,7 @@ func open() -> void:
 		_entries.append([sc.label(id).trim_suffix("..."), BWShortcuts.pretty(keys[0]) if not keys.is_empty() else "", sc.run.bind(id)])
 	BWTheme.scan()
 	for theme_name in BWTheme.names():
-		_entries.append(["Theme: %s" % theme_name, "", ed.apply_theme.bind(theme_name)])
+		_entries.append(["Theme: %s" % theme_name, "", ed.appearance.apply_theme.bind(theme_name)])
 	_search.text = ""
 	_fill()
 	dialog.popup_centered()

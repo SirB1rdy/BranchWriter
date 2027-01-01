@@ -11,9 +11,7 @@ class_name BWLod
 ## switch them back and forth. Light and full look nearly the same, so nothing pops in when
 ## you open a chart, pan or zoom; only the few nodes near the mouse are ever full.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels, ed.windows and ed.lod (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -70,7 +68,7 @@ func update() -> void:
 		near = Rect2(mouse, Vector2.ZERO).grow(HOVER_MARGIN / z)
 	var typing_in := _node_with_focus()
 	_waiting = false
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		var wanted: bool = node.selected or node == typing_in or (hovering and node.visible and near.intersects(Rect2(node.position_offset, node.size)))
 		if wanted:
 			node.set_meta("lod_seen", now)
@@ -96,7 +94,7 @@ func _node_with_focus() -> Node:
 
 ## Make every node full now.
 func all_full() -> void:
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		node.make_full()
 
 

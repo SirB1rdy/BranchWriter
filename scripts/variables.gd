@@ -6,14 +6,11 @@ class_name BWVariables
 ##
 ## The variables themselves are found by checks.gd.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
-var panel: PanelContainer
-var title: Label
+var window: BWDockWindow
 var tree: Tree
 var rename_button: Button
 var rename_dialog: ConfirmationDialog
@@ -22,67 +19,28 @@ var rename_label: Label
 var _rename_from := ""
 
 
-func build_panel(canvas: Control) -> void:
-	panel = PanelContainer.new()
-	ed.solid_panel(panel)
-	panel.visible = false
-	var box := VBoxContainer.new()
-	panel.add_child(box)
-	var head := HBoxContainer.new()
-	box.add_child(head)
-	title = Label.new()
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.clip_text = true  # a narrow sidebar cuts the title short instead of getting wider
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	head.add_child(title)
-	rename_button = Button.new()
-	rename_button.text = "Rename..."
-	rename_button.tooltip_text = "Rename the selected variable in every condition"
-	rename_button.focus_mode = Control.FOCUS_NONE
+func build_window() -> void:
+	window = ed.panels.add_window("variables", "", "left", "top", refresh)
+	rename_button = window.add_button("Rename...", _ask_rename, "Rename the selected variable in every condition")
 	rename_button.disabled = true
-	rename_button.pressed.connect(_ask_rename)
-	head.add_child(rename_button)
-	var close := Button.new()
-	close.text = "x"
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(func(): set_open(false))
-	head.add_child(close)
 	tree = Tree.new()
-	tree.custom_minimum_size = Vector2(0, 40)
-	tree.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	tree.hide_root = true
 	tree.columns = 2
 	tree.set_column_expand(1, false)
 	tree.set_column_custom_minimum_width(1, 90)
 	tree.item_selected.connect(_on_item_selected)
 	tree.item_activated.connect(_on_item_activated)
-	box.add_child(tree)
-	canvas.add_child(panel)
-	ed.panels.add_panel("variables", panel, head, {"mode": "dock", "side": "left", "slot": "top"}, refresh)
+	window.add_content(tree)
 
-	rename_dialog = ConfirmationDialog.new()
-	rename_dialog.title = "Rename variable"
-	rename_dialog.ok_button_text = "Rename"
-	ed.dialog_window(rename_dialog)
 	var rename_box := VBoxContainer.new()
 	rename_label = Label.new()
 	rename_box.add_child(rename_label)
 	rename_edit = LineEdit.new()
 	rename_edit.custom_minimum_size = Vector2(300, 0)
 	rename_box.add_child(rename_edit)
-	rename_dialog.add_child(rename_box)
+	rename_dialog = BWDialogs.question(self, "Rename variable", "Rename", "Cancel", rename_box)
 	rename_dialog.register_text_enter(rename_edit)
 	rename_dialog.confirmed.connect(_do_rename)
-	add_child(rename_dialog)
-
-
-func is_open() -> bool:
-	return ed.panels.is_open("variables")
-
-
-## Windows > Variables. Remembered between runs (panels.gd).
-func set_open(open: bool) -> void:
-	ed.panels.set_open("variables", open)
 
 
 ## Fill the list again from the chart (keeps which variables were expanded and selected).
@@ -109,7 +67,7 @@ func refresh() -> void:
 				expanded[item.get_metadata(0)] = true
 	tree.clear()
 	var root := tree.create_item()
-	title.text = "Variables: %d" % vars.size()
+	window.head.set_title("Variables: %d" % vars.size())
 	rename_button.disabled = true
 	if vars.is_empty():
 		var none := tree.create_item(root)
@@ -139,6 +97,12 @@ func refresh() -> void:
 		if v == selected_name:
 			item.select(0)
 			rename_button.disabled = false
+
+
+## The theme changed: make the list again, in its colours.
+func restyle() -> void:
+	_shown = 0
+	refresh()
 
 
 func _selected_variable() -> String:
@@ -196,7 +160,7 @@ func _do_rename() -> void:
 ## how many conditions changed; all of it is one undo step.
 func rename_variable(from: String, to: String) -> int:
 	var count := 0
-	for node in ed.dialogue_nodes():
+	for node in ed.nodes.all():
 		for port in node.output_count():
 			var cond: String = node.get_output_condition(port)
 			var changed := replace_word(cond, from, to)
@@ -204,7 +168,7 @@ func rename_variable(from: String, to: String) -> int:
 				node.set_output_condition(port, changed)
 				count += 1
 	if count > 0:
-		ed.commit()
+		ed.dialogue.commit()
 	return count
 
 

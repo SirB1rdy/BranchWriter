@@ -2,25 +2,19 @@ extends Control
 class_name BWPreferences
 ## Edit > Preferences (Ctrl+,): every setting, over the whole window. A list of pages on the
 ## left, the page on the right. Changes apply right away and are remembered (settings.cfg),
-## so there's no Save button. Canvas and Tidy are the same settings as in the View menu, and
+## so there's no Save button. Canvas and Tidy are mostly the same settings as in the View menu, and
 ## Controls is the same list as Windows > Controls. Esc, the x or Close goes back.
 
 const PAGES := ["General", "Appearance", "Keyboard", "Canvas", "Tidy", "Controls"]
-const CANVAS := [  # View menu items on the Canvas page: id, text, what it does
-	[BWEditor.ViewItem.GRID, "Show grid", ""],
-	[BWEditor.ViewItem.SNAP, "Snap to grid", "Nodes land on the grid when you drop them."],
-	[BWEditor.ViewItem.MINIMAP, "Show minimap", "The small map in the bottom-right corner."],
-	[BWEditor.ViewItem.LOOPS, "Loop wires around nodes", "Wires that go back (e.g. to a hub) go around the nodes in between."],
-	[BWEditor.ViewItem.LOCK_DRAG, "Locked nodes can't be dragged", "Tidy leaves locked nodes alone either way."],
-	[BWEditor.ViewItem.PROBLEM_MARKS, "Show problems on nodes", "Dead ends, nodes that can't be reached, bad conditions..."],
-]
-const COLOURS := [  # Appearance: the theme's main colours
-	["Window", "colour.window.background"], ["Bars", "colour.bar.background"],
-	["Lines", "colour.bar.line"], ["Text boxes", "colour.input.background"],
-	["Text", "colour.text.normal"], ["Muted text", "colour.text.muted"],
-	["Accent", "colour.focus"], ["Lit wire", "colour.wire.lit"],
-	["Problems", "colour.node.problem_mark"],
-]
+const CANVAS := {  # the toggles on the Canvas page (menus.gd): what each one does
+	"grid": "",
+	"snap": "Nodes land on the grid when you drop them.",
+	"minimap": "The small map in the bottom-right corner.",
+	"loops": "Wires that go back (e.g. to a hub) go around the nodes in between.",
+	"lock_drag": "Tidy leaves locked nodes alone either way.",
+	"problem_marks": "Dead ends, nodes that can't be reached, bad conditions...",
+	"jump_far": "When you go to a node that's far away, the view jumps there instead of sliding.",
+}
 const HINT := "Changes apply right away"
 const HINT_KEYS := "Click a key to change it, then press the new key. Esc cancels, Backspace removes it, + adds another."
 const CONTENT_WIDTH := 900  # a page doesn't get wider than this, however big the window
@@ -39,12 +33,11 @@ var _hint: Label             # bottom left: a hint for the page, or the last mes
 var _reset_all: Button
 var _welcome: CheckBox
 var _cards: HFlowContainer
-var _colours_title: Label
-var _colours: HFlowContainer
+var _colours: BWThemeColours  # the theme's colours, to change them in your own one
 var _scale: HSlider          # the size, in steps of 25% (one per tick)
 var _scale_percent: SpinBox  # the same, to type an exact one
 var _dragging_scale := false
-var _canvas_checks := {}     # ViewItem -> CheckBox
+var _canvas_checks := {}     # toggle id -> CheckBox
 var _tidy_buttons := {}      # "compact" / "spacious" / "inside" -> CheckBox
 var _search: LineEdit
 var _key_rows: VBoxContainer
@@ -115,8 +108,9 @@ func is_open() -> bool:
 ## Open Preferences, on a page if one is given (else the one you had open last).
 func open(page := "") -> void:
 	BWTheme.scan()  # (theme files may have been added to the folder)
+	_colours.remember()
 	if page == "":
-		page = str(ed.get_setting("preferences_page", "General"))
+		page = str(ed.settings.read("preferences_page"))
 	show_page(page if PAGES.has(page) else "General")
 	ed.set_window_focusable(false)  # (Tab stays in here, not in the text boxes underneath)
 	view.show()
@@ -124,6 +118,8 @@ func open(page := "") -> void:
 
 func close() -> void:
 	_stop_recording()
+	if _colours.is_picking():
+		_colours.keep()
 	view.hide()
 	ed.set_window_focusable(true)
 
@@ -136,12 +132,12 @@ func show_page(page: String) -> void:
 	_hint.text = HINT_KEYS if page == "Keyboard" else HINT
 	_reset_all.visible = page == "Keyboard"
 	if page != "Controls":  # (Help > Controls opens that one; Preferences keeps its own last page)
-		ed.set_setting("preferences_page", page)
+		ed.settings.save("preferences_page", page)
 	match page:
-		"General": _welcome.set_pressed_no_signal(ed.get_setting("welcome_on_start", false))
+		"General": _welcome.set_pressed_no_signal(ed.settings.read("welcome_on_start"))
 		"Appearance":
 			_fill_cards()
-			_show_scale(float(ed.get_setting("ui_scale", 1.0)))
+			_show_scale(float(ed.settings.read("ui_scale")))
 		"Keyboard": _fill_keys()
 		"Canvas": _sync_canvas()
 		"Tidy": _sync_tidy()
@@ -157,6 +153,14 @@ func show_message(text: String) -> void:
 ## Preferences itself and for the interface size, do something.
 func handle_key(k: InputEventKey) -> void:
 	if not _recording.is_empty() or not k.pressed or k.echo:
+		return
+	if _colours.is_picking():
+		if k.keycode == KEY_ESCAPE:
+			_colours.cancel()
+			get_viewport().set_input_as_handled()
+		elif k.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			_colours.keep()
+			get_viewport().set_input_as_handled()
 		return
 	var key := BWShortcuts.combo_of(k)
 	if k.keycode == KEY_ESCAPE or ed.shortcuts.keys("edit.preferences").has(key):
@@ -250,7 +254,7 @@ func _button(parent: Control, text: String, on_press: Callable, tip := "") -> Bu
 func _build_general(box: Control) -> void:
 	_welcome = CheckBox.new()
 	_welcome.text = "Show the welcome every time BranchWriter starts"
-	_welcome.toggled.connect(func(on: bool): ed.set_setting("welcome_on_start", on))
+	_welcome.toggled.connect(func(on: bool): ed.settings.save("welcome_on_start", on))
 	box.add_child(_welcome)
 	_note(box, "Help > Welcome shows it any time.", true)
 	var row := HBoxContainer.new()
@@ -270,16 +274,15 @@ func _build_appearance(box: Control) -> void:
 	_cards.add_theme_constant_override("h_separation", 12)
 	_cards.add_theme_constant_override("v_separation", 12)
 	box.add_child(_cards)
-	_note(box, "The built-in themes can't be changed. New theme saves a copy of the one in use: change the colours in its file, then pick it here. You can also drop a theme's .json file on the window.")
+	_note(box, "The built-in themes can't be changed. New theme saves a copy of the one in use, for you to change. You can also drop a theme's .json file on the window.")
 	var row := HBoxContainer.new()
 	_button(row, "Reload theme", _reload_theme, "Read the theme files again and apply the one in use: after you changed its file")
-	_button(row, "Open themes folder", ed.open_themes_folder)
+	_button(row, "Open themes folder", ed.appearance.open_themes_folder)
 	box.add_child(row)
-	_colours_title = _group_label("")
-	box.add_child(_colours_title)
-	_colours = HFlowContainer.new()
-	_colours.add_theme_constant_override("h_separation", 12)
-	_colours.add_theme_constant_override("v_separation", 8)
+	_colours = BWThemeColours.new()
+	_colours.ed = ed
+	_colours.changed = _fill_cards
+	_colours.build(_group_label(""), view)
 	box.add_child(_colours)
 	# everything bigger or smaller, for large or sharp screens
 	var size_row := HBoxContainer.new()
@@ -326,7 +329,7 @@ func _set_scale(factor: float) -> void:
 	if is_equal_approx(factor, ed.get_window().content_scale_factor):
 		_show_scale(factor)
 		return
-	ed.try_ui_scale(factor)  # (a try-out: it goes back by itself unless you keep it)
+	ed.appearance.try_ui_scale(factor)  # (a try-out: it goes back by itself unless you keep it)
 	_show_scale(factor)
 
 
@@ -342,17 +345,17 @@ func _show_scale(factor: float) -> void:
 
 
 func _reload_theme() -> void:
-	ed.reload_theme()
+	ed.appearance.reload_theme()
 	_fill_cards()
 
 
 func _duplicate_theme() -> void:
-	ed.duplicate_theme()
+	ed.appearance.duplicate_theme()
 	_fill_cards()
 
 
 ## One card per theme: a small picture in the theme's own colours, and its name. Then a card
-## for a new one, and the main colours of the one in use.
+## for a new one, and the colours of the one in use.
 func _fill_cards() -> void:
 	for c in _cards.get_children():
 		_cards.remove_child(c)
@@ -371,31 +374,12 @@ func _fill_cards() -> void:
 		picture.draw.connect(_draw_card.bind(picture, colours, theme_name))
 		card.add_child(picture)
 		card.pressed.connect(func():
-			ed.apply_theme(theme_name)
+			ed.appearance.apply_theme(theme_name)
 			_fill_cards())
 		_cards.add_child(card)
 	var add := _button(_cards, "+ New theme", _duplicate_theme, "Save a copy of the theme in use in the themes folder, and open the folder")
 	add.custom_minimum_size = CARD_SIZE
-	_colours_title.text = ("Colours of %s" % BWTheme.theme_name).to_upper()
-	for c in _colours.get_children():
-		_colours.remove_child(c)
-		c.queue_free()
-	for c in COLOURS:
-		var item := HBoxContainer.new()
-		item.custom_minimum_size = Vector2(CARD_SIZE.x, 0)
-		var swatch := Panel.new()
-		swatch.custom_minimum_size = Vector2(20, 20)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = BWTheme.colour(c[1])
-		sb.border_color = BWTheme.colour("colour.text.muted")
-		sb.set_border_width_all(BWTheme.BORDER)
-		swatch.add_theme_stylebox_override("panel", sb)
-		item.add_child(swatch)
-		var l := Label.new()
-		l.text = c[0]
-		item.add_child(l)
-		_colours.add_child(item)
+	_colours.fill()
 
 
 func _draw_card(c: Control, v: Dictionary, theme_name: String) -> void:
@@ -564,42 +548,42 @@ func _on_record_input(event: InputEvent, b: Button) -> void:
 # ---------------------------------------------------------------- Canvas
 
 func _build_canvas(box: Control) -> void:
-	for item in CANVAS:
+	for id in CANVAS:
 		var check := CheckBox.new()
-		check.text = item[1]
+		check.text = ed.menus.toggles[id][0]
 		check.toggled.connect(func(_on: bool):
-			ed.toggle_view(item[0])
+			ed.menus.toggle(id)
 			_sync_canvas())
 		box.add_child(check)
-		_canvas_checks[item[0]] = check
-		if item[2] != "":
-			_note(box, item[2], true)
-	_note(box, "These are the same as in the View menu.")
+		_canvas_checks[id] = check
+		if CANVAS[id] != "":
+			_note(box, CANVAS[id], true)
+	_note(box, "All but the last are in the View menu too.")
 
 
 func _sync_canvas() -> void:
 	for id in _canvas_checks:
-		_canvas_checks[id].set_pressed_no_signal(ed.view_on(id))
+		_canvas_checks[id].set_pressed_no_signal(ed.menus.toggle_on(id))
 
 
 # ---------------------------------------------------------------- Tidy
 
 func _build_tidy(box: Control) -> void:
 	var group := ButtonGroup.new()
-	for style in BWEditor.TIDY_STYLES:
+	for style in BWMenus.TIDY_STYLES:
 		var radio := CheckBox.new()
 		radio.button_group = group
-		radio.text = "Compact: close together" if style == "compact" else "Spacious: more room, easier to read"
+		radio.text = BWMenus.TIDY_STYLES[style]
 		radio.toggled.connect(func(on: bool):
 			if on:
-				ed.tidy_choice(BWEditor.TIDY_STYLES.find(style)))
+				ed.menus.set_tidy_style(style))
 		box.add_child(radio)
 		_tidy_buttons[style] = radio
 	var inside := CheckBox.new()
-	inside.text = "Also tidy inside each group"
+	inside.text = ed.menus.toggles["tidy_inside"][0]
 	_note(box, "How far apart Tidy puts the nodes.", true)
 	inside.toggled.connect(func(_on: bool):
-		ed.tidy_choice(BWEditor.TIDY_INSIDE_GROUPS)
+		ed.menus.toggle("tidy_inside")
 		_sync_tidy())
 	box.add_child(inside)
 	_tidy_buttons["inside"] = inside
@@ -607,7 +591,7 @@ func _build_tidy(box: Control) -> void:
 
 
 func _sync_tidy() -> void:
-	var style := str(ed.get_setting("tidy_style", "spacious"))
-	for s in BWEditor.TIDY_STYLES:
+	var style := str(ed.settings.read("tidy_style"))
+	for s in BWMenus.TIDY_STYLES:
 		_tidy_buttons[s].set_pressed_no_signal(s == style)
-	_tidy_buttons["inside"].set_pressed_no_signal(ed.get_setting("tidy_inside_groups", false))
+	_tidy_buttons["inside"].set_pressed_no_signal(ed.menus.toggle_on("tidy_inside"))

@@ -3,9 +3,7 @@ class_name BWFiles
 ## Files: new, open, save, Save as, Export (clean CSV, clean or full JSON) and Import JSON,
 ## plus the * for unsaved changes and asking before they're lost.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 const Schema = preload("res://scripts/schema.gd")
 const CsvIO = preload("res://scripts/csv_io.gd")
@@ -26,21 +24,36 @@ var file_dialog: FileDialog
 var _dialog_mode := ""           # "open", "save" or "check"
 
 
+func build_dialogs() -> void:
+	file_dialog = FileDialog.new()
+	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	file_dialog.use_native_dialog = true
+	file_dialog.current_dir = ValueLists.default_saves_dir()  # your saves (not in git)
+	file_dialog.file_selected.connect(on_file_selected)
+	file_dialog.canceled.connect(func(): after_save = Callable())
+	add_child(file_dialog)
+
+	unsaved_dialog = BWDialogs.question(self, "Unsaved changes", "Save")
+	unsaved_dialog.add_button("Don't save", true, "discard")
+	unsaved_dialog.confirmed.connect(_on_unsaved_save)
+	unsaved_dialog.custom_action.connect(_on_unsaved_custom_action)
+
+
 func on_new() -> void:
 	Log.d("file", "New dialogue")
-	ed.clear_graph()
-	ed.current_file = ""
-	ed.lists.clear_learned()
-	ed.lists.use_folder(ValueLists.default_saves_dir())
-	ed.reset_history()
+	ed.nodes.clear()
+	ed.dialogue.path = ""
+	ed.dialogue.lists.clear_learned()
+	ed.dialogue.lists.use_folder(ValueLists.default_saves_dir())
+	ed.dialogue.reset_history()
 	ed.set_status("New dialogue")
 
 
 func on_save() -> void:
-	if ed.current_file == "":
+	if ed.dialogue.path == "":
 		show_file_dialog("save")
 	else:
-		save_to(ed.current_file)
+		save_to(ed.dialogue.path)
 
 
 const CSV_FILTER := "*.csv ; CSV files"
@@ -56,19 +69,19 @@ func show_file_dialog(mode: String) -> void:
 	elif mode == "check":
 		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		file_dialog.title = "Pick a dialogue to preview"
-		if ed.current_file != "":
-			file_dialog.current_path = ed.current_file  # suggest the open dialogue
+		if ed.dialogue.path != "":
+			file_dialog.current_path = ed.dialogue.path  # suggest the open dialogue
 	elif mode == "export":
 		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 		file_dialog.title = "Export clean CSV (no positions or groups)"
-		if ed.current_file != "":
-			file_dialog.current_path = ed.current_file.get_basename() + "_clean.csv"
+		if ed.dialogue.path != "":
+			file_dialog.current_path = ed.dialogue.path.get_basename() + "_clean.csv"
 	elif mode == "json_export" or mode == "json_export_full":
 		file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
 		file_dialog.title = "Export full JSON (with layout, groups and locks)" if mode == "json_export_full" \
 				else "Export clean JSON (the dialogue, for the game)"
-		if ed.current_file != "":
-			file_dialog.current_path = ed.current_file.get_basename() + (".json" if mode == "json_export_full" else "_clean.json")
+		if ed.dialogue.path != "":
+			file_dialog.current_path = ed.dialogue.path.get_basename() + (".json" if mode == "json_export_full" else "_clean.json")
 	elif mode == "json_import":
 		file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 		file_dialog.title = "Import a dialogue JSON"
@@ -104,7 +117,7 @@ func on_file_selected(path: String) -> void:
 		if path.get_extension().to_lower() != "csv":
 			path += ".csv"
 		save_to(path)
-		if after_save.is_valid() and not dirty:  # e.g. "Save" in the unsaved-changes question
+		if after_save.is_valid() and not ed.dialogue.dirty:  # e.g. "Save" in the unsaved-changes question
 			var then := after_save
 			after_save = Callable()
 			then.call()
@@ -115,7 +128,7 @@ func on_file_selected(path: String) -> void:
 func save_to(path: String, clean := false) -> void:
 	Log.d("file", "%s to %s" % ["Exporting clean copy" if clean else "Saving", path])
 	var names := Schema.field_names(ed.fields)
-	var nodes := ed.dialogue_nodes()
+	var nodes := ed.nodes.all()
 	var id_of := _ids(nodes)  # internal name -> id
 	if id_of.is_empty() and not nodes.is_empty():
 		return
@@ -168,9 +181,9 @@ func save_to(path: String, clean := false) -> void:
 	if clean:
 		ed.set_status("Exported a clean copy (%d nodes) to %s" % [rows.size(), path.get_file()])
 		return
-	ed.current_file = path
+	ed.dialogue.path = path
 	set_dirty(false)
-	ed.lists.use_folder(path.get_base_dir(), true)  # keep the speaker list next to the save
+	ed.dialogue.lists.use_folder(path.get_base_dir(), true)  # keep the speaker list next to the save
 	ed.set_status("Saved %d nodes to %s" % [rows.size(), path.get_file()])
 	Log.d("file", "Saved %d rows, columns: %s" % [rows.size(), ", ".join(header)])
 
@@ -210,7 +223,7 @@ func _targets() -> Dictionary:
 ## and "groups": {name: {color, box}}. Import JSON reads both.
 func export_json(path: String, full := false) -> void:
 	var names := Schema.field_names(ed.fields)
-	var nodes := ed.dialogue_nodes()
+	var nodes := ed.nodes.all()
 	var id_of := _ids(nodes)
 	if id_of.is_empty() and not nodes.is_empty():
 		return
@@ -309,7 +322,7 @@ func import_json(path: String, ask_save := true) -> void:
 		ed.set_status("No dialogue found in %s" % path.get_file())
 		return
 	load_rows(rows, path)
-	ed.current_file = ""
+	ed.dialogue.path = ""
 	set_dirty(true)
 	ed.set_status("Imported %s (%d nodes): choose where to save it as a CSV" % [path.get_file(), rows.size()])
 	if ask_save:
@@ -345,9 +358,9 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 
 	if _open_t == 0:
 		_open_t = Time.get_ticks_usec()
-	ed.clear_graph()
-	ed.lists.clear_learned()
-	ed.lists.use_folder(path.get_base_dir())  # the speaker list that belongs with this file
+	ed.nodes.clear()
+	ed.dialogue.lists.clear_learned()
+	ed.dialogue.lists.use_folder(path.get_base_dir())  # the speaker list that belongs with this file
 	_open_mark("clear")
 	var node_by_id := {}
 	var highest := 0
@@ -382,17 +395,17 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 		for f in names:  # columns that aren't in the schema are ignored
 			if row.has(f):
 				data["fields"][f] = row[f]
-				ed.lists.learn(f, row[f])  # so combo fields suggest names used in this file
+				ed.dialogue.lists.learn(f, row[f])  # so combo fields suggest names used in this file
 		for port in maxi(options.size(), maxi(conditions.size(), nexts.size())):
 			data["options"].append(options[port] if port < options.size() else "")
 			data["conditions"].append(conditions[port] if port < conditions.size() else "")
-		var node = ed.build_node(data, id, "", true)  # light: lod.gd makes the ones near the view full
+		var node = ed.nodes.build(data, id, "", true)  # light: lod.gd makes the ones near the view full
 		if node.get_type() == "" and node.type_from_rules() != "":
 			node.set_type(node.type_from_rules())  # e.g. an Auto node with "end" in its id becomes End
 		node_by_id[id] = node
 		if id.begins_with("n") and id.substr(1).is_valid_int():
 			highest = maxi(highest, id.substr(1).to_int())
-	ed.next_id = highest + 1
+	ed.dialogue.next_id = highest + 1
 	_open_mark("nodes")
 
 	# 2) Draw the wires using the "next" column.
@@ -414,8 +427,8 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 
 	# Start and End only point to a branch: in an older file, their text moves to its own node.
 	var split := 0
-	for node in ed.dialogue_nodes():
-		if ed.split_pointer(node):
+	for node in ed.nodes.all():
+		if ed.nodes.split_pointer(node):
 			split += 1
 
 	_open_mark("wires")
@@ -427,13 +440,13 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 	# A file without positions (e.g. a clean export): lay it out instead of stacking it at 0,0.
 	var placed := not rows.is_empty() and rows[0].has("x") and rows[0].has("y")
 	if not placed:
-		var targets := ed.tidying.tidy_positions(ed.dialogue_nodes())
+		var targets := ed.tidying.tidy_positions(ed.nodes.all())
 		for item in targets:
 			item.position_offset = targets[item]
 
 	_open_mark("groups")
-	ed.current_file = path
-	ed.reset_history()
+	ed.dialogue.path = path
+	ed.dialogue.reset_history()
 	if split > 0:
 		set_dirty(true)  # (the file itself only changes when you save)
 	_open_mark("history")
@@ -455,17 +468,16 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 # ============================================================================
 
 var unsaved_dialog: ConfirmationDialog
-var dirty := false                  # unsaved changes since the last save/open/new
 var _after_unsaved := Callable()     # what to do after the unsaved-changes question
 var after_save := Callable()        # what to do after a Save-as dialog finishes
 
 
 func set_dirty(value: bool) -> void:
-	dirty = value
-	var file_name := ed.current_file.get_file() if ed.current_file != "" else "Untitled"
-	get_window().title = "%s%s - BranchWriter" % [file_name, " *" if dirty else ""]
+	ed.dialogue.dirty = value
+	var file_name := ed.dialogue.path.get_file() if ed.dialogue.path != "" else "Untitled"
+	get_window().title = "%s%s - BranchWriter" % [file_name, " *" if value else ""]
 	if ed.file_label:
-		ed.file_label.text = file_name + (" *" if dirty else "")  # the top bar, on the right
+		ed.file_label.text = file_name + (" *" if value else "")  # the top bar, on the right
 
 
 var quit_dialog: ConfirmationDialog
@@ -474,53 +486,47 @@ var quit_dialog: ConfirmationDialog
 ## otherwise "Quit BranchWriter?", which Ctrl+Q again (or Quit) confirms.
 ## (Closing the window with its X only asks when there are unsaved changes.)
 func ask_quit() -> void:
-	if not ed.edit_timer.is_stopped():
-		ed.commit()  # count typing that hasn't become an undo step yet
-	if dirty:
+	ed.dialogue.commit_typing()
+	if ed.dialogue.dirty:
 		confirm_unsaved(func(): get_tree().quit())
 		return
 	if quit_dialog == null:
-		quit_dialog = ConfirmationDialog.new()
-		quit_dialog.title = "Quit"
+		quit_dialog = BWDialogs.question(self, "Quit", "Quit")
 		quit_dialog.dialog_text = "Quit BranchWriter?\n(Press Ctrl+Q again to quit.)"
-		quit_dialog.ok_button_text = "Quit"
-		ed.dialog_window(quit_dialog)
 		quit_dialog.confirmed.connect(func(): get_tree().quit())
 		quit_dialog.window_input.connect(func(event: InputEvent):
 			var k := event as InputEventKey
 			if k != null and k.pressed and not k.echo and k.keycode == KEY_Q and k.is_command_or_control_pressed():
 				get_tree().quit())
-		add_child(quit_dialog)
 	quit_dialog.popup_centered()
 
 
 ## Run `then` right away if everything is saved; otherwise ask Save / Don't save / Cancel first.
 func confirm_unsaved(then: Callable) -> void:
-	if not ed.edit_timer.is_stopped():
-		ed.commit()  # count typing that hasn't become an undo step yet
-	if not dirty:
+	ed.dialogue.commit_typing()
+	if not ed.dialogue.dirty:
 		then.call()
 		return
 	_after_unsaved = then
-	var file_name := ed.current_file.get_file() if ed.current_file != "" else "This dialogue"
+	var file_name := ed.dialogue.path.get_file() if ed.dialogue.path != "" else "This dialogue"
 	unsaved_dialog.dialog_text = "%s has unsaved changes.\nSave them first?" % file_name
 	Log.d("file", "Asking about unsaved changes")
 	unsaved_dialog.popup_centered()
 
 
-func on_unsaved_save() -> void:
+func _on_unsaved_save() -> void:
 	var then := _after_unsaved
 	_after_unsaved = Callable()
-	if ed.current_file == "":
+	if ed.dialogue.path == "":
 		after_save = then  # continue once the Save-as dialog has saved
 		show_file_dialog("save")
 	else:
-		save_to(ed.current_file)
-		if not dirty and then.is_valid():
+		save_to(ed.dialogue.path)
+		if not ed.dialogue.dirty and then.is_valid():
 			then.call()
 
 
-func on_unsaved_custom_action(action: StringName) -> void:
+func _on_unsaved_custom_action(action: StringName) -> void:
 	if action != "discard":
 		return
 	unsaved_dialog.hide()
@@ -529,4 +535,3 @@ func on_unsaved_custom_action(action: StringName) -> void:
 	_after_unsaved = Callable()
 	if then.is_valid():
 		then.call()
-

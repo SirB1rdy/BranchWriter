@@ -36,7 +36,7 @@ var _built_wires := 0              # hash of the wire list when the lanes were l
 
 ## Emitted once per frame in which nodes or boxes moved, changed size or were shown/hidden.
 signal layout_changed
-## Go up when the layout changed / when the chart's content changed (main.gd bumps that one
+## Go up when the layout changed / when the chart's content changed (dialogue.gd bumps that one
 ## after every change); the minimap redraws when either does, instead of checking every node.
 var layout_version := 0
 var content_version := 0
@@ -89,12 +89,6 @@ func wire_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Arr
 	var pts := _get_connection_line(from_position, to_position)
 	_cull = true
 	return pts
-
-
-## The lanes are worked out again the next time a wire is drawn.
-func invalidate_lanes() -> void:
-	_lanes_valid = false
-	_line_cache.clear()
 
 
 ## When any node or box moved or changed size (dragging, Tidy, folding, a box following

@@ -3,9 +3,7 @@ class_name BWHelpTools
 ## Help (Controls, README, About), Tools > Preview dialogue, the Problems window and the
 ## welcome on the first launch.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 const Log = preload("res://scripts/debug_log.gd")
 
@@ -21,21 +19,15 @@ const README_URL := REPO_URL + "#readme"
 
 ## Help > About: what's new in this version (update it with each release).
 const WHATS_NEW := [
-	"A new look and its own icon: a slim top bar with undo and redo, and a status bar with nodes, selection, problems and zoom",
-	"Themes: View > Theme switches between BranchWriter, Light, Classic and High contrast; duplicate one into a file and change it, or drop a theme file on the window",
-	"Start and End nodes only point to a branch: text in an older file's Start or End moves to its own node when you open it",
-	"Edit > Preferences (Ctrl+,): theme, canvas, Tidy and keyboard settings in one place",
-	"Change any shortcut in Preferences > Keyboard; the Controls list follows your keys",
-	"Search for an action (Shift+:): type part of its name and press Enter",
-	"Interface size in Preferences > Appearance, for large or sharp screens",
-	"Click the problem count in the status bar for the Problems window, the zoom for 100%",
-	"Text and icons on the canvas are sharp when you zoom in",
-	"Menus stay open while you tick options, like the Windows menu",
-	"Help > Controls is a page in Preferences with clearer categories; Windows > Controls stays a window you can dock",
+	"Change your own theme's colours in Preferences > Appearance",
+	"The app opens where you left it, at the same size",
+	"Going to a node far away jumps there instead of sliding (Preferences > Canvas turns it off)",
+	"Side windows have a top bar, and a three-dot menu when they are narrow",
+	"Light and High contrast have clearer bars",
+	"Fixed: docking in a corner, Reload theme, and Tidy moving nodes when you tidy again",
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
-var controls_panel: PanelContainer  # Windows > Controls: a window you can dock or move
 var _key_texts: Array = []  # [WeakRef to a Label, its text with {action} places]: refresh_controls()
 
 
@@ -106,9 +98,6 @@ const CONTROLS := [
 
 
 func build_about_dialog() -> void:
-	about_dialog = AcceptDialog.new()
-	about_dialog.title = "About BranchWriter"
-	ed.temporary_window(about_dialog)
 	about_text = RichTextLabel.new()
 	about_text.bbcode_enabled = true
 	about_text.fit_content = true
@@ -117,8 +106,7 @@ func build_about_dialog() -> void:
 	about_text.meta_clicked.connect(func(meta): OS.shell_open(str(meta)))  # the [url] links
 	about_text.meta_hover_started.connect(func(_m): about_text.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND)
 	about_text.meta_hover_ended.connect(func(_m): about_text.mouse_default_cursor_shape = Control.CURSOR_ARROW)
-	about_dialog.add_child(about_text)
-	add_child(about_dialog)
+	about_dialog = BWDialogs.temporary(self, "About BranchWriter", about_text)
 
 
 ## Help > About: version, what's new, the licence and which node_types.json is used.
@@ -146,31 +134,11 @@ func show_about() -> void:
 
 ## The Controls window: every mouse action and shortcut. A window like Variables and
 ## Problems, so it can stay open in a sidebar while you work (panels.gd).
-func build_controls_panel(canvas: Control) -> void:
-	controls_panel = PanelContainer.new()
-	ed.solid_panel(controls_panel)
-	controls_panel.visible = false
-	var box := VBoxContainer.new()
-	controls_panel.add_child(box)
-	var head := HBoxContainer.new()
-	box.add_child(head)
-	var title := Label.new()
-	title.text = "Controls"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	var close := Button.new()
-	close.text = "x"
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(func(): ed.panels.set_open("controls", false))
-	head.add_child(close)
+func build_controls_window() -> void:
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, 40)
 	scroll.add_child(controls_rows())
-	box.add_child(scroll)
-	canvas.add_child(controls_panel)
-	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
+	ed.panels.add_window("controls", "Controls", "right", "bottom").add_content(scroll)
 
 
 ## The list of controls (a two-column table), for the window and for Preferences > Controls.
@@ -324,42 +292,16 @@ func run_checker(csv_path: String) -> void:
 # Problems list: the Python checker's problems, click one to jump to its node
 # ============================================================================
 
-var problems_panel: PanelContainer
-var problems_title: Label
+var problems_window: BWDockWindow
 var problems_list: ItemList
 
 
-func build_problems_panel(canvas: Control) -> void:
-	problems_panel = PanelContainer.new()
-	ed.solid_panel(problems_panel)
-	problems_panel.visible = false
-	var box := VBoxContainer.new()
-	problems_panel.add_child(box)
-	var head := HBoxContainer.new()
-	box.add_child(head)
-	problems_title = Label.new()
-	problems_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	problems_title.clip_text = true  # a narrow sidebar cuts the title short instead of getting wider
-	problems_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	head.add_child(problems_title)
-	var again := Button.new()
-	again.text = "Check again"
-	again.tooltip_text = "Check the dialogue again (the list also updates by itself while you work)"
-	again.focus_mode = Control.FOCUS_NONE
-	again.pressed.connect(start_problems)
-	head.add_child(again)
-	var close := Button.new()
-	close.text = "x"
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(func(): ed.panels.set_open("problems", false))
-	head.add_child(close)
+func build_problems_window() -> void:
+	problems_window = ed.panels.add_window("problems", "", "right", "top", show_problems)
+	problems_window.add_button("Check again", start_problems, "Check the dialogue again (the list also updates by itself while you work)")
 	problems_list = ItemList.new()
-	problems_list.custom_minimum_size = Vector2(0, 40)
-	problems_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	problems_list.item_selected.connect(_on_problem_selected)
-	box.add_child(problems_list)
-	canvas.add_child(problems_panel)
-	ed.panels.add_panel("problems", problems_panel, head, {"mode": "dock", "side": "right", "slot": "top"}, show_problems)
+	problems_window.add_content(problems_list)
 
 
 ## Windows > Problems: every problem in the chart, checked in the editor (checks.gd),
@@ -380,7 +322,7 @@ var _shown_problems := 0  # what the list shows (a hash); it's only made again w
 func show_problems(found = null) -> void:
 	var problems: Array = found if found != null else ed.checks.problems()
 	_problem_count = problems.size()
-	var parts := [ed.current_file]
+	var parts := []
 	for p in problems:
 		parts.append([p["node"].get_instance_id() if p["node"] != null else 0, p["id"], p["message"]])
 	var shown := hash(parts)
@@ -395,11 +337,16 @@ func show_problems(found = null) -> void:
 		problems_list.set_item_tooltip(i, text)
 		if i % 2 == 0:  # every other line a bit lighter, like the Controls list
 			problems_list.set_item_custom_bg_color(i, BWTheme.colour("colour.list.stripe"))
-	var file_name := ed.current_file.get_file() if ed.current_file != "" else "this dialogue"
-	problems_title.text = "Problems in %s: %d" % [file_name, _problem_count]
+	problems_window.head.set_title("Problems: %d" % _problem_count)
 	if _problem_count == 0:
 		problems_list.add_item("No problems found")
 		problems_list.set_item_disabled(0, true)
+
+
+## The theme changed: make the list again, in its colours.
+func restyle_problems() -> void:
+	_shown_problems = 0
+	show_problems()
 
 
 func _on_problem_selected(index: int) -> void:
@@ -438,29 +385,23 @@ Open the example to see all of this in one dialogue?"""
 ## On the very first launch: show the welcome. Afterwards only via Help > Welcome.
 ## At start: the first time, or every time when Preferences > General says so.
 func show_welcome_once() -> void:
-	if ed.get_setting("welcome_shown", false) and not ed.get_setting("welcome_on_start", false):
+	if ed.settings.read("welcome_shown") and not ed.settings.read("welcome_on_start"):
 		return
-	ed.set_setting("welcome_shown", true)
+	ed.settings.save("welcome_shown", true)
 	Log.d("start", "First launch: showing the welcome")
 	show_welcome()
 
 
 func show_welcome() -> void:
 	if welcome_dialog == null:
-		welcome_dialog = ConfirmationDialog.new()
-		welcome_dialog.title = "Welcome to BranchWriter"
-		welcome_dialog.ok_button_text = "Open the example"
-		welcome_dialog.cancel_button_text = "Start blank"
-		ed.dialog_window(welcome_dialog)  # (a choice: closing it with the x means Start blank)
 		var text := RichTextLabel.new()
 		text.bbcode_enabled = true
 		text.text = WELCOME_TEXT
 		text.fit_content = true
 		text.custom_minimum_size = Vector2(560, 0)
-		welcome_dialog.add_child(text)
+		welcome_dialog = BWDialogs.question(self, "Welcome to BranchWriter", "Open the example", "Start blank", text)
 		welcome_dialog.confirmed.connect(_open_example)
-		welcome_dialog.canceled.connect(ed.files.on_new)  # also when the window is closed with X
-		add_child(welcome_dialog)
+		welcome_dialog.canceled.connect(ed.files.on_new)  # also with Esc or the x
 	welcome_dialog.popup_centered()
 
 

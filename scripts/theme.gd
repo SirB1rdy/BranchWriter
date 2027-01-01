@@ -1,7 +1,7 @@
 extends RefCounted
 class_name BWTheme
 ## The look of the editor: every colour, size and font size, by name, and the Godot theme
-## made from them. Pick a theme with View > Theme; BWEditor.apply_theme() switches to it.
+## made from them. Pick a theme with View > Theme; BWAppearance.apply_theme() switches to it.
 ##
 ## Every key starts with what kind of value it is, so a key always says what it holds:
 ##   colour.*   a colour ("#rrggbb" or "#rrggbbaa")      BWTheme.colour("colour.wire.lit")
@@ -37,7 +37,6 @@ const WIRE_THICKNESS := 4.0  # at 100% zoom; thinner when zoomed out
 
 const BUILT_IN_FOLDER := "res://themes"  # the built-in theme files (inside the app)
 const DEFAULT_THEME := "BranchWriter"         # also the reference: it has every key
-const KINDS := ["colour.", "size.", "opacity.", "font."]
 
 static var folder := ""          # where your own theme files are: themes/user next to the app (set at start)
 static var _built_in: Array = []  # the built-in theme files, read once (dictionaries: name, values, file)
@@ -57,7 +56,7 @@ static func names() -> Array:
 	return (_built_in + _user_themes).map(func(t): return str(t["name"]))
 
 
-static func is_built_in(wanted: String) -> bool:
+static func comes_built_in(wanted: String) -> bool:
 	_read_built_in()
 	return _built_in.any(func(t): return str(t["name"]) == wanted)
 
@@ -96,8 +95,9 @@ static func _read_built_in() -> void:
 
 
 ## Read every theme file again, the built-in ones too (View > Theme > Reload theme: you
-## changed a theme's file and want to see it).
-static func reload() -> void:
+## changed a theme's file and want to see it). (Not called reload(): every script already has
+## that one, and it starts the script over.)
+static func read_again() -> void:
 	_built_in.clear()
 	scan()
 
@@ -168,6 +168,34 @@ static func save_copy() -> String:
 	return path
 
 
+## Change one colour in the file of the theme in use (your own one). Only that value: the
+## rest of the file, read again just before, stays as it is. Returns what went wrong, or "".
+static func save_colour(key: String, c: Color) -> String:
+	var path := str(_find(theme_name).get("file", ""))
+	if path == "" or comes_built_in(theme_name):
+		return "A built-in theme can't be changed"
+	var file_name := path.get_file()
+	var text := FileAccess.get_file_as_string(path)
+	var code := "#" + c.to_html(c.a < 1.0)
+	var entry := RegEx.create_from_string("(\"%s\"\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s,}]+)" % key.replace(".", "\\."))
+	if entry.search(text) != null:
+		text = entry.sub(text, "$1\"%s\"" % code)
+	else:  # the file left this one out
+		text = RegEx.create_from_string("(\"values\"\\s*:\\s*\\{)(\\s*)(?=\")").sub(text, "$1$2\"%s\": \"%s\",$2" % [key, code])
+	var json := JSON.new()  # (parse_string() would also report an error)
+	var data = json.data if json.parse(text) == OK else null
+	if typeof(data) != TYPE_DICTIONARY or typeof(data.get("values")) != TYPE_DICTIONARY or data["values"].get(key) != code:
+		return "Not saved: %s isn't a theme file BranchWriter can read" % file_name
+	# into a second file first, so the theme's own file is never half written
+	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	if f == null or not f.store_string(text):
+		return "Not saved: couldn't write in the themes folder"
+	f.close()
+	if f.get_error() != OK or DirAccess.rename_absolute(path + ".tmp", path) != OK:
+		return "Not saved: couldn't write %s" % file_name
+	return ""
+
+
 ## A theme file dropped on the window: copy it into your folder (replacing an older copy of
 ## the same file) and return the theme's name, or "" when it isn't a theme.
 static func add_file(path: String) -> String:
@@ -175,7 +203,7 @@ static func add_file(path: String) -> String:
 	var t := read_file(path)
 	if t.is_empty():
 		return ""
-	if is_built_in(str(t["name"])):
+	if comes_built_in(str(t["name"])):
 		problems.append("'%s' is a built-in theme; give yours another name" % t["name"])
 		return ""
 	DirAccess.make_dir_recursive_absolute(folder)
@@ -187,6 +215,13 @@ static func add_file(path: String) -> String:
 			return ""
 	scan()
 	return str(t["name"])
+
+
+## Another colour in the theme in use, without saving it (Preferences, while you pick one).
+static func set_colour(key: String, c: Color) -> void:
+	_values[key] = c
+	_update_boxes()
+	godot_theme = build_godot_theme()
 
 
 ## Switch to a theme (by name; an unknown name gives BranchWriter). Returns the name used.
@@ -256,6 +291,17 @@ static func _parse(key: String, raw: Variant, from: Dictionary) -> Variant:
 
 # ---------------------------------------------------------------- reading values
 
+## Every value a theme has.
+static func keys() -> Array:
+	return _reference()["values"].keys()
+
+
+## Is this a colour you can (partly) see through: in this theme, or in a built-in one?
+static func can_see_through(key: String) -> bool:
+	_read_built_in()
+	return colour(key).a < 1.0 or _built_in.any(func(t): return str(t["values"].get(key, "")).length() == 9)
+
+
 static func has(key: String) -> bool:
 	if _values.is_empty():
 		use(DEFAULT_THEME)
@@ -304,9 +350,11 @@ static func font_size(key: String) -> int:
 ## A style shared by everything that looks the same (the floating panels, the sidebars...).
 ## It's changed in place when the theme changes, so whatever uses it follows along.
 ## name: "list.heading" and "list.heading_first" (a category title in the Controls list, with a
-## line under it; the first one has less room above it), "panel" (a floating window), "panel.docked" and "panel.docked_bottom" (a window in
-## a sidebar: no box of its own, the sidebar is its background; the bottom one has a line
-## above it), "sidebar.left", "sidebar.right", "dock_preview".
+## line under it; the first one has less room above it), "panel" (something that floats), "panel.window" (a floating window: its bar goes to the edges),
+## "panel.docked_left", "panel.docked_left_bottom" and the same for the right (a window in a
+## sidebar: no box of its own, the sidebar is its background; the bottom one has a line above
+## it), "panel_bar" and "panel_bar.docked" (a window's bar: like the top bar; a floating one
+## follows the window's round corners), "sidebar.left", "sidebar.right", "dock_preview".
 static func box(box_name: String) -> StyleBoxFlat:
 	if _values.is_empty():
 		use(DEFAULT_THEME)
@@ -329,20 +377,30 @@ static func _update_boxes() -> void:
 	for box_name in _boxes:
 		var sb: StyleBoxFlat = _boxes[box_name]
 		match box_name:
-			"panel":
+			"panel", "panel.window":
 				sb.bg_color = colour("colour.panel.background")
 				sb.border_color = colour("colour.panel.border")
 				sb.set_border_width_all(BORDER)
 				sb.set_corner_radius_all(int(size("size.radius.panel")))
-				sb.set_content_margin_all(PANEL_MARGIN)
-			"panel.docked", "panel.docked_bottom":
+				sb.set_content_margin_all(PANEL_MARGIN if box_name == "panel" else BORDER)
+			"panel_bar", "panel_bar.docked":
+				sb.bg_color = colour("colour.bar.background")
+				sb.border_color = colour("colour.bar.line")
+				sb.border_width_bottom = BORDER
+				if box_name == "panel_bar":
+					sb.corner_radius_top_left = maxi(0, int(size("size.radius.panel")) - BORDER)
+					sb.corner_radius_top_right = sb.corner_radius_top_left
+				sb.content_margin_left = PANEL_MARGIN
+				sb.content_margin_right = PADDING_X / 2.0
+				sb.content_margin_top = 0
+				sb.content_margin_bottom = BORDER
+			"panel.docked_left", "panel.docked_left_bottom", "panel.docked_right", "panel.docked_right_bottom":
 				sb.bg_color = Color(0, 0, 0, 0)
 				sb.border_color = colour("colour.sidebar.border")
-				sb.set_border_width_all(0)
-				if box_name == "panel.docked_bottom":
-					sb.border_width_top = BORDER
-				sb.set_corner_radius_all(0)
-				sb.set_content_margin_all(PANEL_MARGIN)
+				sb.border_width_top = BORDER if box_name.ends_with("_bottom") else 0
+				# (the sidebar's own line, on the side of the chart, stays in sight)
+				sb.content_margin_left = BORDER if box_name.contains("right") else 0
+				sb.content_margin_right = 0 if box_name.contains("right") else BORDER
 			"list.heading", "list.heading_first":
 				sb.bg_color = Color(0, 0, 0, 0)
 				sb.border_color = colour("colour.panel.border")
@@ -380,6 +438,7 @@ static func _update_boxes() -> void:
 ## tooltips get it too). Label styles of our own (theme_type_variation):
 ##   BWFieldLabel, BWLockLabel, BWProblemMark, BWGroupTitle, BWHelpHeading, BWHelpText,
 ##   BWTopBar, BWStatusBar, BWBarText, BWStatusText, BWStatusMuted, BWBarButton,
+##   BWWindowButton (in a window's bar),
 ##   BWPage (Preferences' background), BWNav (its page list), BWNote (a note under a setting),
 ##   BWWarning, BWGroupLabel, BWListRow (a row with a line under it)
 ## The controls only get styles for the colours the theme has; others keep Godot's look.
@@ -480,6 +539,15 @@ static func build_godot_theme() -> Theme:
 		var sb := _flat("colour.control.hover" if item == "hover" else "colour.control.pressed")
 		sb.set_content_margin_all(0)
 		t.set_stylebox(item, "BWBarButton", sb)
+	# the buttons in a window's bar: the same, with room for a text
+	t.set_type_variation("BWWindowButton", "BWBarButton")
+	for item in ["normal", "disabled", "hover", "pressed", "hover_pressed"]:
+		var sb: StyleBox = t.get_stylebox(item, "BWBarButton").duplicate()
+		sb.content_margin_left = PADDING_X
+		sb.content_margin_right = PADDING_X
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 2
+		t.set_stylebox(item, "BWWindowButton", sb)
 	t.set_color("icon_normal_color", "BWBarButton", text_colour)
 	t.set_color("icon_hover_color", "BWBarButton", colour("colour.text.selected"))
 	t.set_color("icon_pressed_color", "BWBarButton", colour("colour.text.selected"))
@@ -533,6 +601,9 @@ static func _text_colours(t: Theme) -> void:
 		t.set_color("font_hover_pressed_color", type, active)
 		t.set_color("font_focus_color", type, bright)
 		t.set_color("font_disabled_color", type, disabled)
+	t.set_color("icon_normal_color", "MenuButton", normal)  # (a window's three dots)
+	for state in ["hover", "pressed", "hover_pressed"]:
+		t.set_color("icon_%s_color" % state, "MenuButton", selected)
 	for type in ["LineEdit", "TextEdit"]:
 		t.set_color("font_color", type, normal)
 		t.set_color("font_placeholder_color", type, muted)

@@ -5,9 +5,7 @@ class_name BWLock
 ## Locking a group locks all its nodes. Saved in the "locked" column ("1"), which Export
 ## clean leaves out.
 ##
-## One part of the editor (main.gd, class BWEditor): `ed` is the editor. Its other parts
-## are ed.grouping, ed.locks, ed.tidying, ed.wire_follow, ed.files, ed.help_tools,
-## ed.checks, ed.variables, ed.panels and ed.windows (see the list at the top of main.gd).
+## One part of the editor (main.gd, class BWEditor): `ed` is the editor.
 
 var ed: BWEditor
 
@@ -21,7 +19,7 @@ func is_locked(node) -> bool:
 ## and its group's title ("· locked").
 func set_locked(node, on: bool) -> void:
 	node.set_meta("locked", on)
-	node.draggable = not (on and ed.get_setting("lock_stops_drag", true))  # View > Locked nodes can't be dragged
+	node.draggable = not (on and ed.settings.read("lock_stops_drag"))  # View > Locked nodes can't be dragged
 	var bar: HBoxContainer = node.get_titlebar_hbox()
 	var label: Label = node.get_meta("lock_label") if node.has_meta("lock_label") else null
 	if label == null:
@@ -48,7 +46,7 @@ func group_locked(f: GraphFrame) -> int:
 ## Ctrl+L: lock the selected nodes (or the selected group), or unlock them when they
 ## are all locked already.
 func toggle_lock_selected() -> void:
-	var nodes := ed.selected_nodes()
+	var nodes := ed.nodes.selected()
 	if nodes.is_empty():
 		var f := ed.grouping.selected_frame()
 		if f != null:
@@ -59,6 +57,6 @@ func toggle_lock_selected() -> void:
 	var lock := not nodes.all(func(n): return is_locked(n))
 	for n in nodes:
 		set_locked(n, lock)
-	ed.commit()
+	ed.dialogue.commit()
 	ed.set_status("%s %d node(s)%s" % ["Locked" if lock else "Unlocked", nodes.size(),
 			": Tidy leaves them where they are" if lock else ""])

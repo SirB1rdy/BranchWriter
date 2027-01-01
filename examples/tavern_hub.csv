@@ -1,12 +1,12 @@
 ﻿id,type,speaker,text,prompt,options,conditions,next,group,group_color,group_box,locked,x,y
 tavern_start,Start,,,,,,tavern_rain,,,,1,0,0
-tavern_rain,Line,Narrator,Rain drums on the roof of the Crooked Kettle.,,,,tavern_hub,,,,,526,-113
-tavern_hub,Choice,Narrator,The tavern is warm and loud.,Who do you talk to?,The barkeep|The bard by the fire|Leave,||,bar_hello|bard_hello|leave_tavern,,,,,1052,-195
-bar_hello,Choice,Barkeep,What'll it be?,Order something?,An ale [2 gold]|Any news?|Back,gold >= 2||,bar_ale|bar_news|tavern_hub,Barkeep,#c8813a,,,1650,-908
-bar_ale,Line,Barkeep,One ale. Don't spill it on the bard.,,,,tavern_hub,Barkeep,,,,2190,-1043
-bar_news,Line,Barkeep,They say the old mill is haunted. I say it's rats.,,,,tavern_hub,Barkeep,,,,2190,-608
-bard_hello,Choice,Bard,"Care for a song, traveller?",What do you say?,"Yes, play something|Heard anything about the mill?|Not now",|heard_mill_story|,bard_song|bard_rumour|tavern_hub,Bard,#7a5cc8,,,1650,124
-bard_song,Line,Bard,A slow song about a ship that never came home.,,,,tavern_hub,Bard,,,,2190,-11
-bard_rumour,Line,Bard,"The barkeep's ""rats"" wear boots, friend.",,,,tavern_hub,Bard,,,,2190,424
-leave_tavern,Line,Narrator,You pull up your hood and step back into the rain.,,,,end_leave,,,,,1590,920
-end_leave,End,,,,,,,,,,,2776,1032
+tavern_rain,Line,Narrator,Rain drums on the roof of the Crooked Kettle.,,,,tavern_hub,,,,,520,-120
+tavern_hub,Choice,Narrator,The tavern is warm and loud.,Who do you talk to?,The barkeep|The bard by the fire|Leave,||,bar_hello|bard_hello|leave_tavern,,,,,1060,-200
+bar_hello,Choice,Barkeep,What'll it be?,Order something?,An ale [2 gold]|Any news?|Back,gold >= 2||,bar_ale|bar_news|tavern_hub,Barkeep,#c8813a,,,1660,-900
+bar_ale,Line,Barkeep,One ale. Don't spill it on the bard.,,,,tavern_hub,Barkeep,,,,2200,-1040
+bar_news,Line,Barkeep,They say the old mill is haunted. I say it's rats.,,,,tavern_hub,Barkeep,,,,2200,-600
+bard_hello,Choice,Bard,"Care for a song, traveller?",What do you say?,"Yes, play something|Heard anything about the mill?|Not now",|heard_mill_story|,bard_song|bard_rumour|tavern_hub,Bard,#7a5cc8,,,1660,120
+bard_song,Line,Bard,A slow song about a ship that never came home.,,,,tavern_hub,Bard,,,,2200,-20
+bard_rumour,Line,Bard,"The barkeep's ""rats"" wear boots, friend.",,,,tavern_hub,Bard,,,,2200,420
+leave_tavern,Line,Narrator,You pull up your hood and step back into the rain.,,,,end_leave,,,,,1600,920
+end_leave,End,,,,,,,,,,,2780,1040
