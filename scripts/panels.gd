@@ -90,7 +90,7 @@ func add_panel(key: String, panel: PanelContainer, head: Control, start: Diction
 		if DOCK_ITEMS[i][1] == "":
 			set_float(key, _rect_of(key))
 		else:
-			dock_panel(key, DOCK_ITEMS[i][1], DOCK_ITEMS[i][2])
+			_place(key, DOCK_ITEMS[i][1], DOCK_ITEMS[i][2])
 		_save())
 	head.add_child(dock)
 	head.move_child(dock, head.get_child_count() - 2)  # just before the close button
@@ -208,12 +208,12 @@ func free_rect() -> Rect2:
 	return Rect2(left, 0, maxf(100.0, canvas.size.x - left - right), canvas.size.y)
 
 
-func dock_rect(side: String, slot: String) -> Rect2:
+func dock_rect(side: String, slot: String, split: float = splits[side]) -> Rect2:
 	var w := sidebar_width(side)
 	if w <= 0.0:  # (a preview of a sidebar that isn't there yet)
 		w = clampf(widths[side], MIN_SIZE.x, maxf(MIN_SIZE.x, canvas.size.x * 0.45))
 	var h := maxf(canvas.size.y, MIN_SIZE.y)
-	var mid: float = h * float(splits[side])
+	var mid := h * split
 	var x := 0.0 if side == "left" else canvas.size.x - w
 	match slot:
 		"top": return Rect2(x, 0, w, mid - GAP / 2.0)
@@ -228,6 +228,21 @@ func _clamped(r: Rect2) -> Rect2:
 	r.position.x = clampf(r.position.x, MARGIN - r.size.x + 80, canvas.size.x - 80)
 	r.position.y = clampf(r.position.y, 0, maxf(0, canvas.size.y - 40))
 	return r
+
+
+## Dock a window where you dropped it or chose in its Dock menu.
+func _place(key: String, side: String, slot: String) -> void:
+	splits[side] = _split_for(key, side, slot)
+	dock_panel(key, side, slot)
+
+
+## Where the divider goes when a window docks here: it stays where you put it, but a top or
+## bottom window that comes to a side without another one starts at half the height.
+func _split_for(key: String, side: String, slot: String) -> float:
+	var p: Dictionary = panels[key]
+	var stays: bool = p["mode"] == "dock" and p["side"] == side and p["slot"] == slot
+	var shared := _docked_open(side).any(func(k): return k != key and panels[k]["slot"] != "full")
+	return splits[side] if stays or shared or slot == "full" else 0.5
 
 
 ## Dock a window. Open windows on the same side make room: a full-height one there starts
@@ -379,7 +394,7 @@ func _continue_drag(event: InputEvent) -> void:
 			var target := _dock_target(mouse)
 			preview.visible = not target.is_empty()
 			if preview.visible:
-				var pr := dock_rect(target[0], target[1])
+				var pr := dock_rect(target[0], target[1], _split_for(key, target[0], target[1]))
 				preview.position = pr.position
 				preview.size = pr.size
 				canvas.move_child(preview, canvas.get_child_count() - 1)
@@ -390,7 +405,7 @@ func _continue_drag(event: InputEvent) -> void:
 		if _drag["kind"] == "move":
 			var target := _dock_target(mouse)
 			if not target.is_empty():
-				dock_panel(key, target[0], target[1])
+				_place(key, target[0], target[1])
 		preview.visible = false
 		_drag = {}
 		_save()
@@ -427,6 +442,7 @@ func _resize(key: String, mouse: Vector2) -> void:
 				p["slot"] = "top" if e.y == 1 else "bottom"
 			elif alone and ((p["slot"] == "top" and t > FULL_AT) or (p["slot"] == "bottom" and t < 1.0 - FULL_AT)):
 				p["slot"] = "full"  # dragged all the way to the end: full height
+				splits[side] = 0.5  # (not the end it was dragged to: the next window here gets a half)
 				_drag = {}
 				_save()
 				return
