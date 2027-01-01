@@ -15,13 +15,6 @@ const CANVAS := {  # the toggles on the Canvas page (menus.gd): what each one do
 	"problem_marks": "Dead ends, nodes that can't be reached, bad conditions...",
 	"jump_far": "When you go to a node that's far away, the view jumps there instead of sliding.",
 }
-const COLOURS := [  # Appearance: the theme's main colours
-	["Window", "colour.window.background"], ["Bars", "colour.bar.background"],
-	["Lines", "colour.bar.line"], ["Text boxes", "colour.input.background"],
-	["Text", "colour.text.normal"], ["Muted text", "colour.text.muted"],
-	["Accent", "colour.focus"], ["Lit wire", "colour.wire.lit"],
-	["Problems", "colour.node.problem_mark"],
-]
 const HINT := "Changes apply right away"
 const HINT_KEYS := "Click a key to change it, then press the new key. Esc cancels, Backspace removes it, + adds another."
 const CONTENT_WIDTH := 900  # a page doesn't get wider than this, however big the window
@@ -40,8 +33,7 @@ var _hint: Label             # bottom left: a hint for the page, or the last mes
 var _reset_all: Button
 var _welcome: CheckBox
 var _cards: HFlowContainer
-var _colours_title: Label
-var _colours: HFlowContainer
+var _colours: BWThemeColours  # the theme's colours, to change them in your own one
 var _scale: HSlider          # the size, in steps of 25% (one per tick)
 var _scale_percent: SpinBox  # the same, to type an exact one
 var _dragging_scale := false
@@ -116,6 +108,7 @@ func is_open() -> bool:
 ## Open Preferences, on a page if one is given (else the one you had open last).
 func open(page := "") -> void:
 	BWTheme.scan()  # (theme files may have been added to the folder)
+	_colours.remember()
 	if page == "":
 		page = str(ed.settings.read("preferences_page"))
 	show_page(page if PAGES.has(page) else "General")
@@ -125,6 +118,8 @@ func open(page := "") -> void:
 
 func close() -> void:
 	_stop_recording()
+	if _colours.is_picking():
+		_colours.keep()
 	view.hide()
 	ed.set_window_focusable(true)
 
@@ -158,6 +153,14 @@ func show_message(text: String) -> void:
 ## Preferences itself and for the interface size, do something.
 func handle_key(k: InputEventKey) -> void:
 	if not _recording.is_empty() or not k.pressed or k.echo:
+		return
+	if _colours.is_picking():
+		if k.keycode == KEY_ESCAPE:
+			_colours.cancel()
+			get_viewport().set_input_as_handled()
+		elif k.keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			_colours.keep()
+			get_viewport().set_input_as_handled()
 		return
 	var key := BWShortcuts.combo_of(k)
 	if k.keycode == KEY_ESCAPE or ed.shortcuts.keys("edit.preferences").has(key):
@@ -271,16 +274,15 @@ func _build_appearance(box: Control) -> void:
 	_cards.add_theme_constant_override("h_separation", 12)
 	_cards.add_theme_constant_override("v_separation", 12)
 	box.add_child(_cards)
-	_note(box, "The built-in themes can't be changed. New theme saves a copy of the one in use: change the colours in its file, then pick it here. You can also drop a theme's .json file on the window.")
+	_note(box, "The built-in themes can't be changed. New theme saves a copy of the one in use, for you to change. You can also drop a theme's .json file on the window.")
 	var row := HBoxContainer.new()
 	_button(row, "Reload theme", _reload_theme, "Read the theme files again and apply the one in use: after you changed its file")
 	_button(row, "Open themes folder", ed.appearance.open_themes_folder)
 	box.add_child(row)
-	_colours_title = _group_label("")
-	box.add_child(_colours_title)
-	_colours = HFlowContainer.new()
-	_colours.add_theme_constant_override("h_separation", 12)
-	_colours.add_theme_constant_override("v_separation", 8)
+	_colours = BWThemeColours.new()
+	_colours.ed = ed
+	_colours.changed = _fill_cards
+	_colours.build(_group_label(""), view)
 	box.add_child(_colours)
 	# everything bigger or smaller, for large or sharp screens
 	var size_row := HBoxContainer.new()
@@ -353,7 +355,7 @@ func _duplicate_theme() -> void:
 
 
 ## One card per theme: a small picture in the theme's own colours, and its name. Then a card
-## for a new one, and the main colours of the one in use.
+## for a new one, and the colours of the one in use.
 func _fill_cards() -> void:
 	for c in _cards.get_children():
 		_cards.remove_child(c)
@@ -377,26 +379,7 @@ func _fill_cards() -> void:
 		_cards.add_child(card)
 	var add := _button(_cards, "+ New theme", _duplicate_theme, "Save a copy of the theme in use in the themes folder, and open the folder")
 	add.custom_minimum_size = CARD_SIZE
-	_colours_title.text = ("Colours of %s" % BWTheme.theme_name).to_upper()
-	for c in _colours.get_children():
-		_colours.remove_child(c)
-		c.queue_free()
-	for c in COLOURS:
-		var item := HBoxContainer.new()
-		item.custom_minimum_size = Vector2(CARD_SIZE.x, 0)
-		var swatch := Panel.new()
-		swatch.custom_minimum_size = Vector2(20, 20)
-		swatch.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = BWTheme.colour(c[1])
-		sb.border_color = BWTheme.colour("colour.text.muted")
-		sb.set_border_width_all(BWTheme.BORDER)
-		swatch.add_theme_stylebox_override("panel", sb)
-		item.add_child(swatch)
-		var l := Label.new()
-		l.text = c[0]
-		item.add_child(l)
-		_colours.add_child(item)
+	_colours.fill()
 
 
 func _draw_card(c: Control, v: Dictionary, theme_name: String) -> void:

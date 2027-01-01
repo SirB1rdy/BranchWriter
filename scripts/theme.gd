@@ -169,6 +169,34 @@ static func save_copy() -> String:
 	return path
 
 
+## Change one colour in the file of the theme in use (your own one). Only that value: the
+## rest of the file, read again just before, stays as it is. Returns what went wrong, or "".
+static func save_colour(key: String, c: Color) -> String:
+	var path := str(_find(theme_name).get("file", ""))
+	if path == "" or comes_built_in(theme_name):
+		return "A built-in theme can't be changed"
+	var file_name := path.get_file()
+	var text := FileAccess.get_file_as_string(path)
+	var code := "#" + c.to_html(c.a < 1.0)
+	var entry := RegEx.create_from_string("(\"%s\"\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s,}]+)" % key.replace(".", "\\."))
+	if entry.search(text) != null:
+		text = entry.sub(text, "$1\"%s\"" % code)
+	else:  # the file left this one out
+		text = RegEx.create_from_string("(\"values\"\\s*:\\s*\\{)(\\s*)(?=\")").sub(text, "$1$2\"%s\": \"%s\",$2" % [key, code])
+	var json := JSON.new()  # (parse_string() would also report an error)
+	var data = json.data if json.parse(text) == OK else null
+	if typeof(data) != TYPE_DICTIONARY or typeof(data.get("values")) != TYPE_DICTIONARY or data["values"].get(key) != code:
+		return "Not saved: %s isn't a theme file BranchWriter can read" % file_name
+	# into a second file first, so the theme's own file is never half written
+	var f := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	if f == null or not f.store_string(text):
+		return "Not saved: couldn't write in the themes folder"
+	f.close()
+	if f.get_error() != OK or DirAccess.rename_absolute(path + ".tmp", path) != OK:
+		return "Not saved: couldn't write %s" % file_name
+	return ""
+
+
 ## A theme file dropped on the window: copy it into your folder (replacing an older copy of
 ## the same file) and return the theme's name, or "" when it isn't a theme.
 static func add_file(path: String) -> String:
@@ -188,6 +216,13 @@ static func add_file(path: String) -> String:
 			return ""
 	scan()
 	return str(t["name"])
+
+
+## Another colour in the theme in use, without saving it (Preferences, while you pick one).
+static func set_colour(key: String, c: Color) -> void:
+	_values[key] = c
+	_update_boxes()
+	godot_theme = build_godot_theme()
 
 
 ## Switch to a theme (by name; an unknown name gives BranchWriter). Returns the name used.
@@ -256,6 +291,17 @@ static func _parse(key: String, raw: Variant, from: Dictionary) -> Variant:
 
 
 # ---------------------------------------------------------------- reading values
+
+## Every value a theme has.
+static func keys() -> Array:
+	return _reference()["values"].keys()
+
+
+## Is this a colour you can (partly) see through: in this theme, or in a built-in one?
+static func can_see_through(key: String) -> bool:
+	_read_built_in()
+	return colour(key).a < 1.0 or _built_in.any(func(t): return str(t["values"].get(key, "")).length() == 9)
+
 
 static func has(key: String) -> bool:
 	if _values.is_empty():
