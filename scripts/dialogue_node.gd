@@ -49,7 +49,7 @@ var _lists  # value_lists.gd: pick-lists for combo fields
 var _types := {}                 # node types from node_types.json: name -> {color, hide}
 var _node_type := ""             # "" = Auto (coloured by color_rules)
 var _field_boxes := {}           # field name -> the row (label + editor), so it can be hidden
-var _dragged_height := 0.0       # how tall you made the node by dragging its corner (0 = fit)
+var dragged_size := Vector2.ZERO # how big you made the node by dragging its corner (0 = as its rows need)
 
 ## A full row's minimum size: "id", "option", "add" and each field name (measure_rows()).
 static var row_sizes := {}
@@ -71,9 +71,9 @@ func setup(internal_name: String, id: String, fields: Array, color_hex: String, 
 	name = internal_name
 	title = id
 	resizable = true
-	resize_request.connect(func(new_size: Vector2):
-		_dragged_height = new_size.y  # remembered, so the node doesn't snap back when it changes
-		size = new_size)
+	resize_end.connect(func(_size: Vector2):  # remembered (the canvas itself resizes it while you drag)
+		var least := get_combined_minimum_size()
+		dragged_size = Vector2(size.x if size.x > least.x else 0.0, size.y if size.y > least.y else 0.0))
 	custom_minimum_size = Vector2(WIDTH, 0)
 	_make_opaque()
 	_fallback_color = color_hex
@@ -203,6 +203,11 @@ func _clear_rows() -> void:
 	_output_rows.clear()
 	_id_edit = null
 	_add_button = null
+
+
+## As big as you dragged it, or as its rows need when that's more (or you didn't drag it).
+func fit() -> void:
+	size = dragged_size
 
 
 func _reapply(keep: Vector2) -> void:
@@ -442,7 +447,7 @@ func remove_output(row: Control) -> void:
 	row.queue_free()
 	_refresh_slots()
 	_update_color()
-	reset_size()
+	fit()
 	output_removed.emit(port)  # main.gd fixes the wires and records the undo step
 
 
@@ -524,7 +529,7 @@ func set_type(type_name: String, quiet := false) -> void:
 	_refresh_slots()
 	_current_color = ""  # force a recolour
 	_update_color()
-	size = Vector2(size.x, _dragged_height)  # shrink to fit (or to the height you dragged it to)
+	fit()
 	if not quiet:
 		Log.d("type", "%s is now type '%s' (hidden_fields: %s)" % [get_id(), type_name if type_name != "" else "Auto", hidden_fields])
 
@@ -585,7 +590,7 @@ func clear_content() -> void:
 			_data["conditions"].pop_back()
 	set_output_label(0, "")
 	set_output_condition(0, "")
-	_dragged_height = 0.0
+	dragged_size = Vector2.ZERO
 
 
 # ---------------------------------------------------------------- visuals
@@ -899,7 +904,7 @@ func restyle() -> void:
 				row.custom_minimum_size = row_sizes.get(row.get_meta("row_key"), row.custom_minimum_size)
 	for child in get_children():
 		(child as CanvasItem).queue_redraw()
-	size = Vector2(size.x, _dragged_height)  # the rows may need more or less room now (never less than that)
+	fit()  # the rows may need more or less room now
 
 
 ## Measure a full node's rows once (with these fields, in this theme), so light nodes

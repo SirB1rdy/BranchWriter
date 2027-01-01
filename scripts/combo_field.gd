@@ -111,10 +111,9 @@ func _refresh_suggestions() -> void:
 func _show_suggestions(open: bool) -> void:
 	_suggest_box.visible = open
 	_paint_highlight()
-	# let the node shrink back when the list closes
 	var node := _find_graph_node()
 	if node:
-		node.size = Vector2(node.size.x, 0)
+		node.fit()  # shrink back when the list closes
 
 
 func _paint_highlight() -> void:

@@ -20,7 +20,8 @@ func _nodes_payload(nodes: Array) -> Dictionary:
 	var items := []
 	for n in nodes:
 		var d := ed.nodes.data_of(n)
-		d["pos"] = [d["pos"].x, d["pos"].y]  # JSON has no Vector2
+		for key in ["pos", "size"]:
+			d[key] = [d[key].x, d[key].y]  # JSON has no Vector2
 		items.append(d)
 	var wires := []
 	for c in ed.graph.get_connection_list():
@@ -78,6 +79,8 @@ func _add_payload(data: Dictionary, at) -> void:
 		var id := _unique_id(str(d["id"]), taken)
 		taken[id] = true
 		d["pos"] = Vector2(float(d["pos"][0]), float(d["pos"][1])) + offset
+		var dragged: Array = d.get("size", [0, 0])  # (not there when copied from an older version)
+		d["size"] = Vector2(float(dragged[0]), float(dragged[1]))
 		var node = ed.nodes.build(d, id)
 		node.selected = true
 		new_names[str(d["name"])] = node.name

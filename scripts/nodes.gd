@@ -49,6 +49,7 @@ func _create(id: String, internal_name: String = "", light := false):
 	node.output_removed.connect(_on_output_removed.bind(node))
 	node.id_finished.connect(_on_id_finished.bind(node))
 	node.changed.connect(ed.dialogue.on_node_edited)
+	node.resize_end.connect(func(_size: Vector2): ed.dialogue.commit())  # (after the node remembered it)
 	return node
 
 
@@ -267,7 +268,7 @@ func data_of(node) -> Dictionary:
 	var group := ed.grouping.group_of(node)
 	return {
 		"name": str(node.name), "id": v["id"], "type": v["type"], "fields": v["fields"],
-		"options": v["options"], "conditions": v["conditions"], "pos": ed.grouping.node_pos(node), "group": group,
+		"options": v["options"], "conditions": v["conditions"], "pos": ed.grouping.node_pos(node), "size": node.dragged_size, "group": group,
 		"locked": ed.locks.is_locked(node),
 		"group_color": ed.grouping.boxes[group].get_meta("color") if ed.grouping.boxes.has(group) else "",
 	}
@@ -283,7 +284,8 @@ func build(n: Dictionary, id: String, internal_name: String = "", light := false
 	for port in n["options"].size():
 		node.set_output_label(port, str(n["options"][port]))
 		node.set_output_condition(port, str(n["conditions"][port]))
-	node.set_type(str(n.get("type", "")))
+	node.dragged_size = n.get("size", Vector2.ZERO)
+	node.set_type(str(n.get("type", "")))  # (also gives it that size)
 	if str(n.get("group", "")) != "":
 		ed.grouping.set_group(node, str(n["group"]), str(n.get("group_color", "")))
 	if n.get("locked", false):
