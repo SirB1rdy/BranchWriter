@@ -380,7 +380,7 @@ var _shown_problems := 0  # what the list shows (a hash); it's only made again w
 func show_problems(found = null) -> void:
 	var problems: Array = found if found != null else ed.checks.problems()
 	_problem_count = problems.size()
-	var parts := [ed.current_file]
+	var parts := [ed.dialogue.path]
 	for p in problems:
 		parts.append([p["node"].get_instance_id() if p["node"] != null else 0, p["id"], p["message"]])
 	var shown := hash(parts)
@@ -395,7 +395,7 @@ func show_problems(found = null) -> void:
 		problems_list.set_item_tooltip(i, text)
 		if i % 2 == 0:  # every other line a bit lighter, like the Controls list
 			problems_list.set_item_custom_bg_color(i, BWTheme.colour("colour.list.stripe"))
-	var file_name := ed.current_file.get_file() if ed.current_file != "" else "this dialogue"
+	var file_name := ed.dialogue.path.get_file() if ed.dialogue.path != "" else "this dialogue"
 	problems_title.text = "Problems in %s: %d" % [file_name, _problem_count]
 	if _problem_count == 0:
 		problems_list.add_item("No problems found")

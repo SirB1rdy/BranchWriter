@@ -38,8 +38,8 @@ const DRAG_OUT_MARGIN := 60.0             # how far from its group a node must b
 
 enum GroupItem { RENAME, COLLAPSE, TIDY_INSIDE, SELECT, UNGROUP, LOCK, COLOR = 100 }
 
-var boxes := {}            # group name -> GraphFrame
-var _next_frame := 1         # for internal frame names: _f1, _f2, ...
+var boxes: Dictionary:       # the open dialogue's: group name -> GraphFrame
+	get: return ed.dialogue.boxes
 var group_menu: PopupMenu    # right-click on a group's box
 var group_color_menu: PopupMenu
 var _menu_frame: GraphFrame  # the group group_menu was opened for
@@ -71,7 +71,6 @@ func build_group_ui() -> void:
 	name_dialog.register_text_enter(name_edit)
 	name_dialog.confirmed.connect(_on_name_confirmed)
 	add_child(name_dialog)
-	ed.graph.graph_elements_linked_to_frame_request.connect(on_dropped_on_group)
 
 
 ## Ask for a name, then call then(name).
@@ -107,8 +106,8 @@ func _ensure_group(group: String, color_hex := "") -> GraphFrame:
 	if boxes.has(group):
 		return boxes[group]
 	var f := GraphFrame.new()
-	f.name = "_f%d" % _next_frame
-	_next_frame += 1
+	f.name = "_f%d" % ed.dialogue.next_frame
+	ed.dialogue.next_frame += 1
 	f.set_meta("group", group)
 	f.title = group
 	f.autoshrink_enabled = false  # fit_frames() fits the box: padding all round plus any size you dragged it to
@@ -127,7 +126,7 @@ func _ensure_group(group: String, color_hex := "") -> GraphFrame:
 	fold.tooltip_text = "Collapse / expand this group (or click anywhere on its title bar)"
 	fold.pressed.connect(func():
 		set_collapsed(f, not f.get_meta("collapsed", false))
-		ed.commit())
+		ed.dialogue.commit())
 	bar.add_child(fold)
 	bar.move_child(fold, 0)  # on the left, before the title
 	f.set_meta("fold_button", fold)
@@ -286,14 +285,14 @@ func on_frame_input(f: GraphFrame, e: InputEvent) -> void:
 	else:
 		if not resizing.is_empty():
 			resizing = {}
-			ed.commit()
+			ed.dialogue.commit()
 			f.accept_event()
 		elif _bar_press != Vector2.INF:
 			var moved := get_global_mouse_position().distance_to(_bar_press)
 			_bar_press = Vector2.INF
 			if moved < GROUP_CLICK_SLOP and e.position.y <= bar_bottom:
 				set_collapsed(f, not collapsed)
-				ed.commit()
+				ed.dialogue.commit()
 				# Godot selects a box when its title bar is pressed; a click that folds or
 				# opens it shouldn't leave it selected (dragging the bar still does).
 				f.set_deferred("selected", false)
@@ -426,7 +425,7 @@ func group_selected() -> void:
 		for n in nodes:
 			if is_instance_valid(n):
 				set_group(n, group)
-		ed.commit()
+		ed.dialogue.commit()
 		ed.set_status("%d node(s) in group '%s'" % [nodes.size(), group]))
 
 
@@ -435,7 +434,7 @@ func ungroup_selected() -> void:
 	for n in nodes:
 		set_group(n, "")
 	if not nodes.is_empty():
-		ed.commit()
+		ed.dialogue.commit()
 		ed.set_status("%d node(s) taken out of their group" % nodes.size())
 
 
@@ -451,7 +450,7 @@ func on_dropped_on_group(elements: Array, frame: StringName) -> void:
 			set_group(node, str(f.get_meta("group")))
 			count += 1
 	if count > 0:
-		ed.commit()
+		ed.dialogue.commit()
 		ed.set_status("%d node(s) added to '%s'" % [count, f.get_meta("group")])
 
 
@@ -478,7 +477,7 @@ func on_end_node_move() -> void:
 	for f in boxes.values():
 		if f.get_meta("collapsed", false):
 			stack_hidden(f)
-	ed.commit()
+	ed.dialogue.commit()
 
 
 # ------------------------------------------------------------------- collapse
@@ -597,7 +596,7 @@ func _on_group_menu_item(id: int) -> void:
 	var group := str(f.get_meta("group"))
 	if id >= GroupItem.COLOR:
 		_set_frame_color(f, GROUP_COLORS[id - GroupItem.COLOR])
-		ed.commit()
+		ed.dialogue.commit()
 		return
 	match id:
 		GroupItem.RENAME:
@@ -611,10 +610,10 @@ func _on_group_menu_item(id: int) -> void:
 				for n in group_nodes(group):
 					n.set_meta("group", new_name)
 				style_frame(f)
-				ed.commit())
+				ed.dialogue.commit())
 		GroupItem.COLLAPSE:
 			set_collapsed(f, not f.get_meta("collapsed", false))
-			ed.commit()
+			ed.dialogue.commit()
 		GroupItem.TIDY_INSIDE:
 			ed.tidying.tidy_group(f)
 		GroupItem.SELECT:
@@ -625,13 +624,13 @@ func _on_group_menu_item(id: int) -> void:
 			var lock := ed.locks.group_locked(f) != 2
 			for n in group_nodes(group):
 				ed.locks.set_locked(n, lock)
-			ed.commit()
+			ed.dialogue.commit()
 			ed.set_status("Group '%s' %s" % [group, "locked" if lock else "unlocked"])
 		GroupItem.UNGROUP:
 			set_collapsed(f, false)
 			for n in group_nodes(group):
 				set_group(n, "")
-			ed.commit()
+			ed.dialogue.commit()
 			ed.set_status("Group '%s' removed; its nodes stay" % group)
 
 

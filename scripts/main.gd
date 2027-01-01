@@ -2,7 +2,8 @@ extends Control
 class_name BWEditor
 ## The editor window: the top bar (menus, undo/redo), the flowchart canvas and the status bar. Everything is built in
 ## code. This file holds the core, top to bottom: start-up, the window, the menus, keys and
-## mouse, the canvas, nodes and wires, undo and copy/paste. Each bigger feature has its
+## mouse, the canvas, nodes and wires, and copy/paste. What belongs to one file (its chart, name
+## and undo steps) is in dialogue.gd; `dialogue` is the open one. Each bigger feature has its
 ## own file, a "part" of the editor that reaches back here through its `ed` variable:
 ##   groups.gd       grouping     boxes around nodes (Ctrl+G), folding, resizing
 ##   lock.gd         locks        locked nodes stay put (Ctrl+L)
@@ -35,16 +36,14 @@ const Log = preload("res://scripts/debug_log.gd")
 var fields: Array = []           # field definitions from the schema
 var node_color := ""
 var color_rules: Array = []
-var lists  # pick-lists for combo fields (e.g. speakers)
 var node_types := {}  # from node_types.json: type name -> {color, hide}
 var schema_path := ""  # which node_types.json is used (shown in Help > About)
 
-var graph: WireGraph  # the canvas: a GraphEdit (see wire_graph.gd)
+var dialogue: BWDialogue  # the open dialogue: its chart, file and undo steps (dialogue.gd)
+var graph: WireGraph:     # its canvas, for short
+	get: return dialogue.graph
 var minimap: Control
 var status: Label
-var current_file := ""
-var next_id := 1                # for default ids: n1, n2, ...
-var _next_internal := 1          # for internal Godot node names: _g1, _g2, ...
 
 # The parts of the editor (see the top of this file).
 var grouping: BWGroups
@@ -71,7 +70,6 @@ func _ready() -> void:
 	color_rules = schema["color_rules"]
 	node_types = schema["node_types"]
 	schema_path = schema["path"]
-	lists = ValueLists.new(fields)
 	grouping = _add_part(BWGroups.new())
 	locks = _add_part(BWLock.new())
 	tidying = _add_part(BWTidy.new())
@@ -93,16 +91,14 @@ func _ready() -> void:
 	# Preferences > Appearance > Interface size (in steps of 25%: sizes between look blurry)
 	get_window().content_scale_factor = clampf(snappedf(float(get_setting("ui_scale", 1.0)), 0.25), 0.25, 3.0)
 	_build_ui()
-	graph.show_grid = get_setting("show_grid", graph.show_grid)  # (remembered: View menu, Preferences)
-	graph.snapping_enabled = get_setting("snap_to_grid", graph.snapping_enabled)
-	minimap.visible = get_setting("show_minimap", minimap.visible)
+	minimap.visible = get_setting("show_minimap", minimap.visible)  # (remembered: View menu, Preferences)
 	get_window().files_dropped.connect(_on_files_dropped)  # a theme's .json dropped on the window
 	_grid_minor_base = graph.get_theme_color("grid_minor")
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
 	_set_window_icon()
 	# Resizable window: the layout fills it (no scaling, just more or less canvas).
 	get_window().min_size = Vector2i(900, 500)
-	reset_history()
+	dialogue.reset_history()
 	set_status("Ready. Right-click the canvas for the menu.")
 	# Show which schema file is used, so an old copy (e.g. next to the .exe) is easy to spot.
 	Log.d("start", "Schema: %s" % schema_path)
@@ -195,8 +191,8 @@ func _build_ui() -> void:
 	_build_menu_bar(bar)
 	bar.add_child(VSeparator.new())
 	# Only undo and redo are buttons; Add node, Save and Tidy are in the menus and on keys.
-	undo_button = _add_icon_button(bar, ICON_UNDO, "Undo (Ctrl+Z)", undo)
-	redo_button = _add_icon_button(bar, ICON_REDO, "Redo (Ctrl+Shift+Z)", redo_step)
+	undo_button = _add_icon_button(bar, ICON_UNDO, "Undo (Ctrl+Z)", func(): dialogue.undo())
+	redo_button = _add_icon_button(bar, ICON_REDO, "Redo (Ctrl+Shift+Z)", func(): dialogue.redo_step())
 	file_label = Label.new()  # the file's name on the right ("*" = unsaved changes); files.set_dirty()
 	file_label.theme_type_variation = "BWBarText"
 	file_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -207,23 +203,7 @@ func _build_ui() -> void:
 	file_label.text = "Untitled"
 	bar.add_child(file_label)
 
-	graph = WireGraph.new()  # a GraphEdit that draws wires going back around the nodes
-	graph.loops_over = get_setting("loops_over", true)
-	graph.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	graph.right_disconnects = true      # drag a wire off an input to remove it
-	# Godot's built-in "Arrange nodes" button uses a different (vertical) layout and
-	# isn't undoable, so hide it; View > Tidy layout and Ctrl+T use ours.
-	graph.show_arrange_button = false
-	# Godot's own zoom/grid/minimap toolbar on the canvas: those options are in the View menu now
-	graph.show_menu = false
-	graph.zoom_min = 0.1                # zoom out further than Godot's default (~0.23)
-	graph.connection_request.connect(_on_connection_request)
-	graph.disconnection_request.connect(_on_disconnection_request)
-	graph.delete_nodes_request.connect(on_delete_nodes_request)
-	graph.connection_to_empty.connect(_on_connection_to_empty)
-	graph.connection_from_empty.connect(_on_connection_from_empty)
-	graph.gui_input.connect(_on_graph_gui_input)
-	graph.end_node_move.connect(grouping.on_end_node_move)   # dragging is an undo step (see groups.gd)
+	dialogue = _make_dialogue()
 	# The canvas sits in a holder (`view`) so our own minimap and the Find bar can float over
 	# its corners. The view itself sits in `canvas`, which also holds the panels: docked ones
 	# in a sidebar left or right of the view (panels.gd makes the view narrower for them).
@@ -237,8 +217,6 @@ func _build_ui() -> void:
 	canvas.add_child(view)
 	graph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	view.add_child(graph)
-	# Godot's minimap zooms along with the canvas; ours stays put and only the view box changes.
-	graph.minimap_enabled = false
 	minimap = Minimap.new(graph)
 	minimap.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	minimap.offset_left = -16 - Minimap.WIDTH
@@ -248,14 +226,13 @@ func _build_ui() -> void:
 	view.add_child(minimap)
 	wire_follow.build_find_bar(view)
 	panels.setup(canvas, view)  # Variables and Problems can be moved, resized and docked (panels.gd)
-	DialogueNode.measure_rows(graph, fields, lists, node_types)  # for light nodes (see dialogue_node.gd)
+	DialogueNode.measure_rows(graph, fields, dialogue.lists, node_types)  # for light nodes (see dialogue_node.gd)
 	help_tools.build_problems_panel(canvas)
 	variables.build_panel(canvas)
 	help_tools.build_controls_panel(canvas)
 	windows.build_groups_panel(canvas)
 	_hide_scrollbars()
 	grouping.build_group_ui()
-	wire_follow.setup_wire_highlight()
 	wire_follow.build_wire_menu()
 
 	menu = PopupMenu.new()
@@ -273,12 +250,6 @@ func _build_ui() -> void:
 	node_menu.hide_on_checkable_item_selection = false  # pick a type and see it, like the Windows menu
 	node_menu.id_pressed.connect(_on_node_menu_item)
 	add_child(node_menu)
-
-	edit_timer = Timer.new()
-	edit_timer.one_shot = true
-	edit_timer.wait_time = TYPING_PAUSE
-	edit_timer.timeout.connect(commit)
-	add_child(edit_timer)
 
 	files.file_dialog = FileDialog.new()
 	files.file_dialog.access = FileDialog.ACCESS_FILESYSTEM
@@ -298,6 +269,26 @@ func _build_ui() -> void:
 	files.unsaved_dialog.custom_action.connect(files.on_unsaved_custom_action)
 	dialog_window(files.unsaved_dialog)
 	add_child(files.unsaved_dialog)
+
+
+## A new, empty dialogue, with its chart connected to the editor.
+func _make_dialogue() -> BWDialogue:
+	var d := BWDialogue.new(self)
+	add_child(d)
+	var g := d.graph
+	g.connection_request.connect(_on_connection_request)
+	g.disconnection_request.connect(_on_disconnection_request)
+	g.delete_nodes_request.connect(on_delete_nodes_request)
+	g.connection_to_empty.connect(_on_connection_to_empty)
+	g.connection_from_empty.connect(_on_connection_from_empty)
+	g.gui_input.connect(_on_graph_gui_input)
+	# Only when something changes (never every frame): selecting, and see queue_counts().
+	g.node_selected.connect(func(_n: Node): queue_counts())
+	g.node_deselected.connect(func(_n: Node): queue_counts())
+	g.end_node_move.connect(grouping.on_end_node_move)   # dragging is an undo step (see groups.gd)
+	g.graph_elements_linked_to_frame_request.connect(grouping.on_dropped_on_group)
+	wire_follow.setup_wire_highlight(g)
+	return d
 
 
 # Two kinds of windows, so each kind works the same everywhere:
@@ -381,9 +372,6 @@ func _build_status_bar(root: Control) -> void:
 		if not panels.is_open("problems"):
 			help_tools.start_problems())
 	_count_zoom = _status_link("Back to 100%", func(): zoom_by(0.0))
-	# Only when something changes (never every frame): selecting, and see queue_counts().
-	graph.node_selected.connect(func(_n: Node): queue_counts())
-	graph.node_deselected.connect(func(_n: Node): queue_counts())
 
 
 func _status_label() -> Label:
@@ -421,7 +409,7 @@ func _update_counts() -> void:
 	_count_nodes.text = "1 node" if nodes.size() == 1 else "%d nodes" % nodes.size()
 	_count_selected.text = "%d selected" % selected
 	_count_selected.visible = selected > 0
-	var p := checks.problem_count
+	var p := dialogue.problem_count
 	_count_problems.text = "1 problem" if p == 1 else "%d problems" % p
 	_count_problems.visible = p >= 0
 	_count_zoom.text = "Zoom %d%%" % roundi(graph.zoom * 100.0)
@@ -654,8 +642,8 @@ func _on_file_menu(id: int) -> void:
 func _on_edit_menu(id: int) -> void:
 	Log.d("menu", "Edit > %s" % EditItem.keys()[id])
 	match id:
-		EditItem.UNDO: undo()
-		EditItem.REDO: redo_step()
+		EditItem.UNDO: dialogue.undo()
+		EditItem.REDO: dialogue.redo_step()
 		EditItem.CUT: _copy_nodes(selected_nodes(), true)
 		EditItem.COPY: _copy_nodes(selected_nodes())
 		EditItem.PASTE: _paste()
@@ -764,7 +752,7 @@ func _on_type_menu(id: int) -> void:
 	var type_name: String = "" if id == 0 else node_types.keys()[id - 1]
 	for node in nodes:
 		_apply_type(node, type_name)
-	commit()
+	dialogue.commit()
 	set_status("%d node(s) are now %s" % [nodes.size(), type_name if type_name != "" else "Auto"])
 
 
@@ -908,8 +896,8 @@ func _handle_right_click(mb: InputEventMouseButton) -> void:
 		get_viewport().set_input_as_handled()
 		if mb.pressed:
 			_swallow_right_release = true
-			_remove_node(node)
-			commit()
+			remove_node(node)
+			dialogue.commit()
 			set_status("Deleted %s" % node.get_id())
 		return
 	if node != null:
@@ -950,7 +938,7 @@ func _on_graph_gui_input(event: InputEvent) -> void:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused:
 			focused.release_focus()
-		wire_follow.pinned_wire = {}  # any click ends the highlight of a followed wire
+		dialogue.pinned_wire = {}  # any click ends the highlight of a followed wire
 		# (a click on a wire is followed in wire_follow.catch_wire_click; a press that gets
 		# here on a wire is a drag that was handed back to Godot, so it picks the wire up)
 		wire_follow.refresh_lit_wires.call_deferred()
@@ -1043,8 +1031,8 @@ func _on_node_menu_item(id: int) -> void:
 	if node == null or not is_instance_valid(node):
 		return
 	if id == NODE_MENU_DELETE:
-		_remove_node(node)
-		commit()
+		remove_node(node)
+		dialogue.commit()
 		set_status("Deleted %s" % node.get_id())
 		return
 	if id == NODE_MENU_GROUP:
@@ -1055,7 +1043,7 @@ func _on_node_menu_item(id: int) -> void:
 		return
 	if id == NODE_MENU_UNGROUP:
 		grouping.set_group(node, "")
-		commit()
+		dialogue.commit()
 		return
 	if id == NODE_MENU_LOCK:
 		# the whole selection if this node is part of it, otherwise just this node
@@ -1063,7 +1051,7 @@ func _on_node_menu_item(id: int) -> void:
 		var lock := not locks.is_locked(node)
 		for n in targets:
 			locks.set_locked(n, lock)
-		commit()
+		dialogue.commit()
 		set_status("%s %d node(s)" % ["Locked" if lock else "Unlocked", targets.size()])
 		return
 	if id in [NODE_MENU_DUPLICATE, NODE_MENU_COPY, NODE_MENU_CUT]:
@@ -1076,7 +1064,7 @@ func _on_node_menu_item(id: int) -> void:
 		return
 	var type_name: String = "" if id == NODE_MENU_AUTO else node_types.keys()[id - 1]
 	_apply_type(node, type_name)
-	commit()
+	dialogue.commit()
 	set_status("%s is now %s" % [node.get_id(), type_name if type_name != "" else "Auto"])
 	for i in node_types.size() + 1:  # the menu stays open: move the tick to the new type
 		node_menu.set_item_checked(node_menu.get_item_index(i), i == id)
@@ -1244,10 +1232,10 @@ func apply_theme(theme_name: String) -> void:
 	graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
 	graph.remove_theme_color_override("grid_minor")
 	_grid_minor_base = graph.get_theme_color("grid_minor")
-	_last_zoom = -1.0  # _process() sets the grid and the wire thickness again
+	dialogue.last_zoom = -1.0  # _process() sets the grid and the wire thickness again
 	# nodes: shared styles made again, and the light nodes' row sizes measured again
 	DialogueNode.clear_style_caches()
-	DialogueNode.measure_rows(graph, fields, lists, node_types)
+	DialogueNode.measure_rows(graph, fields, dialogue.lists, node_types)
 	for n in dialogue_nodes():
 		n.restyle()
 	for f in grouping.boxes.values():
@@ -1277,7 +1265,6 @@ func apply_theme(theme_name: String) -> void:
 const GRID_FADE_START := 6.0     # fully hidden below this spacing
 const GRID_FADE_END := 14.0      # fully visible above this spacing
 var _grid_minor_base := Color.WHITE
-var _last_zoom := -1.0
 
 
 func _canvas_centre() -> Vector2:
@@ -1298,9 +1285,9 @@ func _process(_delta: float) -> void:
 	if graph.is_layout_dirty():  # (only when something moved: the boxes follow their nodes)
 		grouping.fit_frames()
 	_sharpen()
-	if is_equal_approx(graph.zoom, _last_zoom):
+	if is_equal_approx(graph.zoom, dialogue.last_zoom):
 		return
-	_last_zoom = graph.zoom
+	dialogue.last_zoom = graph.zoom
 	queue_counts()  # (the zoom in the status bar)
 	var spacing := graph.snapping_distance * graph.zoom
 	var t := clampf((spacing - GRID_FADE_START) / (GRID_FADE_END - GRID_FADE_START), 0.0, 1.0)
@@ -1346,12 +1333,12 @@ func _sharpen() -> void:
 ## Adding a node yourself (button, Space, menu) is one undo step.
 func _user_add_node(pos: Vector2) -> void:
 	add_node_at(pos)
-	commit()
+	dialogue.commit()
 
 
 func add_node_at(pos: Vector2):
-	var node = _create_node("n%d" % next_id)
-	next_id += 1
+	var node = _create_node("n%d" % dialogue.next_id)
+	dialogue.next_id += 1
 	node.position_offset = pos
 	return node
 
@@ -1359,15 +1346,15 @@ func add_node_at(pos: Vector2):
 ## light: start as a light node (lod.gd makes it full when it's near the view).
 func _create_node(id: String, internal_name: String = "", light := false):
 	if internal_name == "":
-		internal_name = "_g%d" % _next_internal
-		_next_internal += 1
+		internal_name = "_g%d" % dialogue.next_internal
+		dialogue.next_internal += 1
 	var node := DialogueNode.new()
-	node.setup(internal_name, id, fields, node_color, color_rules, lists, node_types, light)
+	node.setup(internal_name, id, fields, node_color, color_rules, dialogue.lists, node_types, light)
 	graph.add_child(node)
 	Log.d("node", "Created node %s (id '%s')" % [internal_name, id])
 	node.output_removed.connect(_on_output_removed.bind(node))
 	node.id_finished.connect(_on_id_finished.bind(node))
-	node.changed.connect(_on_node_edited)
+	node.changed.connect(dialogue.on_node_edited)
 	return node
 
 
@@ -1405,18 +1392,18 @@ func on_delete_nodes_request(names: Array) -> void:
 			nodes.append(node)
 	_delete_nodes(nodes)
 	if ungrouped and nodes.is_empty():
-		commit()
+		dialogue.commit()
 
 
 ## Remove nodes as one undo step. All Delete paths (key, menus) end up here.
 func _delete_nodes(nodes: Array) -> void:
 	for node in nodes:
-		_remove_node(node)
+		remove_node(node)
 	if not nodes.is_empty():
-		commit()
+		dialogue.commit()
 
 
-func _remove_node(node: Node) -> void:
+func remove_node(node: Node) -> void:
 	Log.d("node", "Removing node %s (%s)" % [node.name, node.get_id() if node.has_method("get_id") else "?"])
 	for c in graph.get_connection_list():
 		if c["from_node"] == node.name or c["to_node"] == node.name:
@@ -1431,11 +1418,11 @@ func _remove_node(node: Node) -> void:
 
 func clear_graph() -> void:
 	grouping.clear_groups()
-	graph.clear_connections()  # once, instead of per node in _remove_node()
+	graph.clear_connections()  # once, instead of per node in remove_node()
 	for child in graph.get_children():
 		if child is GraphNode:
-			_remove_node(child)
-	next_id = 1
+			remove_node(child)
+	dialogue.next_id = 1
 
 
 ## Set a node's type and remove wires it can no longer have.
@@ -1459,14 +1446,14 @@ func split_pointer(node) -> bool:
 	if not node.is_pointer() or not node.has_content():
 		return false
 	var is_end: bool = node.outputs_hidden()
-	var data := _node_data(node)
+	var data := node_data(node)
 	data["type"] = "Choice" if node.has_choices() else "Line"
 	if not node_types.has(data["type"]):
 		data["type"] = ""
-	while graph.get_children().any(func(n): return n is GraphNode and n.get_id() == "n%d" % next_id):
-		next_id += 1
-	var text_node = build_node(data, "n%d" % next_id, "", true)
-	next_id += 1
+	while graph.get_children().any(func(n): return n is GraphNode and n.get_id() == "n%d" % dialogue.next_id):
+		dialogue.next_id += 1
+	var text_node = build_node(data, "n%d" % dialogue.next_id, "", true)
+	dialogue.next_id += 1
 	graph.move_child(text_node, node.get_index() + (0 if is_end else 1))
 	for c in graph.get_connection_list():
 		if c["from_node"] != node.name and c["to_node"] != node.name:
@@ -1502,10 +1489,9 @@ func _on_id_finished(node) -> void:
 	var t: String = node.type_from_rules()
 	if t == "":
 		return
-	if not edit_timer.is_stopped():
-		commit()  # store the id typing as its own undo step first
+	dialogue.commit_typing()  # the id typing is its own undo step
 	_apply_type(node, t)
-	commit()
+	dialogue.commit()
 	set_status("%s is now %s (its id matches a colour rule)" % [node.get_id(), t])
 
 
@@ -1516,7 +1502,7 @@ func _on_id_finished(node) -> void:
 func _on_connection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
 	Log.d("wire", "Connect request: %s:%d -> %s:%d" % [from_node, from_port, to_node, to_port])
 	_connect_exit(from_node, from_port, to_node, to_port)
-	commit()
+	dialogue.commit()
 
 
 func _connect_exit(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
@@ -1534,7 +1520,7 @@ func _on_disconnection_request(from_node: StringName, from_port: int, to_node: S
 	graph.disconnect_node(from_node, from_port, to_node, to_port)
 	# (Godot itself doesn't send connection_to_empty after a wire is pulled off,
 	# so dropping a pulled-off wire on empty canvas only disconnects.)
-	commit()
+	dialogue.commit()
 
 
 ## Wire dragged from an output and dropped on empty canvas: make a new node there and connect it.
@@ -1543,7 +1529,7 @@ func _on_connection_to_empty(from_node: StringName, from_port: int, release_posi
 	var pos := (graph.scroll_offset + release_position) / graph.zoom - Vector2(0, 40)
 	var node = add_node_at(pos)
 	_connect_exit(from_node, from_port, node.name, 0)
-	commit()
+	dialogue.commit()
 
 
 ## Wire dragged from an input and dropped on empty canvas: make a new node that leads into it.
@@ -1554,7 +1540,7 @@ func _on_connection_from_empty(to_node: StringName, to_port: int, release_positi
 	var pos := (graph.scroll_offset + release_position) / graph.zoom
 	node.position_offset = pos - Vector2(node.size.x, 40)  # place it left of the drop point
 	_connect_exit(node.name, 0, to_node, to_port)
-	commit()
+	dialogue.commit()
 
 
 ## An option was removed: drop its wire and shift the wires below it up.
@@ -1568,7 +1554,7 @@ func _on_output_removed(port: int, node: GraphNode) -> void:
 				shifted.append(c)
 	for c in shifted:
 		graph.connect_node(node.name, c["from_port"] - 1, c["to_node"], c["to_port"])
-	commit()
+	dialogue.commit()
 
 
 # ============================================================================
@@ -1576,7 +1562,7 @@ func _on_output_removed(port: int, node: GraphNode) -> void:
 # ============================================================================
 
 ## Everything about one node as plain data.
-func _node_data(node) -> Dictionary:
+func node_data(node) -> Dictionary:
 	var v: Dictionary = node.values()
 	var group := grouping.group_of(node)
 	return {
@@ -1587,7 +1573,7 @@ func _node_data(node) -> Dictionary:
 	}
 
 
-## Make a node from _node_data() output.
+## Make a node from node_data() output.
 func build_node(n: Dictionary, id: String, internal_name: String = "", light := false):
 	var node = _create_node(id, internal_name, light)
 	node.position_offset = n["pos"]
@@ -1606,186 +1592,15 @@ func build_node(n: Dictionary, id: String, internal_name: String = "", light := 
 
 
 # ============================================================================
-# Undo / redo
-# After every change, a snapshot of the whole chart is stored. Undo goes back one
-# snapshot and rebuilds the chart from it. Simple and reliable, and fast enough for
-# dialogues with hundreds of nodes.
+# Undo / redo: the buttons and menu items (the steps themselves are in dialogue.gd)
 # ============================================================================
 
-const MAX_UNDO_STEPS := 200
-const TYPING_PAUSE := 0.6        # seconds of no typing before text edits become one undo step
-
-# Undo/redo: a list of snapshots of the whole chart. The last one is what's on screen.
-var history: Array = []
-var redo: Array = []
-var edit_timer: Timer
 var undo_button: Button
 var redo_button: Button
 
-
-func snapshot() -> Dictionary:
-	var nodes := []
-	for node in dialogue_nodes():
-		nodes.append(_node_data(node))
-	var wires := []
-	for c in graph.get_connection_list():
-		wires.append([str(c["from_node"]), c["from_port"], str(c["to_node"]), c["to_port"]])
-	return {"nodes": nodes, "wires": wires, "groups": grouping.groups_data(), "next_id": next_id, "next_internal": _next_internal}
-
-
-## Undo and redo: make the chart match a snapshot. Only what differs is changed: nodes
-## that only moved are moved, a changed node is made again on its own (in its place in the
-## order, so a saved file keeps its order), and only the wires that differ are connected or
-## disconnected. On a big chart that's instant instead of building every node again.
-## When the groups differ, or a group is folded, the whole chart is built again (that keeps
-## folding simple; it's what restoring always did).
-func restore(snap: Dictionary) -> void:
-	Log.d("undo", "Restoring snapshot: %d nodes, %d wires" % [snap["nodes"].size(), snap["wires"].size()])
-	if not _restore_in_place(snap):
-		Log.d("undo", "Groups changed or folded: building the whole chart again")
-		_restore_all(snap)
-	graph.content_version += 1
-	next_id = snap["next_id"]
-	_next_internal = snap["next_internal"]
-	graph.wires_maybe_changed.call_deferred()  # (and what moved is followed by wire_graph.gd itself)
-
-
-func _restore_all(snap: Dictionary) -> void:
-	clear_graph()
-	for n in snap["nodes"]:
-		build_node(n, n["id"], n["name"], true)  # light: lod.gd makes the ones near the mouse full
-	for w in snap["wires"]:
-		graph.connect_node(w[0], w[1], w[2], w[3])
-	grouping.apply_groups_data(snap.get("groups", {}))
-
-
-func _restore_in_place(snap: Dictionary) -> bool:
-	var groups: Dictionary = snap.get("groups", {})
-	if groups != grouping.groups_data():
-		return false
-	for g in groups:
-		if groups[g].get("collapsed", false):
-			return false
-	var now := {}
-	for node in dialogue_nodes():
-		now[str(node.name)] = node
-	var wanted := {}
-	for n in snap["nodes"]:
-		wanted[n["name"]] = true
-	var changed := 0
-	for node_name in now:
-		if not wanted.has(node_name):
-			_remove_node(now[node_name])
-			changed += 1
-	var order := []
-	for n in snap["nodes"]:
-		var node = now.get(n["name"])
-		if node == null:
-			node = build_node(n, n["id"], n["name"], true)
-			changed += 1
-		else:
-			var have := _node_data(node)
-			if have != n:
-				var moved_only := have.duplicate()
-				moved_only["pos"] = n["pos"]
-				if moved_only == n:
-					node.position_offset = n["pos"]
-				else:
-					var at: int = node.get_index()
-					_remove_node(node)
-					node = build_node(n, n["id"], n["name"], true)
-					graph.move_child(node, at)
-				changed += 1
-		order.append(node)
-	if dialogue_nodes() != order:  # (after nodes came back: put them in the snapshot's order)
-		for node in order:
-			graph.move_child(node, graph.get_child_count() - 1)
-	var have_wires := {}
-	for c in graph.get_connection_list():
-		have_wires["%s|%d|%s|%d" % [c["from_node"], c["from_port"], c["to_node"], c["to_port"]]] = c
-	var want_wires := {}
-	for w in snap["wires"]:
-		want_wires["%s|%d|%s|%d" % w] = w
-	for k in have_wires:
-		if not want_wires.has(k):
-			var c: Dictionary = have_wires[k]
-			graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	for k in want_wires:
-		if not have_wires.has(k):
-			var w: Array = want_wires[k]
-			graph.connect_node(w[0], w[1], w[2], w[3])
-	grouping.apply_groups_data(groups)  # (a node made again may have taken a group's colour)
-	Log.d("undo", "Restored in place: %d node(s) changed" % changed)
-	return true
-
-
-## Record the current state as an undo step (if anything changed).
-func commit() -> void:
-	edit_timer.stop()
-	graph.wires_maybe_changed.call_deferred()  # (moving things is followed by wire_graph.gd itself)
-	var snap := snapshot()
-	if not history.is_empty() and snap == history[-1]:
-		return
-	history.append(snap)
-	graph.content_version += 1
-	if history.size() > 1:
-		files.set_dirty(true)
-	Log.d("undo", "Step stored (%d undo steps)" % (history.size() - 1))
-	if history.size() > MAX_UNDO_STEPS:
-		history.pop_front()
-	redo.clear()
-	_update_undo_buttons()
-	checks.chart_changed()
-
-
-func reset_history() -> void:
-	graph.content_version += 1
-	graph.refresh_wires.call_deferred()
-	files.set_dirty(false)
-	edit_timer.stop()
-	history = [snapshot()]
-	redo.clear()
-	_update_undo_buttons()
-	checks.chart_changed()
-
-
-## Typing: wait for a short pause, then store it as one step (not one step per letter).
-func _on_node_edited() -> void:
-	edit_timer.start()
-
-
-func undo() -> void:
-	if not edit_timer.is_stopped():
-		commit()  # store unfinished typing first, so undo removes exactly that
-	if history.size() <= 1:
-		set_status("Nothing to undo")
-		return
-	Log.d("undo", "Undo (%d steps left)" % (history.size() - 2))
-	redo.append(history.pop_back())
-	restore(history[-1])
-	files.set_dirty(true)
-	_update_undo_buttons()
-	checks.chart_changed()
-	set_status("Undo")
-
-
-func redo_step() -> void:
-	if redo.is_empty():
-		set_status("Nothing to redo")
-		return
-	Log.d("undo", "Redo")
-	var snap = redo.pop_back()
-	history.append(snap)
-	restore(snap)
-	files.set_dirty(true)
-	_update_undo_buttons()
-	checks.chart_changed()
-	set_status("Redo")
-
-
-func _update_undo_buttons() -> void:
-	undo_button.disabled = history.size() <= 1
-	redo_button.disabled = redo.is_empty()
+func update_undo_buttons() -> void:
+	undo_button.disabled = dialogue.history.size() <= 1
+	redo_button.disabled = dialogue.redo.is_empty()
 	if edit_menu:
 		edit_menu.set_item_disabled(edit_menu.get_item_index(EditItem.UNDO), undo_button.disabled)
 		edit_menu.set_item_disabled(edit_menu.get_item_index(EditItem.REDO), redo_button.disabled)
@@ -1805,7 +1620,7 @@ func _nodes_payload(nodes: Array) -> Dictionary:
 		inside[str(n.name)] = true
 	var items := []
 	for n in nodes:
-		var d := _node_data(n)
+		var d := node_data(n)
 		d["pos"] = [d["pos"].x, d["pos"].y]  # JSON has no Vector2
 		items.append(d)
 	var wires := []
@@ -1823,8 +1638,8 @@ func _copy_nodes(nodes: Array, cut: bool = false) -> void:
 	DisplayServer.clipboard_set(JSON.stringify(_nodes_payload(nodes)))
 	if cut:
 		for n in nodes:
-			_remove_node(n)
-		commit()
+			remove_node(n)
+		dialogue.commit()
 	set_status("%s %d node(s)" % ["Cut" if cut else "Copied", nodes.size()])
 	Log.d("clipboard", "%s %d node(s)" % ["Cut" if cut else "Copied", nodes.size()])
 
@@ -1870,7 +1685,7 @@ func _add_payload(data: Dictionary, at) -> void:
 	for w in data.get("wires", []):
 		if new_names.has(str(w[0])) and new_names.has(str(w[2])):
 			graph.connect_node(new_names[str(w[0])], int(w[1]), new_names[str(w[2])], int(w[3]))
-	commit()
+	dialogue.commit()
 	set_status("Pasted %d node(s)" % items.size())
 	Log.d("clipboard", "Pasted %d node(s), %d wire(s)" % [items.size(), data.get("wires", []).size()])
 
@@ -1880,10 +1695,10 @@ func _unique_id(id: String, taken: Dictionary) -> String:
 	if not taken.has(id):
 		return id
 	if id.begins_with("n") and id.substr(1).is_valid_int():
-		while taken.has("n%d" % next_id):
-			next_id += 1
-		var fresh := "n%d" % next_id
-		next_id += 1
+		while taken.has("n%d" % dialogue.next_id):
+			dialogue.next_id += 1
+		var fresh := "n%d" % dialogue.next_id
+		dialogue.next_id += 1
 		return fresh
 	var i := 2
 	while taken.has("%s_%d" % [id, i]):

@@ -204,7 +204,7 @@ func rename_variable(from: String, to: String) -> int:
 				node.set_output_condition(port, changed)
 				count += 1
 	if count > 0:
-		ed.commit()
+		ed.dialogue.commit()
 	return count
 
 

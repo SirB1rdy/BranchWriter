@@ -143,7 +143,7 @@ func _on_group_activated(index: int) -> void:
 	if f == null:
 		return
 	ed.grouping.set_collapsed(f, not f.get_meta("collapsed", false))
-	ed.commit()
+	ed.dialogue.commit()
 
 
 func _fold_all(fold: bool) -> void:
@@ -153,5 +153,5 @@ func _fold_all(fold: bool) -> void:
 			ed.grouping.set_collapsed(f, fold)
 			changed += 1
 	if changed > 0:
-		ed.commit()
+		ed.dialogue.commit()
 	ed.set_status("%s %d group(s)" % ["Folded" if fold else "Opened", changed])

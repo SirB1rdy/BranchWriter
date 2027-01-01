@@ -36,7 +36,7 @@ var _built_wires := 0              # hash of the wire list when the lanes were l
 
 ## Emitted once per frame in which nodes or boxes moved, changed size or were shown/hidden.
 signal layout_changed
-## Go up when the layout changed / when the chart's content changed (main.gd bumps that one
+## Go up when the layout changed / when the chart's content changed (dialogue.gd bumps that one
 ## after every change); the minimap redraws when either does, instead of checking every node.
 var layout_version := 0
 var content_version := 0

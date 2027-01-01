@@ -21,28 +21,23 @@ const WIRE_HOVER_DISTANCE := 10.0        # how close (in pixels) the mouse must 
 const MAX_LIT_SELECTED := 8              # light up the wires of at most this many selected nodes
 const READABLE_ZOOM := 0.8               # Find and Problems zoom in to at least this
 
-var hover_wire := {}    # the connection under the mouse ({} = none)
-var pinned_wire := {}   # the wire you just followed: stays lit (alone) until the next click
-var _pinned_node: Node   # the node that wire took you to
-var _lit_wires := []     # connections that are lit up now
 
-
-func setup_wire_highlight() -> void:
+func setup_wire_highlight(graph: GraphEdit) -> void:
 	# GraphEdit mixes a wire's colour towards "activity" by its activity amount (0..1).
-	ed.graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
-	ed.graph.node_selected.connect(func(n: Node):
-		if n != _pinned_node:
-			pinned_wire = {}  # you selected another node yourself: show its wires again
+	graph.add_theme_color_override("activity", BWTheme.colour("colour.wire.lit"))
+	graph.node_selected.connect(func(n: Node):
+		if n != ed.dialogue.pinned_node:
+			ed.dialogue.pinned_wire = {}  # you selected another node yourself: show its wires again
 		refresh_lit_wires.call_deferred())
-	ed.graph.node_deselected.connect(func(_n: Node): refresh_lit_wires.call_deferred())
+	graph.node_deselected.connect(func(_n: Node): refresh_lit_wires.call_deferred())
 
 
 ## Light up the wire under the mouse, and say in the status bar where it goes.
 func hover_wire_at(local_pos: Vector2) -> void:
 	var c := {} if not local_pos.is_finite() else ed.graph.closest_wire(local_pos, WIRE_HOVER_DISTANCE)
-	if _same_wire(c, hover_wire):
+	if _same_wire(c, ed.dialogue.hover_wire):
 		return
-	hover_wire = c
+	ed.dialogue.hover_wire = c
 	ed.graph.mouse_default_cursor_shape = Control.CURSOR_ARROW if c.is_empty() else Control.CURSOR_POINTING_HAND
 	if c.is_empty():
 		ed.set_status("")
@@ -66,22 +61,23 @@ func _same_wire(a: Dictionary, b: Dictionary) -> bool:
 ## Lit up: the wire under the mouse, and every wire of the selected nodes
 ## (or, right after following a wire, only that wire).
 func refresh_lit_wires() -> void:
-	for c in _lit_wires:
+	var d := ed.dialogue
+	for c in d.lit_wires:
 		ed.graph.set_connection_activity(c["from_node"], c["from_port"], c["to_node"], c["to_port"], 0.0)
-	_lit_wires = []
+	d.lit_wires = []
 	var selected := ed.selected_nodes()
-	if not pinned_wire.is_empty():
-		_lit_wires.append(pinned_wire)
+	if not d.pinned_wire.is_empty():
+		d.lit_wires.append(d.pinned_wire)
 	elif selected.size() <= MAX_LIT_SELECTED:
 		var names := {}
 		for n in selected:
 			names[n.name] = true
 		for c in ed.graph.get_connection_list():
 			if names.has(c["from_node"]) or names.has(c["to_node"]):
-				_lit_wires.append(c)
-	if not hover_wire.is_empty():
-		_lit_wires.append(hover_wire)
-	for c in _lit_wires:
+				d.lit_wires.append(c)
+	if not d.hover_wire.is_empty():
+		d.lit_wires.append(d.hover_wire)
+	for c in d.lit_wires:
 		ed.graph.set_connection_activity(c["from_node"], c["from_port"], c["to_node"], c["to_port"], 1.0)
 
 
@@ -113,7 +109,7 @@ func catch_wire_click(event: InputEventMouse) -> void:
 			var c := _wire_press_wire
 			_wire_press = null
 			get_viewport().set_input_as_handled()
-			pinned_wire = {}
+			ed.dialogue.pinned_wire = {}
 			follow_wire(c)
 	elif event is InputEventMouseMotion and _wire_press != null:
 		if event.position.distance_to(_wire_press.position) > DRAG_DISTANCE:
@@ -170,8 +166,8 @@ func _on_wire_menu(id: int) -> void:
 		WireItem.GO_FROM, WireItem.GO_TO:
 			var target = _node_of(c["from_node"] if id == WireItem.GO_FROM else c["to_node"])
 			if target != null:
-				pinned_wire = c
-				_pinned_node = target
+				ed.dialogue.pinned_wire = c
+				ed.dialogue.pinned_node = target
 				jump_to_node(target)
 		WireItem.DELETE:
 			delete_wire(c)
@@ -182,10 +178,10 @@ func delete_wire(c: Dictionary) -> void:
 	var a = _node_of(c["from_node"])
 	var b = _node_of(c["to_node"])
 	ed.graph.disconnect_node(c["from_node"], c["from_port"], c["to_node"], c["to_port"])
-	pinned_wire = {}
-	hover_wire = {}
+	ed.dialogue.pinned_wire = {}
+	ed.dialogue.hover_wire = {}
 	refresh_lit_wires()
-	ed.commit()
+	ed.dialogue.commit()
 	if a != null and b != null:
 		ed.set_status("Deleted the wire from %s to %s" % [a.get_id(), b.get_id()])
 
@@ -206,8 +202,8 @@ func follow_wire(c: Dictionary) -> void:
 	else:
 		var mouse := ed.mouse_canvas_pos()
 		target = b if mouse.distance_to(to_pos) >= mouse.distance_to(from_pos) else a
-	pinned_wire = c  # keep only this wire lit, not all the wires of the node we land on
-	_pinned_node = target
+	ed.dialogue.pinned_wire = c  # keep only this wire lit, not all the wires of the node we land on
+	ed.dialogue.pinned_node = target
 	jump_to_node(target)
 	ed.set_status("Jumped to %s" % target.get_id())
 
@@ -481,7 +477,7 @@ func replace_current() -> void:
 		ed.set_status("Only the id of %s matches; ids aren't replaced" % node.get_id())
 		_find_step(1)
 		return
-	ed.commit()
+	ed.dialogue.commit()
 	ed.set_status("Replaced %d time(s) in %s" % [count, node.get_id()])
 	_find_update()
 	if not _find_matches.is_empty():  # the next match is now at the same place in the list
@@ -504,6 +500,6 @@ func replace_all() -> void:
 	if count == 0:
 		ed.set_status("Only ids match; ids aren't replaced")
 		return
-	ed.commit()
+	ed.dialogue.commit()
 	ed.set_status("Replaced %d time(s) in %d node(s)" % [count, nodes])
 	_find_update()

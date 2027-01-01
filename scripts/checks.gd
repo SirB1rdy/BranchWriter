@@ -174,7 +174,6 @@ func reachable_from(start) -> Dictionary:
 # ============================================================================
 
 var _refresh_queued := false
-var problem_count := -1  # after the last change (shown in the status bar); -1 = not worked out yet
 
 ## Something in the chart changed (an undo step, undo/redo, opening a file): update the
 ## problem marks and the Variables panel once, at the end of this frame.
@@ -188,7 +187,7 @@ func chart_changed() -> void:
 func _refresh() -> void:
 	_refresh_queued = false
 	var found := problems()  # once for everything below; the status bar shows how many
-	problem_count = found.size()
+	ed.dialogue.problem_count = found.size()
 	ed.queue_counts()
 	refresh_marks(found)
 	if ed.variables.is_open():
@@ -209,9 +208,6 @@ func marks_on() -> bool:
 ## Put a small orange "N problem(s)" in the title bar of each node that has problems
 ## (hover it for the list), or take them all away when the setting is off.
 ## `found`: the problems if they were just worked out (else they're worked out here).
-var _marked := {}  # node -> the problems its mark shows ("" none), so only changed marks are touched
-
-
 func refresh_marks(found = null) -> void:
 	var by_node := {}
 	if marks_on():
@@ -224,7 +220,7 @@ func refresh_marks(found = null) -> void:
 		var messages: Array = by_node.get(node, [])
 		var text := "\n".join(PackedStringArray(messages))
 		marked[node] = text
-		if _marked.get(node, "") == text and (text == "" or node.has_meta("problem_label")):
+		if ed.dialogue.marked.get(node, "") == text and (text == "" or node.has_meta("problem_label")):
 			continue
 		var label: Label = node.get_meta("problem_label") if node.has_meta("problem_label") else null
 		if messages.is_empty():
@@ -241,4 +237,4 @@ func refresh_marks(found = null) -> void:
 		label.text = "1 problem" if messages.size() == 1 else "%d problems" % messages.size()
 		label.tooltip_text = "\n".join(PackedStringArray(messages))
 		label.visible = true
-	_marked = marked
+	ed.dialogue.marked = marked

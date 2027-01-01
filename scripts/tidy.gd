@@ -33,7 +33,7 @@ func auto_layout() -> void:
 	await _slide_to(targets)
 	ed.set_status("Tidied %d nodes (%s; View > Tidy style to change)" % [nodes.size(), ed.get_setting("tidy_style", "spacious")])
 	Log.d("layout", "Tidy finished (%d crossings between columns)" % AutoLayout.last_crossings())
-	ed.commit()
+	ed.dialogue.commit()
 
 
 ## Tidy only the nodes of one group (its box follows them). If the box then covers
@@ -49,7 +49,7 @@ func tidy_group(f: GraphFrame) -> void:
 		ed.set_status("Tidied group '%s'; it grew, so the chart was tidied around it" % group)
 	else:
 		ed.set_status("Tidied group '%s' (%d nodes)" % [group, nodes.size()])
-	ed.commit()
+	ed.dialogue.commit()
 
 
 ## Where Tidy puts everything when it also tidies inside the groups: each open group's

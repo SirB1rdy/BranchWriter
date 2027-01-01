@@ -59,6 +59,6 @@ func toggle_lock_selected() -> void:
 	var lock := not nodes.all(func(n): return is_locked(n))
 	for n in nodes:
 		set_locked(n, lock)
-	ed.commit()
+	ed.dialogue.commit()
 	ed.set_status("%s %d node(s)%s" % ["Locked" if lock else "Unlocked", nodes.size(),
 			": Tidy leaves them where they are" if lock else ""])
