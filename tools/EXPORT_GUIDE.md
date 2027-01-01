@@ -64,6 +64,7 @@ The main README shows the columns your game needs: [The CSV format](../README.md
 | `group_color` | The group's colour, only on the group's first row |
 | `group_box` | How far the group's box was dragged bigger (`left\|right\|bottom`), only on its first row |
 | `locked` | `1` for a locked node |
+| `node_size` | How big the node was dragged (`width\|height`), empty when it wasn't |
 | `x`, `y` | The node's place. Opening a file without them tidies it |
 
 - Inside `options`, `conditions` and `next`, a `|` that's part of the text is written as `\|`, and a backslash as
@@ -93,7 +94,7 @@ The main README shows the columns your game needs: [The CSV format](../README.md
 }
 ```
 **File > Export > Full JSON...** also keeps what only BranchWriter uses: each node gets an `"editor"` part
-(`group`, `locked`, `x`, `y`), and a `"groups"` part has each group's colour and box size.
+(`group`, `locked`, `size`, `x`, `y`), and a `"groups"` part has each group's colour and box size.
 
 **File > Import JSON...** opens either one and asks where to save it as a CSV. A full JSON comes back exactly as it
 was; a clean one is laid out with Tidy.

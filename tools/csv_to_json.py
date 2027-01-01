@@ -7,7 +7,7 @@ Turn a dialogue CSV (from BranchWriter) into a dialogue JSON, without the app.
     py tools/csv_to_json.py my_dialogue.csv --clean          (leave the layout, groups and locks out)
 
 The JSON is the same as BranchWriter's File > Export: a clean CSV (or --clean) gives a clean
-JSON, a full save gives a full JSON with each node's "editor" part (group, locked, x, y) and
+JSON, a full save gives a full JSON with each node's "editor" part (group, locked, size, x, y) and
 the "groups" (colour, box size). json_to_csv.py turns it back.
 """
 import csv
@@ -17,7 +17,7 @@ import sys
 
 LIST_SEP = "|"
 LIST_COLUMNS = ("options", "conditions", "next")
-EDITOR_COLUMNS = ("group", "group_color", "group_box", "locked", "x", "y")
+EDITOR_COLUMNS = ("group", "group_color", "group_box", "locked", "node_size", "x", "y")
 
 
 def split_list(text):
@@ -89,6 +89,7 @@ def convert(csv_path, json_path, clean=False):
         if full:
             group = r.get("group", "").strip()
             node["editor"] = {"group": group, "locked": r.get("locked", "").strip().lower() in ("1", "true", "yes", "x"),
+                              "size": r.get("node_size", "").strip(),
                               "x": number(r.get("x", "0")), "y": number(r.get("y", "0"))}
             if group and (group not in groups or not groups[group]["color"]):
                 groups.setdefault(group, {"color": "", "box": ""})

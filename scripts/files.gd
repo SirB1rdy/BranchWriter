@@ -11,7 +11,7 @@ const ValueLists = preload("res://scripts/value_lists.gd")
 const Log = preload("res://scripts/debug_log.gd")
 
 ## Columns only the editor uses. They come after "next", and Export clean leaves them out.
-const EDITOR_COLUMNS := ["group", "group_color", "group_box", "locked", "x", "y"]
+const EDITOR_COLUMNS := ["group", "group_color", "group_box", "locked", "node_size", "x", "y"]
 
 var ed: BWEditor
 
@@ -171,6 +171,7 @@ func save_to(path: String, clean := false) -> void:
 				row.append("")
 				row.append("")
 			row.append("1" if ed.locks.is_locked(node) else "")
+			row.append(_size_text(node.dragged_size))
 			var pos := ed.grouping.node_pos(node)  # (where it is when its group is unfolded)
 			row.append(str(roundi(pos.x)))
 			row.append(str(roundi(pos.y)))
@@ -207,6 +208,17 @@ func _ids(nodes: Array) -> Dictionary:
 	return id_of
 
 
+## How big a node was dragged, for the file: "560|540" (width, height; 0 = as its rows need), or ""
+## when it wasn't.
+func _size_text(dragged: Vector2) -> String:
+	return "%d|%d" % [roundi(dragged.x), roundi(dragged.y)] if dragged != Vector2.ZERO else ""
+
+
+func _size_from_text(text: String) -> Vector2:
+	var parts := text.split("|")
+	return Vector2(maxf(0.0, float(parts[0])), maxf(0.0, float(parts[1]))) if parts.size() == 2 else Vector2.ZERO
+
+
 ## Where each exit leads: "internal name:port" -> internal name of the node it goes to.
 func _targets() -> Dictionary:
 	var target_of := {}
@@ -221,7 +233,7 @@ func _targets() -> Dictionary:
 
 ## File > Export > Clean JSON: {"start": id, "nodes": {id: {id, type, fields..., options:
 ## [{text, condition, next}]}}}, the same shape DialogueData.load_csv() gives a game.
-## Full JSON adds what only the editor uses: each node's "editor": {group, locked, x, y},
+## Full JSON adds what only the editor uses: each node's "editor": {group, locked, size, x, y},
 ## and "groups": {name: {color, box}}. Import JSON reads both.
 func export_json(path: String, full := false) -> void:
 	var names := Schema.field_names(ed.fields)
@@ -246,7 +258,7 @@ func export_json(path: String, full := false) -> void:
 		if full:
 			var pos := ed.grouping.node_pos(node)  # (where it is when its group is unfolded)
 			entry["editor"] = {"group": ed.grouping.group_of(node), "locked": ed.locks.is_locked(node),
-					"x": roundi(pos.x), "y": roundi(pos.y)}
+					"size": _size_text(node.dragged_size), "x": roundi(pos.x), "y": roundi(pos.y)}
 		out[entry["id"]] = entry
 	var start = ed.checks.find_start(nodes)
 	var data := {"start": start.get_id() if start != null else "", "nodes": out}
@@ -296,6 +308,7 @@ func json_rows(path: String) -> Array[Dictionary]:
 			row["x"] = str(editor.get("x", 0))
 			row["y"] = str(editor.get("y", 0))
 			row["locked"] = "1" if editor.get("locked", false) == true else ""
+			row["node_size"] = str(editor.get("size", ""))
 			var g := str(editor.get("group", ""))
 			row["group"] = g
 			if g != "" and groups is Dictionary and groups.get(g) is Dictionary:
@@ -394,6 +407,7 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 			"group": str(row.get("group", "")).strip_edges(),
 			"group_color": group_colors.get(str(row.get("group", "")).strip_edges(), ""),
 			"locked": str(row.get("locked", "")).strip_edges().to_lower() in ["1", "true", "yes", "x"],
+			"size": _size_from_text(str(row.get("node_size", ""))),
 		}
 		for f in names:  # columns that aren't in the schema are ignored
 			if row.has(f):

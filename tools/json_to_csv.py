@@ -17,7 +17,7 @@ import sys
 
 LIST_SEP = "|"
 LIST_COLUMNS = ("options", "conditions", "next")
-EDITOR_COLUMNS = ("group", "group_color", "group_box", "locked", "x", "y")
+EDITOR_COLUMNS = ("group", "group_color", "group_box", "locked", "node_size", "x", "y")
 
 
 def escape_item(text):
@@ -73,7 +73,7 @@ def convert(json_path, csv_path):
                 if g:
                     group_written.add(g)
                 row += [g, text(info.get("color")), text(info.get("box")), "1" if e.get("locked") else "",
-                        text(e.get("x", 0)), text(e.get("y", 0))]
+                        text(e.get("size")), text(e.get("x", 0)), text(e.get("y", 0))]
             w.writerow(row)
     return len(nodes)
 
