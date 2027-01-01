@@ -119,17 +119,17 @@ func _slide_to(targets: Dictionary) -> void:
 
 
 ## Where Tidy would put things (node or folded group's box -> position); nothing moves yet.
-## style: "compact" or "spacious" (View > Tidy style when empty), or "old" for the
-## old layout (for comparing old and new).
+## style: "compact" or "spacious" (View > Tidy style when empty).
 ## keep_groups: lay out each group as one block that keeps its own inside layout.
 func tidy_positions(nodes: Array, style := "", keep_groups := true) -> Dictionary:
 	if style == "":
 		style = ed.get_setting("tidy_style", "spacious")
-	var legacy := style == "old"
 
 	# What gets laid out: the nodes, but each group as one block (a stand-in the size of its box).
 	# Locked nodes, and groups that hold a locked node, are laid out like the rest (their
 	# wires count) but pinned: they stay exactly where they are and the rest goes around them.
+	# All in whole pixels: a box follows its nodes give or take a hair, and that hair could
+	# turn into a pixel, so that tidying again moved things.
 	var items := []
 	var item_of := {}   # node name -> name of the item it's part of
 	var blocks := {}    # block name -> its group's box
@@ -149,16 +149,16 @@ func tidy_positions(nodes: Array, style := "", keep_groups := true) -> Dictionar
 					first = mini(first, AutoLayout.made_index(str(m.name)))
 				key = "_g%d" % first
 				blocks[key] = f
-				items.append(AutoLayout.Block.new(key, f.position_offset, f.size))
+				items.append(AutoLayout.Block.new(key, f.position_offset.round(), f.size.round()))
 			item_of[str(n.name)] = key
 		else:
 			items.append(n)
 			item_of[str(n.name)] = str(n.name)
 			if ed.locks.is_locked(n):
-				pins[str(n.name)] = n.position_offset
+				pins[str(n.name)] = n.position_offset.round()
 	for b in blocks:
 		if ed.locks.group_locked(blocks[b]) > 0:
-			pins[b] = blocks[b].position_offset
+			pins[b] = blocks[b].position_offset.round()
 
 	# Wires between items. A block's exits are numbered top to bottom.
 	var exits := {}     # block name -> Array of [height, "node:port"]
@@ -194,11 +194,7 @@ func tidy_positions(nodes: Array, style := "", keep_groups := true) -> Dictionar
 	var old_positions := {}
 	for it in items:
 		old_positions[it] = it.position_offset
-	if legacy:
-		AutoLayout.arrange_legacy(items, edges)  # (the old layout knows nothing about locks)
-	else:
-		AutoLayout.arrange(items, edges, style, pins)
-	var pinned_layout := not pins.is_empty() and not legacy and not AutoLayout.USE_LEGACY
+	AutoLayout.arrange(items, edges, style, pins)
 
 	# Keep the tidied chart where the nodes already were (same top-left corner),
 	# so the camera (scroll and zoom) doesn't have to move.
@@ -209,14 +205,14 @@ func tidy_positions(nodes: Array, style := "", keep_groups := true) -> Dictionar
 		new_min = Vector2(minf(new_min.x, it.position_offset.x), minf(new_min.y, it.position_offset.y))
 	var grid := float(ed.graph.snapping_distance)
 	var shift := (old_min - new_min).snapped(Vector2(grid, grid))
-	if pinned_layout:
+	if not pins.is_empty():
 		shift = Vector2.ZERO  # it came out where the locked nodes are already
 	var targets := {}
 	var placed := {}  # item -> where it goes (before the locked ones are taken into account)
 	var fixed: Array[Rect2] = []  # the locked ones, for the safety net below
 	var free := []
 	for it in items:
-		if pins.has(str(it.name)) and not legacy:
+		if pins.has(str(it.name)):
 			fixed.append(Rect2(pins[str(it.name)], blocks[it.name].size if it is AutoLayout.Block else it.size))
 			if not it is AutoLayout.Block:
 				it.position_offset = old_positions[it]
@@ -224,10 +220,8 @@ func tidy_positions(nodes: Array, style := "", keep_groups := true) -> Dictionar
 		free.append(it)
 	for it in free:
 		var p: Vector2 = it.position_offset + shift
-		if pinned_layout:
+		if not pins.is_empty():
 			p = p.round()  # columns line up with the locked nodes, not with the grid
-		elif legacy or AutoLayout.USE_LEGACY:
-			p = p.snapped(Vector2(grid, grid))
 		else:
 			# only the columns snap to the grid: snapping heights would bend the straight wires
 			p = Vector2(snappedf(p.x, grid), roundf(p.y))

@@ -33,8 +33,6 @@ themes/user/
 speakers.json
 
 # Local developer tools
-scripts/tidy_check.gd
-scripts/tidy_check.gd.uid
 scripts/group_check.gd
 scripts/group_check.gd.uid
 scripts/feature_check.gd

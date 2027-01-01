@@ -145,7 +145,7 @@ func _tools_menu(m: PopupMenu) -> void:
 	if not OS.is_debug_build():
 		return
 	# Developer tools, not part of the repo: only offered when their file exists locally.
-	for c in [["Tidy check: old vs new (debug)", "tidy_check", []], ["Group check (debug)", "group_check", []],
+	for c in [["Group check (debug)", "group_check", []],
 			["Feature check: quick (debug)", "feature_check", [false]],
 			["Feature check: full, before a release (debug)", "feature_check", [true]]]:
 		var path := "res://scripts/%s.gd" % c[1]
