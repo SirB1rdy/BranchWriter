@@ -73,6 +73,7 @@ const TYPING_PAUSE := 0.6        # seconds of no typing before text edits become
 # Undo/redo: a list of snapshots of the whole chart. The last one is what's on screen.
 var history: Array = []
 var redo: Array = []
+var saved := {}                  # the snapshot that's in the file ({} = none is)
 var edit_timer: Timer            # runs while you type (see on_node_edited())
 
 
@@ -182,7 +183,7 @@ func commit() -> void:
 	history.append(snap)
 	graph.content_version += 1
 	if history.size() > 1:
-		ed.files.set_dirty(true)
+		_update_dirty()
 	Log.d("undo", "Step stored (%d undo steps)" % (history.size() - 1))
 	if history.size() > MAX_UNDO_STEPS:
 		history.pop_front()
@@ -194,12 +195,29 @@ func commit() -> void:
 func reset_history() -> void:
 	graph.content_version += 1
 	graph.refresh_wires.call_deferred()
-	ed.files.set_dirty(false)
 	edit_timer.stop()
 	history = [snapshot()]
+	mark_saved()
 	redo.clear()
 	ed.update_undo_buttons()
 	ed.checks.chart_changed()
+
+
+## What's on screen is what's in the file (after saving, opening and New).
+func mark_saved() -> void:
+	saved = history[-1]
+	_update_dirty()
+
+
+## The file doesn't have this dialogue in any step (e.g. an imported JSON): unsaved until you save.
+func mark_unsaved() -> void:
+	saved = {}
+	_update_dirty()
+
+
+## Unsaved changes: only when what's on screen differs from the file, so undoing back to it clears the *.
+func _update_dirty() -> void:
+	ed.files.set_dirty(history[-1] != saved)
 
 
 ## Typing: wait for a short pause, then store it as one step (not one step per letter).
@@ -221,7 +239,7 @@ func undo() -> void:
 	Log.d("undo", "Undo (%d steps left)" % (history.size() - 2))
 	redo.append(history.pop_back())
 	restore(history[-1])
-	ed.files.set_dirty(true)
+	_update_dirty()
 	ed.update_undo_buttons()
 	ed.checks.chart_changed()
 	ed.set_status("Undo")
@@ -235,7 +253,7 @@ func redo_step() -> void:
 	var snap = redo.pop_back()
 	history.append(snap)
 	restore(snap)
-	ed.files.set_dirty(true)
+	_update_dirty()
 	ed.update_undo_buttons()
 	ed.checks.chart_changed()
 	ed.set_status("Redo")

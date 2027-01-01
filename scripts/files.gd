@@ -127,6 +127,8 @@ func on_file_selected(path: String) -> void:
 ## or group columns, and the open file (and its unsaved state) stays the same.
 func save_to(path: String, clean := false) -> void:
 	Log.d("file", "%s to %s" % ["Exporting clean copy" if clean else "Saving", path])
+	if not clean:
+		ed.dialogue.commit_typing()  # (so the last step is exactly what's in the file)
 	var names := Schema.field_names(ed.fields)
 	var nodes := ed.nodes.all()
 	var id_of := _ids(nodes)  # internal name -> id
@@ -182,7 +184,7 @@ func save_to(path: String, clean := false) -> void:
 		ed.set_status("Exported a clean copy (%d nodes) to %s" % [rows.size(), path.get_file()])
 		return
 	ed.dialogue.path = path
-	set_dirty(false)
+	ed.dialogue.mark_saved()
 	ed.dialogue.lists.use_folder(path.get_base_dir(), true)  # keep the speaker list next to the save
 	ed.set_status("Saved %d nodes to %s" % [rows.size(), path.get_file()])
 	Log.d("file", "Saved %d rows, columns: %s" % [rows.size(), ", ".join(header)])
@@ -323,7 +325,7 @@ func import_json(path: String, ask_save := true) -> void:
 		return
 	load_rows(rows, path)
 	ed.dialogue.path = ""
-	set_dirty(true)
+	ed.dialogue.mark_unsaved()
 	ed.set_status("Imported %s (%d nodes): choose where to save it as a CSV" % [path.get_file(), rows.size()])
 	if ask_save:
 		_save_suggestion = path.get_basename() + ".csv"
@@ -452,7 +454,7 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 	ed.dialogue.path = path
 	ed.dialogue.reset_history()
 	if split > 0:
-		set_dirty(true)  # (the file itself only changes when you save)
+		ed.dialogue.mark_unsaved()  # (the file itself only changes when you save)
 	_open_mark("history")
 	_open_t = 0
 	var msg := "Opened %s (%d nodes)" % [path.get_file(), rows.size()]
