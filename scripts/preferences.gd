@@ -2,17 +2,18 @@ extends Control
 class_name BWPreferences
 ## Edit > Preferences (Ctrl+,): every setting, over the whole window. A list of pages on the
 ## left, the page on the right. Changes apply right away and are remembered (settings.cfg),
-## so there's no Save button. Canvas and Tidy are the same settings as in the View menu, and
+## so there's no Save button. Canvas and Tidy are mostly the same settings as in the View menu, and
 ## Controls is the same list as Windows > Controls. Esc, the x or Close goes back.
 
 const PAGES := ["General", "Appearance", "Keyboard", "Canvas", "Tidy", "Controls"]
-const CANVAS := {  # the View menu's toggles on the Canvas page (menus.gd): what each one does
+const CANVAS := {  # the toggles on the Canvas page (menus.gd): what each one does
 	"grid": "",
 	"snap": "Nodes land on the grid when you drop them.",
 	"minimap": "The small map in the bottom-right corner.",
 	"loops": "Wires that go back (e.g. to a hub) go around the nodes in between.",
 	"lock_drag": "Tidy leaves locked nodes alone either way.",
 	"problem_marks": "Dead ends, nodes that can't be reached, bad conditions...",
+	"jump_far": "When you go to a node that's far away, the view jumps there instead of sliding.",
 }
 const COLOURS := [  # Appearance: the theme's main colours
 	["Window", "colour.window.background"], ["Bars", "colour.bar.background"],
@@ -574,7 +575,7 @@ func _build_canvas(box: Control) -> void:
 		_canvas_checks[id] = check
 		if CANVAS[id] != "":
 			_note(box, CANVAS[id], true)
-	_note(box, "These are the same as in the View menu.")
+	_note(box, "All but the last are in the View menu too.")
 
 
 func _sync_canvas() -> void:

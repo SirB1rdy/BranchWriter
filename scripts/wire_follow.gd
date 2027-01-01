@@ -241,12 +241,28 @@ func focus_selection() -> void:
 	ed.set_status("Focused on %d node(s)" % nodes.size())
 
 
-## Move the camera smoothly so a canvas point ends up in the middle of what you can see
-## (the part of the chart the docked windows don't cover).
+const JUMP_SCREENS := 2.0  # further away than this many screens, the view jumps instead of sliding
+var _glide: Tween
+
+
+## Move the camera so a canvas point ends up in the middle of what you can see (the part of
+## the chart the docked windows don't cover): smoothly, or at once when it's far away
+## (Preferences > Canvas > Jump over long distances).
 func _glide_to(canvas_point: Vector2) -> void:
-	var target := canvas_point * ed.graph.zoom - ed.panels.free_rect().get_center()
-	create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT) \
-			.tween_property(ed.graph, "scroll_offset", target, 0.35)
+	var seen := ed.panels.free_rect()
+	var target := canvas_point * ed.graph.zoom - seen.get_center()
+	var screens := (target - ed.graph.scroll_offset).abs() / seen.size
+	if _glide != null:
+		_glide.kill()  # (still on its way somewhere else)
+	if jump_far() and maxf(screens.x, screens.y) > JUMP_SCREENS:
+		ed.graph.scroll_offset = target
+		return
+	_glide = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_glide.tween_property(ed.graph, "scroll_offset", target, 0.35)
+
+
+func jump_far() -> bool:
+	return ed.get_setting("jump_far", true)
 
 
 # ============================================================================

@@ -18,7 +18,7 @@ const TIDY_STYLES := {"compact": "Compact: close together", "spacious": "Spaciou
 var ed: BWEditor
 var canvas_menu: PopupMenu  # right-click on empty canvas
 var node_menu: PopupMenu    # right-click on a node
-var toggles := {}           # id -> [name, tooltip, setting, is it on, apply it] (View menu, Preferences)
+var toggles := {}           # id -> [name, tooltip, setting, is it on, apply it] (View menu and Preferences)
 var _check                  # a local check from the Tools menu, kept until it is done
 
 
@@ -49,6 +49,9 @@ func build(bar: Control) -> void:
 		"tidy_inside": ["Also tidy inside each group", "Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first.", "tidy_inside_groups",
 			func(): return ed.get_setting("tidy_inside_groups", false),
 			func(on: bool): ed.set_status("Tidy %s the inside of each group (press Ctrl+T to tidy)" % ("also tidies" if on else "keeps"))],
+		"jump_far": ["Jump over long distances", "", "jump_far",  # (only in Preferences)
+			func(): return ed.wire_follow.jump_far(),
+			func(_on: bool): pass],
 	}
 	var menubar := MenuBar.new()
 	menubar.flat = true
