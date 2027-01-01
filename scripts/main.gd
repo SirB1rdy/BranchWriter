@@ -21,6 +21,7 @@ class_name BWEditor
 ##   shortcuts.gd    shortcuts    every action with its key in one list (changeable in Preferences)
 ##   menus.gd        menus        the menu bar, and the right-click menus of the canvas and a node
 ##   command_search.gd command_search  Shift+: search for an action and run it
+## The windows that ask or show something are made in dialogs.gd.
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
 const Schema = preload("res://scripts/schema.gd")
@@ -241,25 +242,7 @@ func _build_ui() -> void:
 	_hide_scrollbars()
 	grouping.build_group_ui()
 	wire_follow.build_wire_menu()
-
-	files.file_dialog = FileDialog.new()
-	files.file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	files.file_dialog.filters = PackedStringArray(["*.csv ; CSV files"])
-	files.file_dialog.use_native_dialog = true
-	files.file_dialog.current_dir = ValueLists.default_saves_dir()  # your saves (not in git)
-	files.file_dialog.file_selected.connect(files.on_file_selected)
-	files.file_dialog.canceled.connect(func(): files.after_save = Callable())
-	add_child(files.file_dialog)
-
-	files.unsaved_dialog = ConfirmationDialog.new()
-	files.unsaved_dialog.title = "Unsaved changes"
-	files.unsaved_dialog.ok_button_text = "Save"
-	files.unsaved_dialog.cancel_button_text = "Cancel"
-	files.unsaved_dialog.add_button("Don't save", true, "discard")
-	files.unsaved_dialog.confirmed.connect(files.on_unsaved_save)
-	files.unsaved_dialog.custom_action.connect(files.on_unsaved_custom_action)
-	dialog_window(files.unsaved_dialog)
-	add_child(files.unsaved_dialog)
+	files.build_dialogs()
 
 
 ## A new, empty dialogue, with its chart connected to the editor.
@@ -280,24 +263,6 @@ func _make_dialogue() -> BWDialogue:
 	g.graph_elements_linked_to_frame_request.connect(grouping.on_dropped_on_group)
 	wire_follow.setup_wire_highlight(g)
 	return d
-
-
-# Two kinds of windows, so each kind works the same everywhere:
-#   temporary window: shows something (About, Search for an action). Closes with the
-#     title bar's x, Esc or a click outside it, and has no Close button.
-#   dialog: asks something (unsaved changes, quit, a group's name, renaming a variable, the
-#     welcome's choice). Stays open until you answer; a click outside does nothing.
-# (The windows that dock in a sidebar, like Windows > Controls, are panels: panels.gd.)
-
-func temporary_window(w: AcceptDialog) -> void:
-	w.exclusive = false
-	w.popup_window = true      # a click outside closes it
-	w.get_ok_button().hide()   # (the x, Esc or a click outside close it)
-
-
-func dialog_window(w: AcceptDialog) -> void:
-	w.popup_window = false
-	w.exclusive = true         # the rest of the window waits for the answer
 
 
 ## A solid background for the panels that float over the canvas (Find, Problems,
@@ -618,16 +583,11 @@ var _scale_left := 0
 
 func try_ui_scale(factor: float) -> void:
 	if _scale_dialog == null:
-		_scale_dialog = ConfirmationDialog.new()
-		_scale_dialog.title = "Interface size"
-		_scale_dialog.ok_button_text = "Keep"
-		_scale_dialog.cancel_button_text = "Go back"
-		dialog_window(_scale_dialog)
+		_scale_dialog = BWDialogs.question(self, "Interface size", "Keep", "Go back")
 		_scale_dialog.confirmed.connect(func():
 			_scale_timer.stop()
 			set_ui_scale(get_window().content_scale_factor))
 		_scale_dialog.canceled.connect(_scale_go_back)  # (also the x and Esc)
-		add_child(_scale_dialog)
 		_scale_timer = Timer.new()
 		_scale_timer.wait_time = 1.0
 		_scale_timer.timeout.connect(_scale_tick)

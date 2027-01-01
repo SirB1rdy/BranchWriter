@@ -34,20 +34,15 @@ func build_window() -> void:
 	tree.item_activated.connect(_on_item_activated)
 	window.add_content(tree)
 
-	rename_dialog = ConfirmationDialog.new()
-	rename_dialog.title = "Rename variable"
-	rename_dialog.ok_button_text = "Rename"
-	ed.dialog_window(rename_dialog)
 	var rename_box := VBoxContainer.new()
 	rename_label = Label.new()
 	rename_box.add_child(rename_label)
 	rename_edit = LineEdit.new()
 	rename_edit.custom_minimum_size = Vector2(300, 0)
 	rename_box.add_child(rename_edit)
-	rename_dialog.add_child(rename_box)
+	rename_dialog = BWDialogs.question(self, "Rename variable", "Rename", "Cancel", rename_box)
 	rename_dialog.register_text_enter(rename_edit)
 	rename_dialog.confirmed.connect(_do_rename)
-	add_child(rename_dialog)
 
 
 ## Fill the list again from the chart (keeps which variables were expanded and selected).

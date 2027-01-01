@@ -105,9 +105,6 @@ const CONTROLS := [
 
 
 func build_about_dialog() -> void:
-	about_dialog = AcceptDialog.new()
-	about_dialog.title = "About BranchWriter"
-	ed.temporary_window(about_dialog)
 	about_text = RichTextLabel.new()
 	about_text.bbcode_enabled = true
 	about_text.fit_content = true
@@ -116,8 +113,7 @@ func build_about_dialog() -> void:
 	about_text.meta_clicked.connect(func(meta): OS.shell_open(str(meta)))  # the [url] links
 	about_text.meta_hover_started.connect(func(_m): about_text.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND)
 	about_text.meta_hover_ended.connect(func(_m): about_text.mouse_default_cursor_shape = Control.CURSOR_ARROW)
-	about_dialog.add_child(about_text)
-	add_child(about_dialog)
+	about_dialog = BWDialogs.temporary(self, "About BranchWriter", about_text)
 
 
 ## Help > About: version, what's new, the licence and which node_types.json is used.
@@ -400,20 +396,14 @@ func show_welcome_once() -> void:
 
 func show_welcome() -> void:
 	if welcome_dialog == null:
-		welcome_dialog = ConfirmationDialog.new()
-		welcome_dialog.title = "Welcome to BranchWriter"
-		welcome_dialog.ok_button_text = "Open the example"
-		welcome_dialog.cancel_button_text = "Start blank"
-		ed.dialog_window(welcome_dialog)  # (a choice: closing it with the x means Start blank)
 		var text := RichTextLabel.new()
 		text.bbcode_enabled = true
 		text.text = WELCOME_TEXT
 		text.fit_content = true
 		text.custom_minimum_size = Vector2(560, 0)
-		welcome_dialog.add_child(text)
+		welcome_dialog = BWDialogs.question(self, "Welcome to BranchWriter", "Open the example", "Start blank", text)
 		welcome_dialog.confirmed.connect(_open_example)
-		welcome_dialog.canceled.connect(ed.files.on_new)  # also when the window is closed with X
-		add_child(welcome_dialog)
+		welcome_dialog.canceled.connect(ed.files.on_new)  # also with Esc or the x
 	welcome_dialog.popup_centered()
 
 

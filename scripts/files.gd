@@ -26,6 +26,21 @@ var file_dialog: FileDialog
 var _dialog_mode := ""           # "open", "save" or "check"
 
 
+func build_dialogs() -> void:
+	file_dialog = FileDialog.new()
+	file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	file_dialog.use_native_dialog = true
+	file_dialog.current_dir = ValueLists.default_saves_dir()  # your saves (not in git)
+	file_dialog.file_selected.connect(on_file_selected)
+	file_dialog.canceled.connect(func(): after_save = Callable())
+	add_child(file_dialog)
+
+	unsaved_dialog = BWDialogs.question(self, "Unsaved changes", "Save")
+	unsaved_dialog.add_button("Don't save", true, "discard")
+	unsaved_dialog.confirmed.connect(_on_unsaved_save)
+	unsaved_dialog.custom_action.connect(_on_unsaved_custom_action)
+
+
 func on_new() -> void:
 	Log.d("file", "New dialogue")
 	ed.clear_graph()
@@ -478,17 +493,13 @@ func ask_quit() -> void:
 		confirm_unsaved(func(): get_tree().quit())
 		return
 	if quit_dialog == null:
-		quit_dialog = ConfirmationDialog.new()
-		quit_dialog.title = "Quit"
+		quit_dialog = BWDialogs.question(self, "Quit", "Quit")
 		quit_dialog.dialog_text = "Quit BranchWriter?\n(Press Ctrl+Q again to quit.)"
-		quit_dialog.ok_button_text = "Quit"
-		ed.dialog_window(quit_dialog)
 		quit_dialog.confirmed.connect(func(): get_tree().quit())
 		quit_dialog.window_input.connect(func(event: InputEvent):
 			var k := event as InputEventKey
 			if k != null and k.pressed and not k.echo and k.keycode == KEY_Q and k.is_command_or_control_pressed():
 				get_tree().quit())
-		add_child(quit_dialog)
 	quit_dialog.popup_centered()
 
 
@@ -505,7 +516,7 @@ func confirm_unsaved(then: Callable) -> void:
 	unsaved_dialog.popup_centered()
 
 
-func on_unsaved_save() -> void:
+func _on_unsaved_save() -> void:
 	var then := _after_unsaved
 	_after_unsaved = Callable()
 	if ed.dialogue.path == "":
@@ -517,7 +528,7 @@ func on_unsaved_save() -> void:
 			then.call()
 
 
-func on_unsaved_custom_action(action: StringName) -> void:
+func _on_unsaved_custom_action(action: StringName) -> void:
 	if action != "discard":
 		return
 	unsaved_dialog.hide()

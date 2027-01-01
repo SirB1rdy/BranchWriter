@@ -59,18 +59,11 @@ func build_group_ui() -> void:
 	group_color_menu.id_pressed.connect(_on_group_menu_item)
 	group_menu.id_pressed.connect(_on_group_menu_item)
 	add_child(group_menu)
-	name_dialog = ConfirmationDialog.new()
-	name_dialog.title = "Group name"
-	ed.dialog_window(name_dialog)
 	name_edit = LineEdit.new()
 	name_edit.custom_minimum_size = Vector2(320, 0)
-	name_edit.text_submitted.connect(func(_t: String):
-		name_dialog.hide()
-		_on_name_confirmed())
-	name_dialog.add_child(name_edit)
+	name_dialog = BWDialogs.question(self, "Group name", "OK", "Cancel", name_edit)
 	name_dialog.register_text_enter(name_edit)
 	name_dialog.confirmed.connect(_on_name_confirmed)
-	add_child(name_dialog)
 
 
 ## Ask for a name, then call then(name).
