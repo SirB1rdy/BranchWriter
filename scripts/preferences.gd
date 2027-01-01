@@ -6,14 +6,14 @@ class_name BWPreferences
 ## Controls is the same list as Windows > Controls. Esc, the x or Close goes back.
 
 const PAGES := ["General", "Appearance", "Keyboard", "Canvas", "Tidy", "Controls"]
-const CANVAS := [  # View menu items on the Canvas page: id, text, what it does
-	[BWEditor.ViewItem.GRID, "Show grid", ""],
-	[BWEditor.ViewItem.SNAP, "Snap to grid", "Nodes land on the grid when you drop them."],
-	[BWEditor.ViewItem.MINIMAP, "Show minimap", "The small map in the bottom-right corner."],
-	[BWEditor.ViewItem.LOOPS, "Loop wires around nodes", "Wires that go back (e.g. to a hub) go around the nodes in between."],
-	[BWEditor.ViewItem.LOCK_DRAG, "Locked nodes can't be dragged", "Tidy leaves locked nodes alone either way."],
-	[BWEditor.ViewItem.PROBLEM_MARKS, "Show problems on nodes", "Dead ends, nodes that can't be reached, bad conditions..."],
-]
+const CANVAS := {  # the View menu's toggles on the Canvas page (menus.gd): what each one does
+	"grid": "",
+	"snap": "Nodes land on the grid when you drop them.",
+	"minimap": "The small map in the bottom-right corner.",
+	"loops": "Wires that go back (e.g. to a hub) go around the nodes in between.",
+	"lock_drag": "Tidy leaves locked nodes alone either way.",
+	"problem_marks": "Dead ends, nodes that can't be reached, bad conditions...",
+}
 const COLOURS := [  # Appearance: the theme's main colours
 	["Window", "colour.window.background"], ["Bars", "colour.bar.background"],
 	["Lines", "colour.bar.line"], ["Text boxes", "colour.input.background"],
@@ -44,7 +44,7 @@ var _colours: HFlowContainer
 var _scale: HSlider          # the size, in steps of 25% (one per tick)
 var _scale_percent: SpinBox  # the same, to type an exact one
 var _dragging_scale := false
-var _canvas_checks := {}     # ViewItem -> CheckBox
+var _canvas_checks := {}     # toggle id -> CheckBox
 var _tidy_buttons := {}      # "compact" / "spacious" / "inside" -> CheckBox
 var _search: LineEdit
 var _key_rows: VBoxContainer
@@ -564,42 +564,42 @@ func _on_record_input(event: InputEvent, b: Button) -> void:
 # ---------------------------------------------------------------- Canvas
 
 func _build_canvas(box: Control) -> void:
-	for item in CANVAS:
+	for id in CANVAS:
 		var check := CheckBox.new()
-		check.text = item[1]
+		check.text = ed.menus.toggles[id][0]
 		check.toggled.connect(func(_on: bool):
-			ed.toggle_view(item[0])
+			ed.menus.toggle(id)
 			_sync_canvas())
 		box.add_child(check)
-		_canvas_checks[item[0]] = check
-		if item[2] != "":
-			_note(box, item[2], true)
+		_canvas_checks[id] = check
+		if CANVAS[id] != "":
+			_note(box, CANVAS[id], true)
 	_note(box, "These are the same as in the View menu.")
 
 
 func _sync_canvas() -> void:
 	for id in _canvas_checks:
-		_canvas_checks[id].set_pressed_no_signal(ed.view_on(id))
+		_canvas_checks[id].set_pressed_no_signal(ed.menus.toggle_on(id))
 
 
 # ---------------------------------------------------------------- Tidy
 
 func _build_tidy(box: Control) -> void:
 	var group := ButtonGroup.new()
-	for style in BWEditor.TIDY_STYLES:
+	for style in BWMenus.TIDY_STYLES:
 		var radio := CheckBox.new()
 		radio.button_group = group
-		radio.text = "Compact: close together" if style == "compact" else "Spacious: more room, easier to read"
+		radio.text = BWMenus.TIDY_STYLES[style]
 		radio.toggled.connect(func(on: bool):
 			if on:
-				ed.tidy_choice(BWEditor.TIDY_STYLES.find(style)))
+				ed.menus.set_tidy_style(style))
 		box.add_child(radio)
 		_tidy_buttons[style] = radio
 	var inside := CheckBox.new()
-	inside.text = "Also tidy inside each group"
+	inside.text = ed.menus.toggles["tidy_inside"][0]
 	_note(box, "How far apart Tidy puts the nodes.", true)
 	inside.toggled.connect(func(_on: bool):
-		ed.tidy_choice(BWEditor.TIDY_INSIDE_GROUPS)
+		ed.menus.toggle("tidy_inside")
 		_sync_tidy())
 	box.add_child(inside)
 	_tidy_buttons["inside"] = inside
@@ -608,6 +608,6 @@ func _build_tidy(box: Control) -> void:
 
 func _sync_tidy() -> void:
 	var style := str(ed.get_setting("tidy_style", "spacious"))
-	for s in BWEditor.TIDY_STYLES:
+	for s in BWMenus.TIDY_STYLES:
 		_tidy_buttons[s].set_pressed_no_signal(s == style)
-	_tidy_buttons["inside"].set_pressed_no_signal(ed.get_setting("tidy_inside_groups", false))
+	_tidy_buttons["inside"].set_pressed_no_signal(ed.menus.toggle_on("tidy_inside"))

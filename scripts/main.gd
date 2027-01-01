@@ -1,7 +1,7 @@
 extends Control
 class_name BWEditor
 ## The editor window: the top bar (menus, undo/redo), the flowchart canvas and the status bar. Everything is built in
-## code. This file holds the core, top to bottom: start-up, the window, the menus, keys and
+## code. This file holds the core, top to bottom: start-up, the window, keys and
 ## mouse, the canvas, nodes and wires, and copy/paste. What belongs to one file (its chart, name
 ## and undo steps) is in dialogue.gd; `dialogue` is the open one. Each bigger feature has its
 ## own file, a "part" of the editor that reaches back here through its `ed` variable:
@@ -17,7 +17,8 @@ class_name BWEditor
 ##   windows.gd      windows      the Windows menu, and the Groups window
 ##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
 ##   preferences.gd  preferences  Edit > Preferences (Ctrl+,): the settings, over the whole window
-##   shortcuts.gd    shortcuts    every keyboard shortcut in one list (changeable in Preferences)
+##   shortcuts.gd    shortcuts    every action with its key in one list (changeable in Preferences)
+##   menus.gd        menus        the menu bar, and the right-click menus of the canvas and a node
 ##   command_search.gd command_search  Shift+: search for an action and run it
 ## The canvas itself is wire_graph.gd, and each node is a dialogue_node.gd.
 
@@ -60,6 +61,7 @@ var lod: BWLod
 var preferences: BWPreferences
 var shortcuts: BWShortcuts
 var command_search: BWCommandSearch
+var menus: BWMenus
 
 
 func _ready() -> void:
@@ -83,8 +85,9 @@ func _ready() -> void:
 	lod = _add_part(BWLod.new())
 	preferences = _add_part(BWPreferences.new())
 	shortcuts = _add_part(BWShortcuts.new())
-	shortcuts.setup()  # (before the menus: they show its keys)
+	shortcuts.setup()  # (before the menus: they're made from its list)
 	command_search = _add_part(BWCommandSearch.new())
+	menus = _add_part(BWMenus.new())
 	BWTheme.folder = app_dir().path_join("themes").path_join("user")  # your own theme files (theme.gd)
 	BWTheme.scan()
 	_use_theme(get_setting("theme", BWTheme.DEFAULT_THEME))
@@ -188,7 +191,10 @@ func _build_ui() -> void:
 	root.add_child(bar_panel)
 	var bar := HBoxContainer.new()
 	bar_panel.add_child(bar)
-	_build_menu_bar(bar)
+	menus.build(bar)
+	help_tools.build_about_dialog()
+	preferences.build()
+	command_search.build()
 	bar.add_child(VSeparator.new())
 	# Only undo and redo are buttons; Add node, Save and Tidy are in the menus and on keys.
 	undo_button = _add_icon_button(bar, ICON_UNDO, "Undo (Ctrl+Z)", func(): dialogue.undo())
@@ -234,22 +240,6 @@ func _build_ui() -> void:
 	_hide_scrollbars()
 	grouping.build_group_ui()
 	wire_follow.build_wire_menu()
-
-	menu = PopupMenu.new()
-	# The keys on the right come from shortcuts.gd (they follow Preferences > Keyboard).
-	shortcuts.add_menu_item(menu, "Add node here", MenuItem.ADD_NODE, "node.add")
-	shortcuts.add_menu_item(menu, "Paste here", MenuItem.PASTE, "edit.paste")
-	menu.add_separator()
-	shortcuts.add_menu_item(menu, "Tidy layout", MenuItem.AUTO_LAYOUT, "view.tidy")
-	shortcuts.add_menu_item(menu, "Select all", MenuItem.SELECT_ALL, "edit.select_all")
-	shortcuts.add_menu_item(menu, "Delete selected", MenuItem.DELETE_SELECTED, "edit.delete")
-	menu.id_pressed.connect(_on_menu_item)
-	add_child(menu)
-
-	node_menu = PopupMenu.new()
-	node_menu.hide_on_checkable_item_selection = false  # pick a type and see it, like the Windows menu
-	node_menu.id_pressed.connect(_on_node_menu_item)
-	add_child(node_menu)
 
 	files.file_dialog = FileDialog.new()
 	files.file_dialog.access = FileDialog.ACCESS_FILESYSTEM
@@ -435,356 +425,6 @@ func set_status(text: String) -> void:
 
 
 # ============================================================================
-# Menu bar (File, Edit, View, Node, Tools, Help)
-# The menus only show the shortcuts; the keys themselves are handled under "Keyboard shortcuts".
-# ============================================================================
-
-# Item ids of the menu bar menus
-enum FileItem { NEW, OPEN, SAVE, SAVE_AS, EXPORT_CLEAN, QUIT, EXPORT_JSON, IMPORT_JSON, EXPORT_JSON_FULL }
-enum EditItem { UNDO, REDO, CUT, COPY, PASTE, DUPLICATE, SELECT_ALL, DELETE, FIND, REPLACE, PREFERENCES, COMMANDS }
-enum ViewItem { TIDY, ZOOM_IN, ZOOM_OUT, ZOOM_RESET, GRID, SNAP, MINIMAP, LOOPS, LOCK_DRAG, VARIABLES, PROBLEM_MARKS }
-enum NodeItem { ADD, DELETE, GROUP, UNGROUP, LOCK }
-enum ToolsItem { CHECKER, TIDY_CHECK, GROUP_CHECK, FEATURE_CHECK, FEATURE_CHECK_QUICK }
-# Developer tool, not part of the repo: only offered when this file exists locally.
-const TIDY_CHECK_SCRIPT := "res://scripts/tidy_check.gd"
-const GROUP_CHECK_SCRIPT := "res://scripts/group_check.gd"
-const FEATURE_CHECK_SCRIPT := "res://scripts/feature_check.gd"
-enum HelpItem { CONTROLS, README, WELCOME, ABOUT }
-
-var edit_menu: PopupMenu
-var tidy_style_menu: PopupMenu   # View > Tidy style
-const TIDY_STYLES := ["compact", "spacious"]  # item order in that menu
-const TIDY_INSIDE_GROUPS := 10                 # the check item below them
-var _tidy_check  # Tools > Tidy check (local developer tool), kept until it is done
-var view_menu: PopupMenu
-var help_menu: PopupMenu
-var theme_menu: PopupMenu  # View > Theme: one radio item per theme (BWTheme.names())
-var type_menu: PopupMenu  # Node > Set type of selected
-
-
-func _build_menu_bar(bar: Control) -> void:
-	var menubar := MenuBar.new()
-	menubar.flat = true
-	bar.add_child(menubar)
-	# The menus only *show* the shortcuts (from shortcuts.gd, which you can change in Preferences).
-	# The keys themselves are handled in _input() / _unhandled_key_input() through shortcuts.gd,
-	# which skips text boxes (so e.g. Ctrl+D while typing doesn't duplicate nodes).
-	menubar.set_process_shortcut_input.call_deferred(false)
-	# Each PopupMenu child becomes a menu; its name is the title.
-
-	var file_menu := _add_menu(menubar, "File")
-	shortcuts.add_menu_item(file_menu, "New", FileItem.NEW, "file.new")
-	shortcuts.add_menu_item(file_menu, "Open...", FileItem.OPEN, "file.open")
-	file_menu.add_separator()
-	shortcuts.add_menu_item(file_menu, "Save", FileItem.SAVE, "file.save")
-	shortcuts.add_menu_item(file_menu, "Save as...", FileItem.SAVE_AS, "file.save_as")
-	# File > Export: copies of the dialogue; the open file stays as it is.
-	var export_menu := PopupMenu.new()
-	export_menu.add_item("Clean CSV (for the game)...", FileItem.EXPORT_CLEAN)
-	export_menu.set_item_tooltip(0, "The dialogue only: without the layout, groups and locks.")
-	export_menu.add_item("Clean JSON (for the game)...", FileItem.EXPORT_JSON)
-	export_menu.set_item_tooltip(1, "The dialogue as JSON, for engines other than Godot.")
-	export_menu.add_item("Full JSON (with layout, groups and locks)...", FileItem.EXPORT_JSON_FULL)
-	export_menu.set_item_tooltip(2, "Everything the CSV holds, as JSON. Import JSON opens it exactly as it was.")
-	export_menu.id_pressed.connect(_on_file_menu)
-	file_menu.add_submenu_node_item("Export", export_menu, 100)  # its own id, not one of FileItem
-	file_menu.add_item("Import JSON...", FileItem.IMPORT_JSON)
-	file_menu.set_item_tooltip(file_menu.get_item_index(FileItem.IMPORT_JSON),
-		"Open a dialogue JSON (from File > Export, clean or full); it asks where to save it as a CSV.")
-	file_menu.add_separator()
-	shortcuts.add_menu_item(file_menu, "Quit", FileItem.QUIT, "file.quit")
-	file_menu.id_pressed.connect(_on_file_menu)
-
-	edit_menu = _add_menu(menubar, "Edit")
-	shortcuts.add_menu_item(edit_menu, "Undo", EditItem.UNDO, "edit.undo")
-	shortcuts.add_menu_item(edit_menu, "Redo", EditItem.REDO, "edit.redo")
-	edit_menu.add_separator()
-	shortcuts.add_menu_item(edit_menu, "Cut", EditItem.CUT, "edit.cut")
-	shortcuts.add_menu_item(edit_menu, "Copy", EditItem.COPY, "edit.copy")
-	shortcuts.add_menu_item(edit_menu, "Paste", EditItem.PASTE, "edit.paste")
-	shortcuts.add_menu_item(edit_menu, "Duplicate", EditItem.DUPLICATE, "edit.duplicate")
-	edit_menu.add_separator()
-	shortcuts.add_menu_item(edit_menu, "Find...", EditItem.FIND, "edit.find")
-	shortcuts.add_menu_item(edit_menu, "Find and replace...", EditItem.REPLACE, "edit.replace")
-	edit_menu.add_separator()
-	shortcuts.add_menu_item(edit_menu, "Select all", EditItem.SELECT_ALL, "edit.select_all")
-	shortcuts.add_menu_item(edit_menu, "Delete selected", EditItem.DELETE, "edit.delete")
-	edit_menu.add_separator()
-	shortcuts.add_menu_item(edit_menu, "Search for an action...", EditItem.COMMANDS, "edit.commands")
-	shortcuts.add_menu_item(edit_menu, "Preferences...", EditItem.PREFERENCES, "edit.preferences")
-	edit_menu.id_pressed.connect(_on_edit_menu)
-
-	view_menu = _add_menu(menubar, "View")
-	shortcuts.add_menu_item(view_menu, "Tidy layout", ViewItem.TIDY, "view.tidy")
-	view_menu.add_separator()
-	shortcuts.add_menu_item(view_menu, "Zoom in", ViewItem.ZOOM_IN, "view.zoom_in")
-	shortcuts.add_menu_item(view_menu, "Zoom out", ViewItem.ZOOM_OUT, "view.zoom_out")
-	shortcuts.add_menu_item(view_menu, "Reset zoom", ViewItem.ZOOM_RESET, "view.zoom_reset")
-	view_menu.add_separator()
-	view_menu.add_check_item("Show grid", ViewItem.GRID)
-	view_menu.add_check_item("Snap to grid", ViewItem.SNAP)
-	view_menu.add_check_item("Show minimap", ViewItem.MINIMAP)
-	view_menu.add_check_item("Loop wires around nodes", ViewItem.LOOPS)
-	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.LOOPS),
-		"Draw wires that go back (e.g. to a hub) around the nodes in between, instead of straight through them.")
-	view_menu.add_check_item("Locked nodes can't be dragged", ViewItem.LOCK_DRAG)
-	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.LOCK_DRAG),
-		"On: a locked node (and a group box with a locked node) stays put when you drag. Off: you can still drag them; Tidy leaves them alone either way.")
-	view_menu.add_separator()
-	view_menu.add_check_item("Show problems on nodes", ViewItem.PROBLEM_MARKS)
-	view_menu.set_item_tooltip(view_menu.get_item_index(ViewItem.PROBLEM_MARKS),
-		"Mark nodes that have a problem (dead end, can't be reached, bad condition...) while you work. Hover the mark for the list.")
-	view_menu.add_separator()
-	tidy_style_menu = PopupMenu.new()
-	tidy_style_menu.add_radio_check_item("Compact: close together", 0)
-	tidy_style_menu.add_radio_check_item("Spacious: more room, easier to read", 1)
-	tidy_style_menu.add_separator()
-	tidy_style_menu.add_check_item("Also tidy inside each group", TIDY_INSIDE_GROUPS)
-	tidy_style_menu.set_item_tooltip(tidy_style_menu.get_item_index(TIDY_INSIDE_GROUPS),
-		"Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first.")
-	tidy_style_menu.id_pressed.connect(_on_tidy_style_menu)
-	view_menu.add_submenu_node_item("Tidy style", tidy_style_menu, 101)
-	theme_menu = PopupMenu.new()
-	_fill_theme_menu()
-	theme_menu.about_to_popup.connect(func():  # (theme files may have been added to the folder)
-		BWTheme.scan()
-		_fill_theme_menu())
-	theme_menu.id_pressed.connect(func(id: int):
-		if id == THEME_MENU_FOLDER:
-			open_themes_folder()
-		elif id == THEME_MENU_DUPLICATE:
-			duplicate_theme()
-		elif id == THEME_MENU_RELOAD:
-			reload_theme()
-		else:
-			apply_theme(theme_menu.get_item_text(theme_menu.get_item_index(id))))
-	view_menu.add_submenu_node_item("Theme", theme_menu, 102)
-	view_menu.id_pressed.connect(_on_view_menu)
-	view_menu.about_to_popup.connect(_sync_view_checks)
-
-	var node_bar_menu := _add_menu(menubar, "Node")
-	shortcuts.add_menu_item(node_bar_menu, "Add node", NodeItem.ADD, "node.add")
-	type_menu = PopupMenu.new()
-	type_menu.add_item("Auto (colour by id / options)", 0)
-	var i := 1
-	for t in node_types:
-		type_menu.add_item(t, i)
-		i += 1
-	type_menu.id_pressed.connect(_on_type_menu)
-	node_bar_menu.add_submenu_node_item("Set type of selected", type_menu, 102)
-	node_bar_menu.add_separator()
-	shortcuts.add_menu_item(node_bar_menu, "Group selected...", NodeItem.GROUP, "node.group")
-	shortcuts.add_menu_item(node_bar_menu, "Remove selected from their group", NodeItem.UNGROUP, "node.ungroup")
-	shortcuts.add_menu_item(node_bar_menu, "Lock / unlock selected", NodeItem.LOCK, "node.lock")
-	node_bar_menu.add_separator()
-	shortcuts.add_menu_item(node_bar_menu, "Delete selected", NodeItem.DELETE, "edit.delete")
-	node_bar_menu.id_pressed.connect(_on_node_bar_menu)
-
-	var tools_menu := _add_menu(menubar, "Tools")
-	tools_menu.add_item("Preview dialogue...", ToolsItem.CHECKER)
-	if OS.is_debug_build() and FileAccess.file_exists(TIDY_CHECK_SCRIPT):  # local developer tool only
-		tools_menu.add_separator()
-		tools_menu.add_item("Tidy check: old vs new (debug)", ToolsItem.TIDY_CHECK)
-	if OS.is_debug_build() and FileAccess.file_exists(GROUP_CHECK_SCRIPT):
-		tools_menu.add_item("Group check (debug)", ToolsItem.GROUP_CHECK)
-	if OS.is_debug_build() and FileAccess.file_exists(FEATURE_CHECK_SCRIPT):
-		tools_menu.add_item("Feature check: quick (debug)", ToolsItem.FEATURE_CHECK_QUICK)
-		tools_menu.add_item("Feature check: full, before a release (debug)", ToolsItem.FEATURE_CHECK)
-	tools_menu.id_pressed.connect(_on_tools_menu)
-
-	windows.build_menu(menubar)  # Windows: Variables, Problems, Groups, Controls (windows.gd)
-
-	help_menu = _add_menu(menubar, "Help")
-	help_menu.add_item("Controls...", HelpItem.CONTROLS)  # a page in Preferences; Windows > Controls is the dockable window
-	help_menu.set_item_tooltip(help_menu.get_item_index(HelpItem.CONTROLS), "Every mouse action and shortcut")
-	help_menu.add_item("Open README", HelpItem.README)
-	help_menu.add_item("Welcome...", HelpItem.WELCOME)
-	help_menu.add_item("About", HelpItem.ABOUT)
-	help_menu.id_pressed.connect(_on_help_menu)
-
-	help_tools.build_about_dialog()
-	preferences.build()
-	command_search.build()
-	_keep_open_on_ticks(menubar)
-
-
-## Like the Windows menu: clicking a tick box or radio item keeps the menu open, so you can
-## change several (click outside or press Esc to close). Plain actions still close it.
-## Goes through the submenus too (Tidy style, Theme, Export...).
-func _keep_open_on_ticks(parent: Node) -> void:
-	for child in parent.get_children():
-		if child is PopupMenu:
-			child.hide_on_checkable_item_selection = false
-		_keep_open_on_ticks(child)
-
-
-func _add_menu(menubar: MenuBar, title: String) -> PopupMenu:
-	var m := PopupMenu.new()
-	m.name = title
-	menubar.add_child(m)
-	return m
-
-
-func _on_file_menu(id: int) -> void:
-	Log.d("menu", "File > %s" % FileItem.keys()[id])
-	match id:
-		FileItem.NEW: files.confirm_unsaved(files.on_new)
-		FileItem.OPEN: files.confirm_unsaved(func(): files.show_file_dialog("open"))
-		FileItem.SAVE: files.on_save()
-		FileItem.SAVE_AS: files.show_file_dialog("save")
-		FileItem.EXPORT_CLEAN: files.show_file_dialog("export")
-		FileItem.EXPORT_JSON: files.show_file_dialog("json_export")
-		FileItem.EXPORT_JSON_FULL: files.show_file_dialog("json_export_full")
-		FileItem.IMPORT_JSON: files.confirm_unsaved(func(): files.show_file_dialog("json_import"))
-		FileItem.QUIT: files.ask_quit()
-
-
-func _on_edit_menu(id: int) -> void:
-	Log.d("menu", "Edit > %s" % EditItem.keys()[id])
-	match id:
-		EditItem.UNDO: dialogue.undo()
-		EditItem.REDO: dialogue.redo_step()
-		EditItem.CUT: _copy_nodes(selected_nodes(), true)
-		EditItem.COPY: _copy_nodes(selected_nodes())
-		EditItem.PASTE: _paste()
-		EditItem.DUPLICATE: _duplicate(selected_nodes())
-		EditItem.FIND: wire_follow.open_find()
-		EditItem.REPLACE: wire_follow.open_find(true)
-		EditItem.SELECT_ALL: select_all_nodes(true)
-		EditItem.DELETE: _delete_selected()
-		EditItem.PREFERENCES: preferences.open()
-		EditItem.COMMANDS: command_search.open()
-
-
-func _on_view_menu(id: int) -> void:
-	Log.d("menu", "View > %s" % ViewItem.keys()[id])
-	match id:
-		ViewItem.TIDY: tidying.auto_layout()
-		ViewItem.ZOOM_IN: _zoom(graph.zoom_step)
-		ViewItem.ZOOM_OUT: _zoom(1.0 / graph.zoom_step)
-		ViewItem.ZOOM_RESET: _zoom(0.0)
-		ViewItem.GRID:
-			graph.show_grid = not graph.show_grid
-			set_setting("show_grid", graph.show_grid)
-		ViewItem.SNAP:
-			graph.snapping_enabled = not graph.snapping_enabled
-			set_setting("snap_to_grid", graph.snapping_enabled)
-		ViewItem.MINIMAP:
-			minimap.visible = not minimap.visible
-			set_setting("show_minimap", minimap.visible)
-		ViewItem.LOOPS:
-			graph.loops_over = not graph.loops_over
-			set_setting("loops_over", graph.loops_over)
-			graph.refresh_wires()
-		ViewItem.LOCK_DRAG:
-			set_setting("lock_stops_drag", not get_setting("lock_stops_drag", true))
-			for n in dialogue_nodes():
-				locks.set_locked(n, locks.is_locked(n))  # applies the setting to every node and box
-		ViewItem.PROBLEM_MARKS:
-			set_setting("problem_marks", not checks.marks_on())
-			checks.refresh_marks()
-	_sync_view_checks()
-
-
-func _on_tidy_style_menu(id: int) -> void:
-	if id == TIDY_INSIDE_GROUPS:
-		var on: bool = not get_setting("tidy_inside_groups", false)
-		set_setting("tidy_inside_groups", on)
-		_sync_view_checks()
-		set_status("Tidy %s the inside of each group (press Ctrl+T to tidy)" % ("also tidies" if on else "keeps"))
-		return
-	var style: String = TIDY_STYLES[id]
-	set_setting("tidy_style", style)
-	_sync_view_checks()
-	set_status("Tidy style: %s (press Ctrl+T to tidy)" % style)
-
-
-## The View menu's toggles, for Preferences > Canvas and Tidy (the same settings).
-func toggle_view(id: int) -> void:
-	_on_view_menu(id)
-
-
-func view_on(id: int) -> bool:
-	match id:
-		ViewItem.GRID: return graph.show_grid
-		ViewItem.SNAP: return graph.snapping_enabled
-		ViewItem.MINIMAP: return minimap.visible
-		ViewItem.LOOPS: return graph.loops_over
-		ViewItem.LOCK_DRAG: return get_setting("lock_stops_drag", true)
-		ViewItem.PROBLEM_MARKS: return checks.marks_on()
-	return false
-
-
-func tidy_choice(id: int) -> void:
-	_on_tidy_style_menu(id)
-
-
-## Tick the View menu's check items to match the canvas.
-func _sync_view_checks() -> void:
-	for i in TIDY_STYLES.size():
-		tidy_style_menu.set_item_checked(i, TIDY_STYLES[i] == get_setting("tidy_style", "spacious"))
-	tidy_style_menu.set_item_checked(tidy_style_menu.get_item_index(TIDY_INSIDE_GROUPS), get_setting("tidy_inside_groups", false))
-	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.GRID), graph.show_grid)
-	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.SNAP), graph.snapping_enabled)
-	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.MINIMAP), minimap.visible)
-	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOOPS), graph.loops_over)
-	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.LOCK_DRAG), get_setting("lock_stops_drag", true))
-	view_menu.set_item_checked(view_menu.get_item_index(ViewItem.PROBLEM_MARKS), checks.marks_on())
-	for i in theme_menu.item_count:
-		theme_menu.set_item_checked(i, theme_menu.get_item_text(i) == BWTheme.theme_name)
-
-
-func _on_node_bar_menu(id: int) -> void:
-	Log.d("menu", "Node > %s" % NodeItem.keys()[id])
-	match id:
-		NodeItem.ADD: _user_add_node(mouse_canvas_pos() if mouse_over_graph() else _canvas_centre())
-		NodeItem.DELETE: _delete_selected()
-		NodeItem.GROUP: grouping.group_selected()
-		NodeItem.UNGROUP: grouping.ungroup_selected()
-		NodeItem.LOCK: locks.toggle_lock_selected()
-
-
-func _on_type_menu(id: int) -> void:
-	var nodes := selected_nodes()
-	if nodes.is_empty():
-		set_status("Select nodes first")
-		return
-	var type_name: String = "" if id == 0 else node_types.keys()[id - 1]
-	for node in nodes:
-		_apply_type(node, type_name)
-	dialogue.commit()
-	set_status("%d node(s) are now %s" % [nodes.size(), type_name if type_name != "" else "Auto"])
-
-
-func _on_tools_menu(id: int) -> void:
-	match id:
-		ToolsItem.CHECKER: help_tools.start_checker()
-		ToolsItem.TIDY_CHECK:
-			_tidy_check = load(TIDY_CHECK_SCRIPT).new()  # kept so it lives until done
-			_tidy_check.run(self)
-		ToolsItem.FEATURE_CHECK, ToolsItem.FEATURE_CHECK_QUICK:
-			var full_round := id == ToolsItem.FEATURE_CHECK
-			files.confirm_unsaved(func():
-				_tidy_check = load(FEATURE_CHECK_SCRIPT).new()  # kept so it lives until done
-				_tidy_check.run(self, full_round))
-		ToolsItem.GROUP_CHECK:
-			files.confirm_unsaved(func():
-				_tidy_check = load(GROUP_CHECK_SCRIPT).new()  # kept so it lives until done
-				_tidy_check.run(self))
-
-
-func _on_help_menu(id: int) -> void:
-	if id == HelpItem.CONTROLS:
-		preferences.open("Controls")
-	elif id == HelpItem.README:
-		help_tools.open_readme()
-	elif id == HelpItem.WELCOME:
-		files.confirm_unsaved(help_tools.show_welcome)  # "Open the example" replaces what's open
-	else:
-		help_tools.show_about()
-
-
-# ============================================================================
 # Keyboard shortcuts
 # ============================================================================
 
@@ -821,31 +461,23 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 # What the shortcuts do (shortcuts.gd), the same as their menu items.
 func copy_selection(cut: bool) -> void:
-	_copy_nodes(selected_nodes(), cut)
+	copy_nodes(selected_nodes(), cut)
 
 
 func paste_here() -> void:
 	if mouse_over_graph():
-		_paste(mouse_canvas_pos())  # at the mouse
+		paste(mouse_canvas_pos())  # at the mouse
 	else:
-		_paste()                     # next to where they were copied from
+		paste()                     # next to where they were copied from
 
 
 func duplicate_selection() -> void:
-	_duplicate(selected_nodes())
-
-
-func delete_selection() -> void:
-	_delete_selected()
-
-
-func zoom_by(factor: float) -> void:
-	_zoom(factor)
+	duplicate_nodes(selected_nodes())
 
 
 func add_node_here() -> void:
 	Log.d("keys", "new node (mouse over canvas: %s)" % mouse_over_graph())
-	_user_add_node(mouse_canvas_pos() if mouse_over_graph() else _canvas_centre())
+	user_add_node(mouse_canvas_pos() if mouse_over_graph() else _canvas_centre())
 
 
 func _is_typing() -> bool:
@@ -854,25 +486,9 @@ func _is_typing() -> bool:
 
 
 # ============================================================================
-# Mouse and right-click menus
+# Mouse
 # ============================================================================
 
-enum MenuItem { ADD_NODE, AUTO_LAYOUT, SELECT_ALL, DELETE_SELECTED, PASTE }
-
-# Right-click menu on a node: 0 = Auto, 1..n = the node types, then these
-const NODE_MENU_AUTO := 0
-const NODE_MENU_DELETE := 1000
-const NODE_MENU_DUPLICATE := 1001
-const NODE_MENU_COPY := 1002
-const NODE_MENU_CUT := 1003
-const NODE_MENU_GROUP := 1004
-const NODE_MENU_UNGROUP := 1005
-const NODE_MENU_LOCK := 1006
-
-var menu: PopupMenu
-var node_menu: PopupMenu  # right-click on a node
-var _menu_node = null     # the node node_menu was opened for
-var _menu_canvas_pos := Vector2.ZERO
 var _swallow_right_release := false  # the release after a Ctrl+right-click delete
 
 
@@ -896,16 +512,14 @@ func _handle_right_click(mb: InputEventMouseButton) -> void:
 		get_viewport().set_input_as_handled()
 		if mb.pressed:
 			_swallow_right_release = true
-			remove_node(node)
-			dialogue.commit()
-			set_status("Deleted %s" % node.get_id())
+			delete_node(node)
 		return
 	if node != null:
 		if _mouse_over_text_box(node):
 			return  # let the text box show its own copy/paste menu
 		get_viewport().set_input_as_handled()
 		if not mb.pressed:
-			_open_node_menu(node)
+			menus.open_node_menu(node)
 		return
 	var wire := wire_follow.wire_under_mouse()
 	if not wire.is_empty():  # a wire: its menu, or Ctrl+right-click deletes it
@@ -923,7 +537,7 @@ func _handle_right_click(mb: InputEventMouseButton) -> void:
 		if frame:
 			grouping.open_group_menu(frame)
 		else:
-			_open_menu()
+			menus.open_canvas_menu()
 
 
 ## Clicking empty canvas takes the keyboard focus away from text fields,
@@ -970,106 +584,6 @@ func _mouse_over_text_box(root: Node) -> bool:
 	return false
 
 
-func _open_menu() -> void:
-	Log.d("menu", "Opening right-click menu at canvas %s" % mouse_canvas_pos())
-	_menu_canvas_pos = mouse_canvas_pos()
-	menu.set_item_disabled(menu.get_item_index(MenuItem.DELETE_SELECTED), selected_nodes().is_empty())
-	popup_at_mouse(menu)
-
-
-func _on_menu_item(id: int) -> void:
-	Log.d("menu", "Menu item picked: %s" % MenuItem.keys()[id])
-	match id:
-		MenuItem.ADD_NODE:
-			_user_add_node(_menu_canvas_pos)
-		MenuItem.AUTO_LAYOUT:
-			tidying.auto_layout()
-		MenuItem.SELECT_ALL:
-			select_all_nodes(true)
-		MenuItem.DELETE_SELECTED:
-			_delete_selected()
-		MenuItem.PASTE:
-			_paste(_menu_canvas_pos)
-
-
-## Right-click menu for one node: pick its type, duplicate/copy/cut, or delete it.
-func _open_node_menu(node) -> void:
-	_menu_node = node
-	node_menu.clear()
-	node_menu.add_separator("Type of %s" % node.get_id())
-	node_menu.add_radio_check_item("Auto (colour by id / options)", NODE_MENU_AUTO)
-	var i := 1
-	for t in node_types:
-		node_menu.add_radio_check_item(t, i)
-		i += 1
-	# tick the current type
-	var current: String = node.get_type()
-	var current_id := NODE_MENU_AUTO if current == "" else node_types.keys().find(current) + 1
-	node_menu.set_item_checked(node_menu.get_item_index(current_id), true)
-	node_menu.add_separator()
-	node_menu.add_item("Duplicate", NODE_MENU_DUPLICATE)
-	shortcuts.show_key(node_menu, NODE_MENU_DUPLICATE, "edit.duplicate")
-	node_menu.add_item("Copy", NODE_MENU_COPY)
-	shortcuts.show_key(node_menu, NODE_MENU_COPY, "edit.copy")
-	node_menu.add_item("Cut", NODE_MENU_CUT)
-	shortcuts.show_key(node_menu, NODE_MENU_CUT, "edit.cut")
-	node_menu.add_separator()
-	node_menu.add_item("Group selected...", NODE_MENU_GROUP)
-	shortcuts.show_key(node_menu, NODE_MENU_GROUP, "node.group")
-	if grouping.group_of(node) != "":
-		node_menu.add_item("Remove from group '%s'" % grouping.group_of(node), NODE_MENU_UNGROUP)
-	node_menu.add_item("Unlock" if locks.is_locked(node) else "Lock (Tidy leaves it alone)", NODE_MENU_LOCK)
-	shortcuts.show_key(node_menu, NODE_MENU_LOCK, "node.lock")
-	node_menu.add_separator()
-	node_menu.add_item("Delete node", NODE_MENU_DELETE)
-	Log.d("menu", "Opening node menu for %s (type '%s')" % [node.get_id(), current])
-	popup_at_mouse(node_menu)
-
-
-func _on_node_menu_item(id: int) -> void:
-	var node = _menu_node
-	if node == null or not is_instance_valid(node):
-		return
-	if id == NODE_MENU_DELETE:
-		remove_node(node)
-		dialogue.commit()
-		set_status("Deleted %s" % node.get_id())
-		return
-	if id == NODE_MENU_GROUP:
-		if not node.selected:
-			select_all_nodes(false)
-			node.selected = true
-		grouping.group_selected()
-		return
-	if id == NODE_MENU_UNGROUP:
-		grouping.set_group(node, "")
-		dialogue.commit()
-		return
-	if id == NODE_MENU_LOCK:
-		# the whole selection if this node is part of it, otherwise just this node
-		var targets: Array = selected_nodes() if node.selected else [node]
-		var lock := not locks.is_locked(node)
-		for n in targets:
-			locks.set_locked(n, lock)
-		dialogue.commit()
-		set_status("%s %d node(s)" % ["Locked" if lock else "Unlocked", targets.size()])
-		return
-	if id in [NODE_MENU_DUPLICATE, NODE_MENU_COPY, NODE_MENU_CUT]:
-		# act on the whole selection if this node is part of it, otherwise just this node
-		var targets: Array = selected_nodes() if node.selected else [node]
-		if id == NODE_MENU_DUPLICATE:
-			_duplicate(targets)
-		else:
-			_copy_nodes(targets, id == NODE_MENU_CUT)
-		return
-	var type_name: String = "" if id == NODE_MENU_AUTO else node_types.keys()[id - 1]
-	_apply_type(node, type_name)
-	dialogue.commit()
-	set_status("%s is now %s" % [node.get_id(), type_name if type_name != "" else "Auto"])
-	for i in node_types.size() + 1:  # the menu stays open: move the tick to the new type
-		node_menu.set_item_checked(node_menu.get_item_index(i), i == id)
-
-
 ## Open a popup menu just below-right of the mouse. Popups are separate OS windows
 ## unless subwindows are embedded, so the position is in screen or window coordinates.
 func popup_at_mouse(popup: PopupMenu) -> void:
@@ -1084,31 +598,6 @@ func popup_at_mouse(popup: PopupMenu) -> void:
 # ============================================================================
 # Themes: the colours, sizes and fonts of everything (theme.gd)
 # ============================================================================
-
-const THEME_MENU_FOLDER := 1000     # View > Theme > Open themes folder
-const THEME_MENU_DUPLICATE := 1001  # View > Theme > Duplicate current theme
-const THEME_MENU_RELOAD := 1002     # View > Theme > Reload theme
-
-
-## View > Theme: the themes (built-in, then yours), then "Duplicate current theme" and
-## "Open themes folder".
-func _fill_theme_menu() -> void:
-	theme_menu.clear()
-	var names := BWTheme.names()
-	for i in names.size():
-		theme_menu.add_radio_check_item(names[i], i)
-		theme_menu.set_item_checked(i, names[i] == BWTheme.theme_name)
-	theme_menu.add_separator()
-	theme_menu.add_item("Reload theme", THEME_MENU_RELOAD)
-	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_RELOAD),
-		"Read the theme files again and apply the one in use: after you changed its file")
-	theme_menu.add_item("Duplicate current theme", THEME_MENU_DUPLICATE)
-	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_DUPLICATE),
-		"Save the whole theme in use as a new file in the themes folder, to change and pick")
-	theme_menu.add_item("Open themes folder", THEME_MENU_FOLDER)
-	theme_menu.set_item_tooltip(theme_menu.get_item_index(THEME_MENU_FOLDER),
-		"Put theme .json files here (or drop one on the window) and pick it from this menu")
-
 
 ## The folder your theme files go in (made when it isn't there yet), in your file manager.
 func open_themes_folder() -> void:
@@ -1247,7 +736,6 @@ func apply_theme(theme_name: String) -> void:
 	help_tools._shown_problems = 0
 	help_tools.show_problems()
 	windows.refresh_groups()
-	_sync_view_checks()
 	if BWTheme.problems.is_empty():
 		set_status("Theme: %s" % BWTheme.theme_name)
 	else:  # values in a theme file that were left out (all of them are in the debug log)
@@ -1276,7 +764,7 @@ func mouse_canvas_pos() -> Vector2:
 
 
 ## factor > 0: multiply the zoom; 0: back to 100%.
-func _zoom(factor: float) -> void:
+func zoom_by(factor: float) -> void:
 	graph.zoom = 1.0 if factor == 0.0 else graph.zoom * factor
 
 
@@ -1331,7 +819,7 @@ func _sharpen() -> void:
 # ============================================================================
 
 ## Adding a node yourself (button, Space, menu) is one undo step.
-func _user_add_node(pos: Vector2) -> void:
+func user_add_node(pos: Vector2) -> void:
 	add_node_at(pos)
 	dialogue.commit()
 
@@ -1372,8 +860,14 @@ func select_all_nodes(value: bool) -> void:
 		node.selected = value and not grouping.is_folded(node)
 
 
-func _delete_selected() -> void:
+func delete_selection() -> void:
 	_delete_nodes(selected_nodes())
+
+
+func delete_node(node) -> void:
+	remove_node(node)
+	dialogue.commit()
+	set_status("Deleted %s" % node.get_id())
 
 
 ## Delete key while the canvas has focus (Godot sends the selected nodes' names).
@@ -1426,7 +920,7 @@ func clear_graph() -> void:
 
 
 ## Set a node's type and remove wires it can no longer have.
-func _apply_type(node, type_name: String) -> void:
+func apply_type(node, type_name: String) -> void:
 	node.set_type(type_name)
 	split_pointer(node)
 	for c in graph.get_connection_list():
@@ -1490,7 +984,7 @@ func _on_id_finished(node) -> void:
 	if t == "":
 		return
 	dialogue.commit_typing()  # the id typing is its own undo step
-	_apply_type(node, t)
+	apply_type(node, t)
 	dialogue.commit()
 	set_status("%s is now %s (its id matches a colour rule)" % [node.get_id(), t])
 
@@ -1592,7 +1086,7 @@ func build_node(n: Dictionary, id: String, internal_name: String = "", light := 
 
 
 # ============================================================================
-# Undo / redo: the buttons and menu items (the steps themselves are in dialogue.gd)
+# Undo / redo: the buttons (the steps themselves are in dialogue.gd)
 # ============================================================================
 
 var undo_button: Button
@@ -1601,9 +1095,6 @@ var redo_button: Button
 func update_undo_buttons() -> void:
 	undo_button.disabled = dialogue.history.size() <= 1
 	redo_button.disabled = dialogue.redo.is_empty()
-	if edit_menu:
-		edit_menu.set_item_disabled(edit_menu.get_item_index(EditItem.UNDO), undo_button.disabled)
-		edit_menu.set_item_disabled(edit_menu.get_item_index(EditItem.REDO), redo_button.disabled)
 
 
 # ============================================================================
@@ -1631,7 +1122,7 @@ func _nodes_payload(nodes: Array) -> Dictionary:
 
 
 ## Copy (or cut) nodes to the system clipboard, so they can be pasted here or in another editor.
-func _copy_nodes(nodes: Array, cut: bool = false) -> void:
+func copy_nodes(nodes: Array, cut: bool = false) -> void:
 	if nodes.is_empty():
 		set_status("Select nodes first")
 		return
@@ -1645,7 +1136,7 @@ func _copy_nodes(nodes: Array, cut: bool = false) -> void:
 
 
 ## Paste nodes from the clipboard. `at`: canvas position for the top-left node (null = next to the originals).
-func _paste(at = null) -> void:
+func paste(at = null) -> void:
 	var data = JSON.parse_string(DisplayServer.clipboard_get())
 	if not (data is Dictionary and data.get("tag", "") == CLIPBOARD_TAG):
 		set_status("The clipboard has no nodes to paste")
@@ -1654,7 +1145,7 @@ func _paste(at = null) -> void:
 
 
 ## Duplicate nodes right next to themselves, without touching the clipboard.
-func _duplicate(nodes: Array) -> void:
+func duplicate_nodes(nodes: Array) -> void:
 	if nodes.is_empty():
 		set_status("Select nodes first")
 		return
