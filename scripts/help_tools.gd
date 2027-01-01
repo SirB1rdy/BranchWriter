@@ -35,7 +35,6 @@ const WHATS_NEW := [
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
-var controls_panel: PanelContainer  # Windows > Controls: a window you can dock or move
 var _key_texts: Array = []  # [WeakRef to a Label, its text with {action} places]: refresh_controls()
 
 
@@ -146,31 +145,11 @@ func show_about() -> void:
 
 ## The Controls window: every mouse action and shortcut. A window like Variables and
 ## Problems, so it can stay open in a sidebar while you work (panels.gd).
-func build_controls_panel(canvas: Control) -> void:
-	controls_panel = PanelContainer.new()
-	ed.solid_panel(controls_panel)
-	controls_panel.visible = false
-	var box := VBoxContainer.new()
-	controls_panel.add_child(box)
-	var head := HBoxContainer.new()
-	box.add_child(head)
-	var title := Label.new()
-	title.text = "Controls"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	var close := Button.new()
-	close.text = "x"
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(func(): ed.panels.set_open("controls", false))
-	head.add_child(close)
+func build_controls_window() -> void:
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.custom_minimum_size = Vector2(0, 40)
 	scroll.add_child(controls_rows())
-	box.add_child(scroll)
-	canvas.add_child(controls_panel)
-	ed.panels.add_panel("controls", controls_panel, head, {"mode": "dock", "side": "right", "slot": "bottom"})
+	ed.panels.add_window("controls", "Controls", "right", "bottom").add_content(scroll)
 
 
 ## The list of controls (a two-column table), for the window and for Preferences > Controls.
@@ -324,42 +303,16 @@ func run_checker(csv_path: String) -> void:
 # Problems list: the Python checker's problems, click one to jump to its node
 # ============================================================================
 
-var problems_panel: PanelContainer
-var problems_title: Label
+var problems_window: BWDockWindow
 var problems_list: ItemList
 
 
-func build_problems_panel(canvas: Control) -> void:
-	problems_panel = PanelContainer.new()
-	ed.solid_panel(problems_panel)
-	problems_panel.visible = false
-	var box := VBoxContainer.new()
-	problems_panel.add_child(box)
-	var head := HBoxContainer.new()
-	box.add_child(head)
-	problems_title = Label.new()
-	problems_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	problems_title.clip_text = true  # a narrow sidebar cuts the title short instead of getting wider
-	problems_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	head.add_child(problems_title)
-	var again := Button.new()
-	again.text = "Check again"
-	again.tooltip_text = "Check the dialogue again (the list also updates by itself while you work)"
-	again.focus_mode = Control.FOCUS_NONE
-	again.pressed.connect(start_problems)
-	head.add_child(again)
-	var close := Button.new()
-	close.text = "x"
-	close.focus_mode = Control.FOCUS_NONE
-	close.pressed.connect(func(): ed.panels.set_open("problems", false))
-	head.add_child(close)
+func build_problems_window() -> void:
+	problems_window = ed.panels.add_window("problems", "", "right", "top", show_problems)
+	problems_window.add_button("Check again", start_problems, "Check the dialogue again (the list also updates by itself while you work)")
 	problems_list = ItemList.new()
-	problems_list.custom_minimum_size = Vector2(0, 40)
-	problems_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	problems_list.item_selected.connect(_on_problem_selected)
-	box.add_child(problems_list)
-	canvas.add_child(problems_panel)
-	ed.panels.add_panel("problems", problems_panel, head, {"mode": "dock", "side": "right", "slot": "top"}, show_problems)
+	problems_window.add_content(problems_list)
 
 
 ## Windows > Problems: every problem in the chart, checked in the editor (checks.gd),
@@ -396,7 +349,7 @@ func show_problems(found = null) -> void:
 		if i % 2 == 0:  # every other line a bit lighter, like the Controls list
 			problems_list.set_item_custom_bg_color(i, BWTheme.colour("colour.list.stripe"))
 	var file_name := ed.dialogue.path.get_file() if ed.dialogue.path != "" else "this dialogue"
-	problems_title.text = "Problems in %s: %d" % [file_name, _problem_count]
+	problems_window.title.text = "Problems in %s: %d" % [file_name, _problem_count]
 	if _problem_count == 0:
 		problems_list.add_item("No problems found")
 		problems_list.set_item_disabled(0, true)

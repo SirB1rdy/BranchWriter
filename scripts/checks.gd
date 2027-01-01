@@ -190,11 +190,11 @@ func _refresh() -> void:
 	ed.dialogue.problem_count = found.size()
 	ed.queue_counts()
 	refresh_marks(found)
-	if ed.variables.is_open():
+	if ed.panels.is_open("variables"):
 		ed.variables.refresh()
 	if ed.panels.is_open("groups"):
 		ed.windows.refresh_groups()
-	if ed.help_tools.problems_panel.visible:
+	if ed.panels.is_open("problems"):
 		ed.help_tools.show_problems(found)
 	if ed.wire_follow.find_bar.visible and ed.wire_follow.find_edit.text.strip_edges() != "":
 		ed.wire_follow.refresh_find()  # only while Find is open with something to look for

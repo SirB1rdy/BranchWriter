@@ -13,7 +13,8 @@ class_name BWEditor
 ##   help_tools.gd   help_tools   Help, Preview dialogue, the Problems window, the welcome
 ##   checks.gd       checks       problems and variables, checked in the editor; problem marks
 ##   variables.gd    variables    the Variables panel
-##   panels.gd       panels       the windows (Variables, Problems...): docking, moving, resizing
+##   panels.gd       panels       the windows (Variables, Problems...; each is a dock_window.gd): docking,
+##                                moving, resizing
 ##   windows.gd      windows      the Windows menu, and the Groups window
 ##   lod.gd          lod          level of detail: full nodes near the view, light ones further away
 ##   preferences.gd  preferences  Edit > Preferences (Ctrl+,): the settings, over the whole window
@@ -233,10 +234,10 @@ func _build_ui() -> void:
 	wire_follow.build_find_bar(view)
 	panels.setup(canvas, view)  # Variables and Problems can be moved, resized and docked (panels.gd)
 	DialogueNode.measure_rows(graph, fields, dialogue.lists, node_types)  # for light nodes (see dialogue_node.gd)
-	help_tools.build_problems_panel(canvas)
-	variables.build_panel(canvas)
-	help_tools.build_controls_panel(canvas)
-	windows.build_groups_panel(canvas)
+	help_tools.build_problems_window()
+	variables.build_window()
+	help_tools.build_controls_window()
+	windows.build_groups_window()
 	_hide_scrollbars()
 	grouping.build_group_ui()
 	wire_follow.build_wire_menu()
