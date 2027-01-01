@@ -42,9 +42,9 @@ func _init(editor: BWEditor) -> void:
 	name = "dialogue"
 	lists = ValueLists.new(ed.fields)
 	graph = WireGraph.new()  # a GraphEdit that draws wires going back around the nodes
-	graph.loops_over = ed.get_setting("loops_over", true)
-	graph.show_grid = ed.get_setting("show_grid", graph.show_grid)  # (remembered: View menu, Preferences)
-	graph.snapping_enabled = ed.get_setting("snap_to_grid", graph.snapping_enabled)
+	graph.loops_over = ed.settings.read("loops_over")
+	graph.show_grid = ed.settings.read("show_grid")  # (remembered: View menu, Preferences)
+	graph.snapping_enabled = ed.settings.read("snap_to_grid")
 	graph.right_disconnects = true      # drag a wire off an input to remove it
 	# Godot's built-in "Arrange nodes" button uses a different (vertical) layout and
 	# isn't undoable, so hide it; View > Tidy layout and Ctrl+T use ours.

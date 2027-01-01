@@ -14,9 +14,9 @@ var ed: BWEditor
 func start() -> void:
 	BWTheme.folder = ed.app_dir().path_join("themes").path_join("user")  # your own theme files (theme.gd)
 	BWTheme.scan()
-	_use_theme(ed.get_setting("theme", BWTheme.DEFAULT_THEME))
+	_use_theme(ed.settings.read("theme"))
 	# Preferences > Appearance > Interface size (in steps of 25%: sizes between look blurry)
-	get_window().content_scale_factor = clampf(snappedf(float(ed.get_setting("ui_scale", 1.0)), 0.25), 0.25, 3.0)
+	get_window().content_scale_factor = clampf(snappedf(float(ed.settings.read("ui_scale")), 0.25), 0.25, 3.0)
 	get_window().files_dropped.connect(_on_files_dropped)  # a theme's .json dropped on the window
 
 
@@ -75,7 +75,7 @@ func _use_theme(theme_name: String) -> void:
 func apply_theme(theme_name: String) -> void:
 	var t0 := Time.get_ticks_msec()
 	_use_theme(theme_name)
-	ed.set_setting("theme", BWTheme.theme_name)
+	ed.settings.save("theme", BWTheme.theme_name)
 	ed.canvas.restyle()
 	# nodes: shared styles made again, and the light nodes' row sizes measured again
 	DialogueNode.clear_style_caches()
@@ -128,7 +128,7 @@ func try_ui_scale(factor: float) -> void:
 	if not _scale_timer.is_stopped():
 		pass  # (another try while one is open: go back to the size from before the first)
 	else:
-		_scale_before = float(ed.get_setting("ui_scale", 1.0))
+		_scale_before = float(ed.settings.read("ui_scale"))
 	get_window().content_scale_factor = factor
 	_scale_left = KEEP_SECONDS
 	_scale_dialog.dialog_text = _scale_text()
@@ -160,6 +160,6 @@ func _scale_go_back() -> void:
 ## Keep a size (or Ctrl+Shift+0: back to 100%, from anywhere).
 func set_ui_scale(factor: float) -> void:
 	get_window().content_scale_factor = factor
-	ed.set_setting("ui_scale", factor)
+	ed.settings.save("ui_scale", factor)
 	ed.set_status("Interface size: %d%%" % roundi(factor * 100.0))
 	ed.preferences.show_scale()

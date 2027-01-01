@@ -385,9 +385,9 @@ Open the example to see all of this in one dialogue?"""
 ## On the very first launch: show the welcome. Afterwards only via Help > Welcome.
 ## At start: the first time, or every time when Preferences > General says so.
 func show_welcome_once() -> void:
-	if ed.get_setting("welcome_shown", false) and not ed.get_setting("welcome_on_start", false):
+	if ed.settings.read("welcome_shown") and not ed.settings.read("welcome_on_start"):
 		return
-	ed.set_setting("welcome_shown", true)
+	ed.settings.save("welcome_shown", true)
 	Log.d("start", "First launch: showing the welcome")
 	show_welcome()
 

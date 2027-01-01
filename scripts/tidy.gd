@@ -27,9 +27,9 @@ func auto_layout() -> void:
 	Log.d("layout", "Tidy layout requested (%d nodes, %d wires)" % [nodes.size(), ed.graph.get_connection_list().size()])
 	if nodes.is_empty():
 		return
-	var targets := tidy_with_insides(nodes) if ed.get_setting("tidy_inside_groups", false) else tidy_positions(nodes)
+	var targets := tidy_with_insides(nodes) if ed.settings.read("tidy_inside_groups") else tidy_positions(nodes)
 	await _slide_to(targets)
-	ed.set_status("Tidied %d nodes (%s; View > Tidy style to change)" % [nodes.size(), ed.get_setting("tidy_style", "spacious")])
+	ed.set_status("Tidied %d nodes (%s; View > Tidy style to change)" % [nodes.size(), ed.settings.read("tidy_style")])
 	Log.d("layout", "Tidy finished (%d crossings between columns)" % AutoLayout.last_crossings())
 	ed.dialogue.commit()
 
@@ -123,7 +123,7 @@ func _slide_to(targets: Dictionary) -> void:
 ## keep_groups: lay out each group as one block that keeps its own inside layout.
 func tidy_positions(nodes: Array, style := "", keep_groups := true) -> Dictionary:
 	if style == "":
-		style = ed.get_setting("tidy_style", "spacious")
+		style = ed.settings.read("tidy_style")
 
 	# What gets laid out: the nodes, but each group as one block (a stand-in the size of its box).
 	# Locked nodes, and groups that hold a locked node, are laid out like the rest (their

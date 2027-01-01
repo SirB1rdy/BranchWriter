@@ -23,7 +23,7 @@ func restore() -> void:
 	if not _has_place():
 		return
 	var w := get_window()
-	var saved: Dictionary = ed.get_setting(SETTING, {})
+	var saved: Dictionary = ed.settings.read(SETTING)
 	var r: Array = saved.get("rect", [])
 	if r.size() == 4:
 		var screens: Array[Rect2i] = []
@@ -73,4 +73,4 @@ func _note() -> void:
 
 func _exit_tree() -> void:
 	if _rect.has_area():
-		ed.set_setting(SETTING, {"rect": [_rect.position.x, _rect.position.y, _rect.size.x, _rect.size.y], "maximized": _maximized})
+		ed.settings.save(SETTING, {"rect": [_rect.position.x, _rect.position.y, _rect.size.x, _rect.size.y], "maximized": _maximized})

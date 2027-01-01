@@ -5,6 +5,7 @@ class_name BWEditor
 ## passes on the keys and clicks; the work is done in its parts. What belongs to one file (its
 ## chart, name and undo steps) is in dialogue.gd; `dialogue` is the open one. Each part has its
 ## own file and reaches back here through its `ed` variable:
+##   settings.gd     settings     what's remembered between runs, and what it is at first
 ##   canvas.gd       canvas       what's under the mouse, right-clicking, zoom, grid, sharp text
 ##   nodes.gd        nodes        the nodes and wires: adding, removing, types; a node as data
 ##   clipboard.gd    clipboard    copy, cut, paste and duplicate
@@ -53,6 +54,7 @@ var graph: WireGraph:     # its canvas, for short
 var minimap: Control
 
 # The parts of the editor (see the top of this file).
+var settings: BWSettings
 var canvas: BWCanvas
 var nodes: BWNodes
 var clipboard: BWClipboard
@@ -84,6 +86,7 @@ func _ready() -> void:
 	color_rules = schema["color_rules"]
 	node_types = schema["node_types"]
 	schema_path = schema["path"]
+	settings = _add_part(BWSettings.new())
 	canvas = _add_part(BWCanvas.new())
 	nodes = _add_part(BWNodes.new())
 	clipboard = _add_part(BWClipboard.new())
@@ -108,7 +111,7 @@ func _ready() -> void:
 	menus = _add_part(BWMenus.new())
 	appearance.start()
 	_build_ui()
-	minimap.visible = get_setting("show_minimap", minimap.visible)  # (remembered: View menu, Preferences)
+	minimap.visible = settings.read("show_minimap")  # (remembered: View menu, Preferences)
 	canvas.restyle()
 	get_tree().set_auto_accept_quit(false)  # ask about unsaved changes before closing
 	_set_window_icon()
@@ -159,26 +162,6 @@ func app_dir() -> String:
 	if OS.has_feature("editor"):
 		return ProjectSettings.globalize_path("res://")
 	return OS.get_executable_path().get_base_dir()
-
-
-# ============================================================================
-# Settings that are remembered between runs (user://settings.cfg)
-# ============================================================================
-
-const SETTINGS_PATH := "user://settings.cfg"
-
-
-func get_setting(key: String, default_value: Variant) -> Variant:
-	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS_PATH)  # missing on the first launch; that's fine
-	return cfg.get_value("app", key, default_value)
-
-
-func set_setting(key: String, value: Variant) -> void:
-	var cfg := ConfigFile.new()
-	cfg.load(SETTINGS_PATH)
-	cfg.set_value("app", key, value)
-	cfg.save(SETTINGS_PATH)
 
 
 # ============================================================================

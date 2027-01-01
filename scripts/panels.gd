@@ -59,7 +59,7 @@ func setup(p_canvas: Control, p_view: Control) -> void:
 	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	preview.visible = false
 	canvas.add_child(preview)
-	var saved: Dictionary = ed.get_setting("panel_layout", {})
+	var saved: Dictionary = ed.settings.read("panel_layout")
 	for side in ["left", "right"]:
 		widths[side] = float(saved.get("widths", {}).get(side, widths[side]))
 		splits[side] = float(saved.get("splits", {}).get(side, splits[side]))
@@ -86,7 +86,7 @@ func add_window(key: String, title: String, side: String, slot: String, refresh 
 		else:
 			_place(key, DOCK_ITEMS[i][1], DOCK_ITEMS[i][2])
 		_save())
-	var saved: Dictionary = ed.get_setting("panel_layout", {}).get("panels", {}).get(key, {})
+	var saved: Dictionary = ed.settings.read("panel_layout").get("panels", {}).get(key, {})
 	w.mode = str(saved.get("mode", "dock"))
 	w.side = str(saved.get("side", side))
 	w.slot = str(saved.get("slot", slot))
@@ -289,7 +289,7 @@ func _save() -> void:
 		var r: Rect2 = p.rect
 		out[key] = {"mode": p.mode, "side": p.side, "slot": p.slot, "open": p.visible,
 				"rect": [r.position.x, r.position.y, r.size.x, r.size.y]}
-	ed.set_setting("panel_layout", {"panels": out, "widths": widths, "splits": splits})
+	ed.settings.save("panel_layout", {"panels": out, "widths": widths, "splits": splits})
 
 
 # ============================================================================

@@ -262,7 +262,7 @@ func _glide_to(canvas_point: Vector2) -> void:
 
 
 func jump_far() -> bool:
-	return ed.get_setting("jump_far", true)
+	return ed.settings.read("jump_far")
 
 
 # ============================================================================

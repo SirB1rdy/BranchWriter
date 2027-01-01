@@ -185,7 +185,7 @@ func style_frame(f: GraphFrame) -> void:
 	var lock_state := ed.locks.group_locked(f)
 	f.title = ("%s  (%d nodes)" % [group, count] if collapsed else group) \
 			+ ["", "   · some nodes locked", "   · locked"][lock_state]
-	f.draggable = lock_state == 0 or not ed.get_setting("lock_stops_drag", true)  # moving the box would move its locked nodes
+	f.draggable = lock_state == 0 or not ed.settings.read("lock_stops_drag")  # moving the box would move its locked nodes
 	if f.has_meta("fold_button"):
 		f.get_meta("fold_button").text = "▸ Open" if collapsed else "▾ Fold"
 	if f.has_meta("summary"):

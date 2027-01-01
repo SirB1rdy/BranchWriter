@@ -19,7 +19,7 @@ func is_locked(node) -> bool:
 ## and its group's title ("· locked").
 func set_locked(node, on: bool) -> void:
 	node.set_meta("locked", on)
-	node.draggable = not (on and ed.get_setting("lock_stops_drag", true))  # View > Locked nodes can't be dragged
+	node.draggable = not (on and ed.settings.read("lock_stops_drag"))  # View > Locked nodes can't be dragged
 	var bar: HBoxContainer = node.get_titlebar_hbox()
 	var label: Label = node.get_meta("lock_label") if node.has_meta("lock_label") else null
 	if label == null:

@@ -117,7 +117,7 @@ func is_open() -> bool:
 func open(page := "") -> void:
 	BWTheme.scan()  # (theme files may have been added to the folder)
 	if page == "":
-		page = str(ed.get_setting("preferences_page", "General"))
+		page = str(ed.settings.read("preferences_page"))
 	show_page(page if PAGES.has(page) else "General")
 	ed.set_window_focusable(false)  # (Tab stays in here, not in the text boxes underneath)
 	view.show()
@@ -137,12 +137,12 @@ func show_page(page: String) -> void:
 	_hint.text = HINT_KEYS if page == "Keyboard" else HINT
 	_reset_all.visible = page == "Keyboard"
 	if page != "Controls":  # (Help > Controls opens that one; Preferences keeps its own last page)
-		ed.set_setting("preferences_page", page)
+		ed.settings.save("preferences_page", page)
 	match page:
-		"General": _welcome.set_pressed_no_signal(ed.get_setting("welcome_on_start", false))
+		"General": _welcome.set_pressed_no_signal(ed.settings.read("welcome_on_start"))
 		"Appearance":
 			_fill_cards()
-			_show_scale(float(ed.get_setting("ui_scale", 1.0)))
+			_show_scale(float(ed.settings.read("ui_scale")))
 		"Keyboard": _fill_keys()
 		"Canvas": _sync_canvas()
 		"Tidy": _sync_tidy()
@@ -251,7 +251,7 @@ func _button(parent: Control, text: String, on_press: Callable, tip := "") -> Bu
 func _build_general(box: Control) -> void:
 	_welcome = CheckBox.new()
 	_welcome.text = "Show the welcome every time BranchWriter starts"
-	_welcome.toggled.connect(func(on: bool): ed.set_setting("welcome_on_start", on))
+	_welcome.toggled.connect(func(on: bool): ed.settings.save("welcome_on_start", on))
 	box.add_child(_welcome)
 	_note(box, "Help > Welcome shows it any time.", true)
 	var row := HBoxContainer.new()
@@ -608,7 +608,7 @@ func _build_tidy(box: Control) -> void:
 
 
 func _sync_tidy() -> void:
-	var style := str(ed.get_setting("tidy_style", "spacious"))
+	var style := str(ed.settings.read("tidy_style"))
 	for s in BWMenus.TIDY_STYLES:
 		_tidy_buttons[s].set_pressed_no_signal(s == style)
 	_tidy_buttons["inside"].set_pressed_no_signal(ed.menus.toggle_on("tidy_inside"))

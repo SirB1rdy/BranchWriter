@@ -80,7 +80,7 @@ func setup() -> void:
 		["node.lock", "Lock / unlock selected", "Node", [[KEY_L, true, false]], false,
 			func(): ed.locks.toggle_lock_selected()],
 	]
-	var changed: Dictionary = ed.get_setting(SETTING, {})
+	var changed: Dictionary = ed.settings.read(SETTING)
 	for a in actions:
 		_keys[a[0]] = changed[a[0]] if changed.has(a[0]) else defaults(a[0])
 	_rebuild()
@@ -126,7 +126,7 @@ func set_keys(id: String, new_keys: Array) -> void:
 	for a in actions:
 		if is_changed(a[0]):
 			changed[a[0]] = keys(a[0])
-	ed.set_setting(SETTING, changed)
+	ed.settings.save(SETTING, changed)
 	_rebuild()
 	if ed.help_tools:
 		ed.help_tools.refresh_controls()  # (the Controls lists show the keys too)

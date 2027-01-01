@@ -39,7 +39,7 @@ func build(bar: Control) -> void:
 				ed.graph.loops_over = on
 				ed.graph.refresh_wires()],
 		"lock_drag": ["Locked nodes can't be dragged", "On: a locked node (and a group box with a locked node) stays put when you drag. Off: you can still drag them; Tidy leaves them alone either way.", "lock_stops_drag",
-			func(): return ed.get_setting("lock_stops_drag", true),
+			func(): return ed.settings.read("lock_stops_drag"),
 			func(_on: bool):
 				for n in ed.nodes.all():
 					ed.locks.set_locked(n, ed.locks.is_locked(n))],  # applies the setting to every node and box
@@ -47,7 +47,7 @@ func build(bar: Control) -> void:
 			func(): return ed.checks.marks_on(),
 			func(_on: bool): ed.checks.refresh_marks()],
 		"tidy_inside": ["Also tidy inside each group", "Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first.", "tidy_inside_groups",
-			func(): return ed.get_setting("tidy_inside_groups", false),
+			func(): return ed.settings.read("tidy_inside_groups"),
 			func(on: bool): ed.set_status("Tidy %s the inside of each group (press Ctrl+T to tidy)" % ("also tidies" if on else "keeps"))],
 		"jump_far": ["Jump over long distances", "", "jump_far",  # (only in Preferences)
 			func(): return ed.wire_follow.jump_far(),
@@ -109,7 +109,7 @@ func _view_menu(m: PopupMenu) -> void:
 	m.add_separator()
 	var styles := _submenu(m, "Tidy style")
 	for style in TIDY_STYLES:
-		_radio(styles, TIDY_STYLES[style], set_tidy_style.bind(style), func(): return style == ed.get_setting("tidy_style", "spacious"))
+		_radio(styles, TIDY_STYLES[style], set_tidy_style.bind(style), func(): return style == ed.settings.read("tidy_style"))
 	styles.add_separator()
 	_toggle(styles, "tidy_inside")
 	var themes := _submenu(m, "Theme")
@@ -215,7 +215,7 @@ func open_node_menu(node) -> void:
 func toggle(id: String) -> void:
 	var t: Array = toggles[id]
 	var on: bool = not t[3].call()
-	ed.set_setting(t[2], on)
+	ed.settings.save(t[2], on)
 	t[4].call(on)
 
 
@@ -224,7 +224,7 @@ func toggle_on(id: String) -> bool:
 
 
 func set_tidy_style(style: String) -> void:
-	ed.set_setting("tidy_style", style)
+	ed.settings.save("tidy_style", style)
 	ed.set_status("Tidy style: %s (press Ctrl+T to tidy)" % style)
 
 

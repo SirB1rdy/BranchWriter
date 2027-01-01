@@ -200,7 +200,7 @@ func _refresh() -> void:
 
 ## View > Show problems on nodes.
 func marks_on() -> bool:
-	return ed.get_setting("problem_marks", false)
+	return ed.settings.read("problem_marks")
 
 
 ## Put a small orange "N problem(s)" in the title bar of each node that has problems
