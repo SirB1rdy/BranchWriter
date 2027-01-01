@@ -72,15 +72,14 @@ func setup(p_canvas: Control, p_view: Control) -> void:
 ## Windows start closed unless they were open last time.
 func add_window(key: String, title: String, side: String, slot: String, refresh := Callable()) -> BWDockWindow:
 	var w := BWDockWindow.new()
-	w.title.text = title
+	w.head.set_title(title)
 	w.refresh = refresh
-	w.add_theme_stylebox_override("panel", BWTheme.box("panel"))
 	w.head.gui_input.connect(_on_head_input.bind(key))
 	w.gui_input.connect(_on_panel_input.bind(key))
-	w.close.pressed.connect(set_open.bind(key, false))
+	w.head.close.pressed.connect(set_open.bind(key, false))
 	for item in DOCK_ITEMS:
-		w.dock.get_popup().add_item(item[0])
-	w.dock.get_popup().index_pressed.connect(func(i: int):
+		w.head.dock.get_popup().add_item(item[0])
+	w.head.dock.get_popup().index_pressed.connect(func(i: int):
 		if DOCK_ITEMS[i][1] == "":
 			set_float(key, _rect_of(key))
 		else:
@@ -148,12 +147,7 @@ func _process(_delta: float) -> void:
 		if not p.visible:
 			continue
 		# a docked window has no box of its own: the sidebar is its background (theme.gd)
-		var style := "panel"
-		if p.mode == "dock":
-			style = "panel.docked_bottom" if p.slot == "bottom" else "panel.docked"
-		if p.style != style:
-			p.style = style
-			p.add_theme_stylebox_override("panel", BWTheme.box(style))
+		p.set_style(".window" if p.mode == "float" else ".docked_%s%s" % [p.side, "_bottom" if p.slot == "bottom" else ""])
 		var r := _rect_of(key)
 		if p.position != r.position or p.size != r.size:
 			p.position = r.position

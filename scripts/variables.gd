@@ -67,7 +67,7 @@ func refresh() -> void:
 				expanded[item.get_metadata(0)] = true
 	tree.clear()
 	var root := tree.create_item()
-	window.title.text = "Variables: %d" % vars.size()
+	window.head.set_title("Variables: %d" % vars.size())
 	rename_button.disabled = true
 	if vars.is_empty():
 		var none := tree.create_item(root)

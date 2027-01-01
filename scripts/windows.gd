@@ -71,7 +71,7 @@ func refresh_groups() -> void:
 	groups_list.clear()
 	var names: Array = ed.grouping.boxes.keys()
 	names.sort_custom(func(a, b): return str(a).to_lower() < str(b).to_lower())
-	groups_window.title.text = "Groups: %d" % names.size()
+	groups_window.head.set_title("Groups: %d" % names.size())
 	for g in names:
 		var f: GraphFrame = ed.grouping.boxes[g]
 		var count: int = ed.grouping.group_nodes(g).size()

@@ -351,9 +351,11 @@ static func font_size(key: String) -> int:
 ## A style shared by everything that looks the same (the floating panels, the sidebars...).
 ## It's changed in place when the theme changes, so whatever uses it follows along.
 ## name: "list.heading" and "list.heading_first" (a category title in the Controls list, with a
-## line under it; the first one has less room above it), "panel" (a floating window), "panel.docked" and "panel.docked_bottom" (a window in
-## a sidebar: no box of its own, the sidebar is its background; the bottom one has a line
-## above it), "sidebar.left", "sidebar.right", "dock_preview".
+## line under it; the first one has less room above it), "panel" (something that floats), "panel.window" (a floating window: its bar goes to the edges),
+## "panel.docked_left", "panel.docked_left_bottom" and the same for the right (a window in a
+## sidebar: no box of its own, the sidebar is its background; the bottom one has a line above
+## it), "panel_bar" and "panel_bar.docked" (a window's bar: like the top bar; a floating one
+## follows the window's round corners), "sidebar.left", "sidebar.right", "dock_preview".
 static func box(box_name: String) -> StyleBoxFlat:
 	if _values.is_empty():
 		use(DEFAULT_THEME)
@@ -376,20 +378,30 @@ static func _update_boxes() -> void:
 	for box_name in _boxes:
 		var sb: StyleBoxFlat = _boxes[box_name]
 		match box_name:
-			"panel":
+			"panel", "panel.window":
 				sb.bg_color = colour("colour.panel.background")
 				sb.border_color = colour("colour.panel.border")
 				sb.set_border_width_all(BORDER)
 				sb.set_corner_radius_all(int(size("size.radius.panel")))
-				sb.set_content_margin_all(PANEL_MARGIN)
-			"panel.docked", "panel.docked_bottom":
+				sb.set_content_margin_all(PANEL_MARGIN if box_name == "panel" else BORDER)
+			"panel_bar", "panel_bar.docked":
+				sb.bg_color = colour("colour.bar.background")
+				sb.border_color = colour("colour.bar.line")
+				sb.border_width_bottom = BORDER
+				if box_name == "panel_bar":
+					sb.corner_radius_top_left = maxi(0, int(size("size.radius.panel")) - BORDER)
+					sb.corner_radius_top_right = sb.corner_radius_top_left
+				sb.content_margin_left = PANEL_MARGIN
+				sb.content_margin_right = PADDING_X / 2.0
+				sb.content_margin_top = 0
+				sb.content_margin_bottom = BORDER
+			"panel.docked_left", "panel.docked_left_bottom", "panel.docked_right", "panel.docked_right_bottom":
 				sb.bg_color = Color(0, 0, 0, 0)
 				sb.border_color = colour("colour.sidebar.border")
-				sb.set_border_width_all(0)
-				if box_name == "panel.docked_bottom":
-					sb.border_width_top = BORDER
-				sb.set_corner_radius_all(0)
-				sb.set_content_margin_all(PANEL_MARGIN)
+				sb.border_width_top = BORDER if box_name.ends_with("_bottom") else 0
+				# (the sidebar's own line, on the side of the chart, stays in sight)
+				sb.content_margin_left = BORDER if box_name.contains("right") else 0
+				sb.content_margin_right = 0 if box_name.contains("right") else BORDER
 			"list.heading", "list.heading_first":
 				sb.bg_color = Color(0, 0, 0, 0)
 				sb.border_color = colour("colour.panel.border")
@@ -427,6 +439,7 @@ static func _update_boxes() -> void:
 ## tooltips get it too). Label styles of our own (theme_type_variation):
 ##   BWFieldLabel, BWLockLabel, BWProblemMark, BWGroupTitle, BWHelpHeading, BWHelpText,
 ##   BWTopBar, BWStatusBar, BWBarText, BWStatusText, BWStatusMuted, BWBarButton,
+##   BWWindowButton (in a window's bar),
 ##   BWPage (Preferences' background), BWNav (its page list), BWNote (a note under a setting),
 ##   BWWarning, BWGroupLabel, BWListRow (a row with a line under it)
 ## The controls only get styles for the colours the theme has; others keep Godot's look.
@@ -527,6 +540,15 @@ static func build_godot_theme() -> Theme:
 		var sb := _flat("colour.control.hover" if item == "hover" else "colour.control.pressed")
 		sb.set_content_margin_all(0)
 		t.set_stylebox(item, "BWBarButton", sb)
+	# the buttons in a window's bar: the same, with room for a text
+	t.set_type_variation("BWWindowButton", "BWBarButton")
+	for item in ["normal", "disabled", "hover", "pressed", "hover_pressed"]:
+		var sb: StyleBox = t.get_stylebox(item, "BWBarButton").duplicate()
+		sb.content_margin_left = PADDING_X
+		sb.content_margin_right = PADDING_X
+		sb.content_margin_top = 2
+		sb.content_margin_bottom = 2
+		t.set_stylebox(item, "BWWindowButton", sb)
 	t.set_color("icon_normal_color", "BWBarButton", text_colour)
 	t.set_color("icon_hover_color", "BWBarButton", colour("colour.text.selected"))
 	t.set_color("icon_pressed_color", "BWBarButton", colour("colour.text.selected"))
@@ -580,6 +602,9 @@ static func _text_colours(t: Theme) -> void:
 		t.set_color("font_hover_pressed_color", type, active)
 		t.set_color("font_focus_color", type, bright)
 		t.set_color("font_disabled_color", type, disabled)
+	t.set_color("icon_normal_color", "MenuButton", normal)  # (a window's three dots)
+	for state in ["hover", "pressed", "hover_pressed"]:
+		t.set_color("icon_%s_color" % state, "MenuButton", selected)
 	for type in ["LineEdit", "TextEdit"]:
 		t.set_color("font_color", type, normal)
 		t.set_color("font_placeholder_color", type, muted)
