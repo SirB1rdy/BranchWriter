@@ -57,7 +57,7 @@ static func names() -> Array:
 	return (_built_in + _user_themes).map(func(t): return str(t["name"]))
 
 
-static func is_built_in(wanted: String) -> bool:
+static func comes_built_in(wanted: String) -> bool:
 	_read_built_in()
 	return _built_in.any(func(t): return str(t["name"]) == wanted)
 
@@ -96,8 +96,9 @@ static func _read_built_in() -> void:
 
 
 ## Read every theme file again, the built-in ones too (View > Theme > Reload theme: you
-## changed a theme's file and want to see it).
-static func reload() -> void:
+## changed a theme's file and want to see it). (Not called reload(): every script already has
+## that one, and it starts the script over.)
+static func read_again() -> void:
 	_built_in.clear()
 	scan()
 
@@ -175,7 +176,7 @@ static func add_file(path: String) -> String:
 	var t := read_file(path)
 	if t.is_empty():
 		return ""
-	if is_built_in(str(t["name"])):
+	if comes_built_in(str(t["name"])):
 		problems.append("'%s' is a built-in theme; give yours another name" % t["name"])
 		return ""
 	DirAccess.make_dir_recursive_absolute(folder)

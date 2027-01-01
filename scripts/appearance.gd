@@ -32,7 +32,7 @@ func open_themes_folder() -> void:
 
 ## Read the theme files again and apply the one in use (you changed its file).
 func reload_theme() -> void:
-	BWTheme.reload()
+	BWTheme.read_again()
 	apply_theme(BWTheme.theme_name)
 	if BWTheme.problems.is_empty():
 		ed.set_status("Theme reloaded: %s" % BWTheme.theme_name)
