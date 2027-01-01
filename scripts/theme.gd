@@ -37,7 +37,6 @@ const WIRE_THICKNESS := 4.0  # at 100% zoom; thinner when zoomed out
 
 const BUILT_IN_FOLDER := "res://themes"  # the built-in theme files (inside the app)
 const DEFAULT_THEME := "BranchWriter"         # also the reference: it has every key
-const KINDS := ["colour.", "size.", "opacity.", "font."]
 
 static var folder := ""          # where your own theme files are: themes/user next to the app (set at start)
 static var _built_in: Array = []  # the built-in theme files, read once (dictionaries: name, values, file)

@@ -91,12 +91,6 @@ func wire_line(from_position: Vector2, to_position: Vector2) -> PackedVector2Arr
 	return pts
 
 
-## The lanes are worked out again the next time a wire is drawn.
-func invalidate_lanes() -> void:
-	_lanes_valid = false
-	_line_cache.clear()
-
-
 ## When any node or box moved or changed size (dragging, Tidy, folding, a box following
 ## its nodes...), redraw every wire: a loop's route depends on everything it passes, and
 ## Godot only redraws the wires of the nodes that moved. While things keep moving, only

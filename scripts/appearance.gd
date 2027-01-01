@@ -86,10 +86,8 @@ func apply_theme(theme_name: String) -> void:
 		ed.grouping.style_frame(f)
 	ed.minimap.call("restyle")  # (minimap is typed as a plain Control)
 	# the lists that colour their own rows
-	ed.variables._shown = 0
-	ed.variables.refresh()
-	ed.help_tools._shown_problems = 0
-	ed.help_tools.show_problems()
+	ed.variables.restyle()
+	ed.help_tools.restyle_problems()
 	ed.windows.refresh_groups()
 	if BWTheme.problems.is_empty():
 		ed.set_status("Theme: %s" % BWTheme.theme_name)

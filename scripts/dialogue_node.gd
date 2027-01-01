@@ -338,10 +338,6 @@ func _add_field(field: Dictionary) -> void:
 	_watch(editor)
 
 
-func has_field(field_name: String) -> bool:
-	return _field_types.has(field_name)
-
-
 ## Every value is read and written as text, which is what ends up in the CSV.
 func get_field(field_name: String) -> String:
 	if not full:

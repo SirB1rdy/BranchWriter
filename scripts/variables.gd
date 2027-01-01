@@ -99,6 +99,12 @@ func refresh() -> void:
 			rename_button.disabled = false
 
 
+## The theme changed: make the list again, in its colours.
+func restyle() -> void:
+	_shown = 0
+	refresh()
+
+
 func _selected_variable() -> String:
 	var item: TreeItem = tree.get_selected() if tree != null else null
 	if item == null:

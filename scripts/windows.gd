@@ -107,7 +107,7 @@ func _on_group_selected(index: int) -> void:
 		return
 	ed.nodes.select_all(false)
 	ed.graph.set_selected(f)
-	ed.wire_follow._glide_to(f.position_offset + f.size / 2.0)
+	ed.wire_follow.glide_to(f.position_offset + f.size / 2.0)
 
 
 ## Double-click or Enter: fold or open it (an undo step).

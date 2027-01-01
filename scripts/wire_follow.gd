@@ -214,7 +214,7 @@ func jump_to_node(node, zoom_in := false) -> void:
 	node.selected = true
 	if zoom_in and ed.graph.zoom < READABLE_ZOOM:
 		ed.graph.zoom = READABLE_ZOOM
-	_glide_to(node.position_offset + node.size / 2.0)
+	glide_to(node.position_offset + node.size / 2.0)
 
 
 ## F: zoom to the selected nodes, or to the whole chart when nothing is selected.
@@ -237,7 +237,7 @@ func focus_selection() -> void:
 	r = r.grow(80)
 	var room := ed.panels.free_rect().size  # the part of the chart the sidebars don't cover
 	ed.graph.zoom = clampf(minf(room.x / r.size.x, room.y / r.size.y), ed.graph.zoom_min, 1.0)
-	_glide_to(r.get_center())
+	glide_to(r.get_center())
 	ed.set_status("Focused on %d node(s)" % nodes.size())
 
 
@@ -248,7 +248,7 @@ var _glide: Tween
 ## Move the camera so a canvas point ends up in the middle of what you can see (the part of
 ## the chart the docked windows don't cover): smoothly, or at once when it's far away
 ## (Preferences > Canvas > Jump over long distances).
-func _glide_to(canvas_point: Vector2) -> void:
+func glide_to(canvas_point: Vector2) -> void:
 	var seen := ed.panels.free_rect()
 	var target := canvas_point * ed.graph.zoom - seen.get_center()
 	var screens := (target - ed.graph.scroll_offset).abs() / seen.size

@@ -348,6 +348,12 @@ func show_problems(found = null) -> void:
 		problems_list.set_item_disabled(0, true)
 
 
+## The theme changed: make the list again, in its colours.
+func restyle_problems() -> void:
+	_shown_problems = 0
+	show_problems()
+
+
 func _on_problem_selected(index: int) -> void:
 	var node = problems_list.get_item_metadata(index)
 	if node != null and is_instance_valid(node):
