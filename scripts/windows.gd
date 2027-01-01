@@ -91,7 +91,7 @@ func refresh_groups() -> void:
 		if g == selected:
 			groups_list.select(i)
 	if names.is_empty():
-		groups_list.add_item("No groups yet (select nodes and press Ctrl+G)")
+		groups_list.add_item(ed.shortcuts.with_keys("No groups yet (select nodes and press {node.group})"))
 		groups_list.set_item_disabled(0, true)
 
 

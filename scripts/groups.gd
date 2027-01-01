@@ -572,7 +572,7 @@ func open_group_menu(f: GraphFrame) -> void:
 	group_menu.add_submenu_node_item("Colour", group_color_menu)
 	group_menu.add_item("Open" if collapsed else "Fold", GroupItem.COLLAPSE)
 	if not collapsed:
-		group_menu.add_item("Tidy inside    (select the box, Ctrl+T)", GroupItem.TIDY_INSIDE)
+		group_menu.add_item(ed.shortcuts.with_keys("Tidy inside    (select the box, {view.tidy})"), GroupItem.TIDY_INSIDE)
 		group_menu.add_item("Select its nodes", GroupItem.SELECT)
 	group_menu.add_item("Unlock group" if ed.locks.group_locked(f) == 2 else "Lock group (Tidy leaves it alone)", GroupItem.LOCK)
 	group_menu.add_separator()

@@ -26,7 +26,7 @@ func set_locked(node, on: bool) -> void:
 		label = Label.new()
 		label.text = "locked"
 		label.theme_type_variation = "BWLockLabel"  # colour.node.lock_label, font.size.small
-		label.tooltip_text = "Locked: Tidy doesn't move it (Ctrl+L to unlock)"
+		ed.shortcuts.show_in(label, "tooltip_text", "Locked: Tidy doesn't move it ({node.lock} to unlock)")
 		label.mouse_filter = Control.MOUSE_FILTER_PASS
 		bar.add_child(label)
 		node.set_meta("lock_label", label)
@@ -52,7 +52,7 @@ func toggle_lock_selected() -> void:
 		if f != null:
 			nodes = ed.grouping.group_nodes(str(f.get_meta("group")))
 	if nodes.is_empty():
-		ed.set_status("Select nodes or a group's box first, then Ctrl+L locks them")
+		ed.set_status(ed.shortcuts.with_keys("Select nodes or a group's box first, then lock them ({node.lock})"))
 		return
 	var lock := not nodes.all(func(n): return is_locked(n))
 	for n in nodes:

@@ -222,10 +222,10 @@ func _group_label(text: String) -> Label:
 	return l
 
 ## A small muted line. under = it explains the setting just above it: indented to line up
-## with that setting's words, and close to it.
+## with that setting's words, and close to it. Each {action} in it is shown as its key.
 func _note(box: Control, text: String, under := false) -> Label:
 	var l := Label.new()
-	l.text = text
+	ed.shortcuts.show_in(l, "text", text)
 	l.theme_type_variation = "BWNote"
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if under:
@@ -320,7 +320,7 @@ func _build_appearance(box: Control) -> void:
 	_scale_percent.value_changed.connect(func(v: float): _set_scale(v / 100.0))
 	size_row.add_child(_scale_percent)
 	box.add_child(size_row)
-	_note(box, "Makes the bars, menus, windows and nodes bigger or smaller together. A new size goes back by itself after 10 seconds unless you keep it; Ctrl+Shift+0 puts it back to 100% any time.", true)
+	_note(box, "Makes the bars, menus, windows and nodes bigger or smaller together. A new size goes back by itself after 10 seconds unless you keep it; {view.ui_scale_reset} puts it back to 100% any time.", true)
 
 
 ## Interface size: apply and remember it, and show it in the list and the box.
@@ -587,7 +587,7 @@ func _build_tidy(box: Control) -> void:
 		_sync_tidy())
 	box.add_child(inside)
 	_tidy_buttons["inside"] = inside
-	_note(box, "Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first. Ctrl+T tidies.", true)
+	_note(box, "Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first ({view.tidy} tidies).", true)
 
 
 func _sync_tidy() -> void:

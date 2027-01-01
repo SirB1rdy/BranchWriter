@@ -48,7 +48,7 @@ func build(bar: Control) -> void:
 			func(_on: bool): ed.checks.refresh_marks()],
 		"tidy_inside": ["Also tidy inside each group", "Off: Tidy moves each group as a whole and keeps how you arranged its inside. On: it tidies the inside of every open group first.", "tidy_inside_groups",
 			func(): return ed.settings.read("tidy_inside_groups"),
-			func(on: bool): ed.set_status("Tidy %s the inside of each group (press Ctrl+T to tidy)" % ("also tidies" if on else "keeps"))],
+			func(on: bool): ed.set_status(ed.shortcuts.with_keys("Tidy %s the inside of each group (press {view.tidy} to tidy)" % ("also tidies" if on else "keeps")))],
 		"jump_far": ["Jump over long distances", "", "jump_far",  # (only in Preferences)
 			func(): return ed.wire_follow.jump_far(),
 			func(_on: bool): pass],
@@ -225,7 +225,7 @@ func toggle_on(id: String) -> bool:
 
 func set_tidy_style(style: String) -> void:
 	ed.settings.save("tidy_style", style)
-	ed.set_status("Tidy style: %s (press Ctrl+T to tidy)" % style)
+	ed.set_status(ed.shortcuts.with_keys("Tidy style: %s (press {view.tidy} to tidy)" % style))
 
 
 ## The node types as the menus call them: type -> name ("" is Auto).

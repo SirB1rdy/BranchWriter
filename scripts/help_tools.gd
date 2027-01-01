@@ -28,7 +28,6 @@ const WHATS_NEW := [
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
-var _key_texts: Array = []  # [WeakRef to a Label, its text with {action} places]: refresh_controls()
 
 
 ## Help > Controls: a two-column table (what you want to do | how).
@@ -179,9 +178,7 @@ func controls_rows() -> VBoxContainer:
 		var what := Label.new()
 		var how := Label.new()
 		what.text = row[0]
-		how.text = keys_in(row[1])
-		if "{" in row[1]:
-			_key_texts.append([weakref(how), row[1]])
+		ed.shortcuts.show_in(how, "text", row[1])
 		# the same proportions on every row, so the two columns line up
 		for label in [what, how]:
 			label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -193,28 +190,6 @@ func controls_rows() -> VBoxContainer:
 		line.add_child(how)
 		rows.add_child(panel)
 	return rows
-
-
-## A row's text with each {action} replaced by its keys now ("Ctrl+Z", "Space or N").
-func keys_in(text: String) -> String:
-	var out := text
-	for id in ed.shortcuts.ids():
-		var place := "{%s}" % id
-		if place in out:
-			var keys: Array = ed.shortcuts.keys(id).map(func(k): return BWShortcuts.pretty(k))
-			out = out.replace(place, " or ".join(PackedStringArray(keys)) if not keys.is_empty() else "(no key)")
-	return out
-
-
-## A shortcut changed (Preferences > Keyboard): both Controls lists show the new keys.
-func refresh_controls() -> void:
-	var alive: Array = []
-	for entry in _key_texts:
-		var label = entry[0].get_ref()
-		if label != null:
-			label.text = keys_in(entry[1])
-			alive.append(entry)
-	_key_texts = alive
 
 
 ## Help > Open README: the README next to the .exe in your default app, or the GitHub page.
@@ -367,7 +342,7 @@ var welcome_dialog: ConfirmationDialog
 
 const WELCOME_TEXT := """[b]BranchWriter[/b] turns a branching conversation into a flowchart and saves it as one CSV file.
 
-[b]Nodes[/b]  Each box is one line of dialogue. Fill in the speaker and the text. Press [b]Space[/b] or [b]N[/b] for a new node.
+[b]Nodes[/b]  Each box is one line of dialogue. Fill in the speaker and the text. Press [b]{node.add}[/b] for a new node.
 
 [b]Wires[/b]  Drag from a node's exit dot (right) to another node's entry dot (left) to say what comes next. Drop a wire on empty canvas to make a new node that's already connected.
 
@@ -375,7 +350,7 @@ const WELCOME_TEXT := """[b]BranchWriter[/b] turns a branching conversation into
 
 [b]Node types[/b]  Right-click a node to make it a Start, Line, Choice or End node. A Start only points to the first line and an End marks where a branch ends. Ids that start with [code]start_[/code] or [code]end_[/code] do this by themselves.
 
-[b]Handy keys[/b]  Ctrl+T tidies the layout, Ctrl+Z undoes, Ctrl+S saves. [b]Help > Controls[/b] lists every shortcut.
+[b]Handy keys[/b]  {view.tidy} tidies the layout, {edit.undo} undoes, {file.save} saves. [b]Help > Controls[/b] lists every shortcut.
 
 [b]Testing[/b]  [b]Tools > Preview dialogue[/b] finds mistakes and lets you play the dialogue through (needs Python 3).
 
@@ -396,7 +371,7 @@ func show_welcome() -> void:
 	if welcome_dialog == null:
 		var text := RichTextLabel.new()
 		text.bbcode_enabled = true
-		text.text = WELCOME_TEXT
+		ed.shortcuts.show_in(text, "text", WELCOME_TEXT)
 		text.fit_content = true
 		text.custom_minimum_size = Vector2(560, 0)
 		welcome_dialog = BWDialogs.question(self, "Welcome to BranchWriter", "Open the example", "Start blank", text)

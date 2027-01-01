@@ -488,8 +488,8 @@ func set_dirty(value: bool) -> void:
 
 var quit_dialog: ConfirmationDialog
 
-## Ctrl+Q and File > Quit: with unsaved changes, the Save / Don't save / Cancel question;
-## otherwise "Quit BranchWriter?", which Ctrl+Q again (or Quit) confirms.
+## File > Quit and its key: with unsaved changes, the Save / Don't save / Cancel question;
+## otherwise "Quit BranchWriter?", which the key again (or Quit) confirms.
 ## (Closing the window with its X only asks when there are unsaved changes.)
 func ask_quit() -> void:
 	ed.dialogue.commit_typing()
@@ -498,12 +498,12 @@ func ask_quit() -> void:
 		return
 	if quit_dialog == null:
 		quit_dialog = BWDialogs.question(self, "Quit", "Quit")
-		quit_dialog.dialog_text = "Quit BranchWriter?\n(Press Ctrl+Q again to quit.)"
 		quit_dialog.confirmed.connect(func(): get_tree().quit())
 		quit_dialog.window_input.connect(func(event: InputEvent):
 			var k := event as InputEventKey
-			if k != null and k.pressed and not k.echo and k.keycode == KEY_Q and k.is_command_or_control_pressed():
+			if k != null and k.pressed and not k.echo and ed.shortcuts.keys("file.quit").has(BWShortcuts.combo_of(k)):
 				get_tree().quit())
+	quit_dialog.dialog_text = ed.shortcuts.with_keys("Quit BranchWriter?\n(Press {file.quit} again to quit.)")
 	quit_dialog.popup_centered()
 
 

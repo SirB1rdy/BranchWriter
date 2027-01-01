@@ -13,6 +13,7 @@ class_name BWShortcuts
 const Log = preload("res://scripts/debug_log.gd")
 
 const SETTING := "shortcuts"
+const SHOWS_KEYS := "shows_keys"  # the Godot group of everything show_in() keeps up to date
 
 var ed: BWEditor
 ## Per action: id, what it's called, its menu, default keys ([key, ctrl, shift]), works while
@@ -128,8 +129,10 @@ func set_keys(id: String, new_keys: Array) -> void:
 			changed[a[0]] = keys(a[0])
 	ed.settings.save(SETTING, changed)
 	_rebuild()
-	if ed.help_tools:
-		ed.help_tools.refresh_controls()  # (the Controls lists show the keys too)
+	for c in get_tree().get_nodes_in_group(SHOWS_KEYS):
+		_show_keys(c)
+	if ed.panels.is_open("groups"):
+		ed.windows.refresh_groups()  # (its hint when there are no groups)
 	Log.d("keys", "%s: %s" % [id, ", ".join(PackedStringArray(new_keys))])
 
 
@@ -183,6 +186,33 @@ static func pretty(key: String) -> String:
 	var last := parts[parts.size() - 1]
 	parts[parts.size() - 1] = names.get(last, last)
 	return "+".join(parts)
+
+
+## A text with each {action} replaced by its keys now ("Ctrl+Z", "Space or N"). Without a key
+## it says "(no key)", or the whole bracket goes when it's in one: "Undo ({edit.undo})" is "Undo".
+func with_keys(text: String) -> String:
+	for id in ids():
+		var place := "{%s}" % id
+		if not place in text:
+			continue
+		if keys(id).is_empty():
+			text = RegEx.create_from_string("\\s*\\([^()]*\\{%s\\}[^()]*\\)" % id.replace(".", "\\.")).sub(text, "", true)
+		var names := PackedStringArray(keys(id).map(func(k): return pretty(k)))
+		text = text.replace(place, " or ".join(names) if not names.is_empty() else "(no key)")
+	return text
+
+
+## Set a control's text or tooltip (`property`) to a text with {action} places, and keep it up
+## to date when you change a key.
+func show_in(c: Control, property: String, text: String) -> void:
+	c.set_meta(SHOWS_KEYS, [property, text])
+	c.add_to_group(SHOWS_KEYS)
+	_show_keys(c)
+
+
+func _show_keys(c: Control) -> void:
+	var what: Array = c.get_meta(SHOWS_KEYS)
+	c.set(what[0], with_keys(what[1]))
 
 
 static func event_of(key: String) -> InputEventKey:

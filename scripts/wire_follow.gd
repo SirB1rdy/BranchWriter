@@ -314,7 +314,7 @@ func build_find_bar(canvas: Control) -> void:
 		row.add_child(btn)
 	replace_toggle = Button.new()
 	replace_toggle.text = "Replace"
-	replace_toggle.tooltip_text = "Show or hide Replace (Ctrl+H)"
+	ed.shortcuts.show_in(replace_toggle, "tooltip_text", "Show or hide Replace ({edit.replace})")
 	replace_toggle.toggle_mode = true
 	replace_toggle.focus_mode = Control.FOCUS_NONE
 	replace_toggle.toggled.connect(func(on: bool): replace_row.visible = on)

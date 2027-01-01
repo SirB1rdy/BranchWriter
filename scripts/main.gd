@@ -197,8 +197,8 @@ func _build_ui() -> void:
 	command_search.build()
 	bar.add_child(VSeparator.new())
 	# Only undo and redo are buttons; Add node, Save and Tidy are in the menus and on keys.
-	undo_button = _add_icon_button(bar, ICON_UNDO, "Undo (Ctrl+Z)", func(): dialogue.undo())
-	redo_button = _add_icon_button(bar, ICON_REDO, "Redo (Ctrl+Shift+Z)", func(): dialogue.redo_step())
+	undo_button = _add_icon_button(bar, ICON_UNDO, "Undo ({edit.undo})", func(): dialogue.undo())
+	redo_button = _add_icon_button(bar, ICON_REDO, "Redo ({edit.redo})", func(): dialogue.redo_step())
 	file_label = Label.new()  # the file's name on the right ("*" = unsaved changes); files.set_dirty()
 	file_label.theme_type_variation = "BWBarText"
 	file_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -268,14 +268,14 @@ const ICON_UNDO := '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="1
 const ICON_REDO := '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 4 L13.5 7 L10.5 10 M13.5 7 H6 A3.5 3.5 0 0 0 6 14 H9"/></svg>'
 
 
-## A square icon button for the top bar (its name is in the tooltip).
+## A square icon button for the top bar (its name and {action} key are in the tooltip).
 func _add_icon_button(bar: Control, svg: String, tooltip: String, callback: Callable) -> Button:
 	var b := Button.new()
 	b.theme_type_variation = "BWBarButton"
 	b.icon = DPITexture.create_from_string(svg)  # (stays sharp and the same size at every interface size)
 	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	b.custom_minimum_size = Vector2(28, 28)
-	b.tooltip_text = tooltip
+	shortcuts.show_in(b, "tooltip_text", tooltip)
 	b.focus_mode = Control.FOCUS_NONE  # so Space doesn't "click" the last used button
 	b.pressed.connect(callback)
 	bar.add_child(b)
