@@ -362,7 +362,8 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 	ed.dialogue.lists.clear_learned()
 	ed.dialogue.lists.use_folder(path.get_base_dir())  # the speaker list that belongs with this file
 	_open_mark("clear")
-	var node_by_id := {}
+	var built := []       # the node of each row
+	var node_by_id := {}  # where a wire to an id leads: the first node with it (like the checker)
 	var highest := 0
 
 	# 1) Recreate every node with its fields, position and options.
@@ -402,7 +403,9 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 		var node = ed.nodes.build(data, id, "", true)  # light: lod.gd makes the ones near the view full
 		if node.get_type() == "" and node.type_from_rules() != "":
 			node.set_type(node.type_from_rules())  # e.g. an Auto node with "end" in its id becomes End
-		node_by_id[id] = node
+		built.append(node)
+		if not node_by_id.has(id):
+			node_by_id[id] = node
 		if id.begins_with("n") and id.substr(1).is_valid_int():
 			highest = maxi(highest, id.substr(1).to_int())
 	ed.dialogue.next_id = highest + 1
@@ -410,8 +413,9 @@ func load_rows(rows: Array[Dictionary], path: String) -> void:
 
 	# 2) Draw the wires using the "next" column.
 	var missing := 0
-	for row in rows:
-		var from_node = node_by_id[row.get("id", "")]
+	for i in rows.size():
+		var row := rows[i]
+		var from_node = built[i]
 		var nexts: PackedStringArray = CsvIO.split_list(str(row.get("next", "")))
 		for port in nexts.size():
 			var target := nexts[port].strip_edges()
