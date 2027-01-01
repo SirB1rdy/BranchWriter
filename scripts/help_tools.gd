@@ -19,17 +19,12 @@ const README_URL := REPO_URL + "#readme"
 
 ## Help > About: what's new in this version (update it with each release).
 const WHATS_NEW := [
-	"A new look and its own icon: a slim top bar with undo and redo, and a status bar with nodes, selection, problems and zoom",
-	"Themes: View > Theme switches between BranchWriter, Light, Classic and High contrast; duplicate one into a file and change it, or drop a theme file on the window",
-	"Start and End nodes only point to a branch: text in an older file's Start or End moves to its own node when you open it",
-	"Edit > Preferences (Ctrl+,): theme, canvas, Tidy and keyboard settings in one place",
-	"Change any shortcut in Preferences > Keyboard; the Controls list follows your keys",
-	"Search for an action (Shift+:): type part of its name and press Enter",
-	"Interface size in Preferences > Appearance, for large or sharp screens",
-	"Click the problem count in the status bar for the Problems window, the zoom for 100%",
-	"Text and icons on the canvas are sharp when you zoom in",
-	"Menus stay open while you tick options, like the Windows menu",
-	"Help > Controls is a page in Preferences with clearer categories; Windows > Controls stays a window you can dock",
+	"Change your own theme's colours in Preferences > Appearance",
+	"The app opens where you left it, at the same size",
+	"Going to a node far away jumps there instead of sliding (Preferences > Canvas turns it off)",
+	"Side windows have a top bar, and a three-dot menu when they are narrow",
+	"Light and High contrast have clearer bars",
+	"Fixed: docking in a corner, Reload theme, and Tidy moving nodes when you tidy again",
 ]
 var about_dialog: AcceptDialog   # Help > About
 var about_text: RichTextLabel    # its text (rich text, so the repo link can be clicked)
